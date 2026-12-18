@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { antaroParts } from './antaro.mjs';
 import { cabinetMeasures, cabinetMembers, divisionParts, frontPanels, insetOpening, interiorBounds, overlayBackBounds, shelfPanels } from './project-data.mjs';
 import { panelProfile, sideProfile } from './cabinet-profile.mjs';
 import { sceneNode } from './scene-nodes.js';
@@ -125,6 +126,14 @@ export function createCabinet(data) {
         addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
           panel.width, item.thickness, panel.depth, panel.x, panel.y, panel.z);
       }
+    } else if (item.type === 'antaro') {
+      const parts = antaroParts(bounds, item);
+      if (!parts) return;
+      const drawer = addGroup(parent, key, 'TANDEMBOX antaro ' + item.height, { itemPath });
+      const materials = { board, white: new THREE.MeshStandardMaterial({ color: 0xf0efea, roughness: 0.45 }),
+        steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }),
+        cap: new THREE.MeshStandardMaterial({ color: 0xb9b9b5, roughness: 0.6 }) };
+      for (const part of parts) addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
     } else if (item.type === 'division') {
       const division = addGroup(parent, key, 'Podział wnętrza', { itemPath });
       const parts = divisionParts(bounds, item);

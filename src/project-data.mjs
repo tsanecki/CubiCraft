@@ -1,3 +1,5 @@
+import { antaroFits } from './antaro.mjs';
+
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const dimensionRanges = {
   length: [1, 2000],
@@ -404,6 +406,12 @@ export function interiorItemsError(items, space) {
   if (!Array.isArray(items) || items.length > 1) return 'W każdej przestrzeni można dodać jeden element wyposażenia.';
   if (!items.length) return '';
   const [item] = items;
+  if (item?.type === 'antaro') {
+    if (!hasFields(item, ['type', 'height', 'nominalLength']) || !antaroFits(space, item)) {
+      return 'Szuflada TANDEMBOX antaro nie mieści się w przestrzeni lub ma nieprawidłowy wariant.';
+    }
+    return '';
+  }
   if (item?.type === 'shelves') {
     if (!validShelves(item)) return 'Podaj grubość, liczbę półek albo co najmniej dwa poprawne odstępy.';
     if (!shelfPanels(space, item)) {

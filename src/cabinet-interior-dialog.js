@@ -1,7 +1,9 @@
 import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, parseMillimeterList } from './project-data.mjs';
 import { showDivisionDialog } from './cabinet-division-dialog.js';
+import { showAntaroDialog } from './antaro-dialog.js';
 
 export function describeItem(item) {
+    if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${item.nominalLength} mm`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
   }
@@ -74,6 +76,7 @@ export function setupEquipmentDialogs(shelfDialog) {
   }
 
   return function editEquipment(type, item, bounds, boardThickness, onSave) {
+    if (type === 'antaro') showAntaroDialog(item, bounds, describeSpace, onSave);
     if (type === 'shelves') editShelves(item, bounds, boardThickness, onSave);
     if (type === 'division') {
       const openChild = (childType, child, childBounds, saveChild) =>
