@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo=';">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cubicraft — projektant kuchni</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+    <script type="module" src="./renderer.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">▦</span>Cubicraft</div>
+      <div class="scene-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="sceneStatus" role="status">Pusta scena</span>
+      </div>
+    </header>
+    <main class="workspace">
+      <section id="viewport" class="viewport" aria-label="Scena 3D">
+        <div class="hint">
+          <strong>Scena 3D</strong>
+          <span>Przeciągnij szafkę, aby ją przesunąć. Przeciągnij tło, aby obrócić widok.</span>
+          <span>Dwuklik · edytuj szafkę / Prawy przycisk · przesuń widok / Kółko · zoom</span>
+        </div>
+        <p id="viewportError" class="viewport-error hidden" role="alert">Nie udało się uruchomić widoku 3D. Aplikacja wymaga obsługi WebGL 2.</p>
+        <div class="axis-key" aria-label="Osie sceny">
+          <span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span>
+        </div>
+        <div id="selectionBadge" class="selection-badge hidden"></div>
+      </section>
+      <aside class="sidebar" aria-labelledby="panelTitle">
+        <div class="panel-heading">
+          <div><span class="eyebrow">INSPEKTOR</span><h1 id="panelTitle">Scena</h1></div>
+        </div>
+        <div id="emptyPanel" class="empty-panel">
+          <h2>Zacznij projekt</h2>
+          <p>Dodaj pomieszczenie, aby określić przestrzeń na meble.</p>
+          <button id="emptyRoomButton" class="primary-button full">+ Utwórz pomieszczenie</button>
+        </div>
+        <div id="roomPanel" class="hidden">
+          <dl class="dimension-card">
+            <div><dt>Długość</dt><dd id="roomLengthValue"></dd></div>
+            <div><dt>Szerokość</dt><dd id="roomWidthValue"></dd></div>
+            <div><dt>Wysokość</dt><dd id="roomHeightValue"></dd></div>
+            <div><dt>Gr. ścian</dt><dd id="roomWallThicknessValue"></dd></div>
+            <div><dt>Gr. podłogi</dt><dd id="roomFloorThicknessValue"></dd></div>
+          </dl>
+          <button id="editRoomButton" class="outline-button full">Edytuj wymiary</button>
+        </div>
+        <div id="wallPanel" class="hidden">
+          <button id="roomPanelButton" class="outline-button full">← Pomieszczenie</button>
+          <div class="selected-wall-card">
+            <span>Długość × wysokość × grubość</span>
+            <div id="wallPanelSize"></div>
+          </div>
+          <button id="hideWallButton" class="outline-button full">Ukryj ścianę</button>
+          <p class="panel-note">Aby pokazać ukrytą ścianę, wybierz ją z listy.</p>
+        </div>
+        <div id="cabinetPanel" class="hidden">
+          <button id="leaveCabinetButton" class="outline-button full">← Scena</button>
+          <div class="selected-wall-card">
+            <span>Szerokość × wysokość × głębokość</span>
+            <div id="cabinetSize"></div>
+          </div>
+          <dl class="dimension-card">
+            <div><dt>Korpus (gł.)</dt><dd id="cabinetBodyDepth"></dd></div>
+            <div><dt>Pozycja X</dt><dd id="cabinetPositionX"></dd></div>
+            <div><dt>Pozycja Z</dt><dd id="cabinetPositionZ"></dd></div>
+          </dl>
+          <button id="toggleCabinetFronts" class="outline-button full hidden" aria-pressed="false">Pokaż wnętrze</button>
+        </div>
+        <div id="objectTreePanel" class="hidden">
+          <div class="section-label room-elements-label" id="objectTreeHeading">OBIEKTY</div>
+          <ul id="objectTree" class="object-tree" aria-labelledby="objectTreeHeading"></ul>
+        </div>
+      </aside>
+    </main>
+    <dialog id="roomModal" class="modal" aria-labelledby="roomModalTitle">
+      <div class="modal-header">
+        <h2 id="roomModalTitle">Nowe pomieszczenie</h2>
+        <button id="closeModalButton" class="close-button" aria-label="Zamknij">×</button>
+      </div>
+      <p class="modal-intro">Podaj wymiary wewnętrzne w centymetrach. Długość biegnie wzdłuż osi X, szerokość wzdłuż Z, a wysokość wzdłuż Y.</p>
+      <form id="roomForm">
+        <div class="room-fields">
+          <label>Długość <span>cm</span><input name="length" type="number" min="1" max="2000" step="any" value="500" required autofocus></label>
+          <label>Szerokość <span>cm</span><input name="width" type="number" min="1" max="2000" step="any" value="350" required></label>
+          <label>Wysokość <span>cm</span><input name="height" type="number" min="1" max="2000" step="any" value="270" required></label>
+          <label>Grubość ścian <span>cm</span><input name="wallThickness" type="number" min="0.1" max="200" step="any" value="10" required></label>
+          <label>Grubość podłogi <span>cm</span><input name="floorThickness" type="number" min="0.1" max="200" step="any" value="8" required></label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelModalButton" class="outline-button">Anuluj</button>
+          <button type="submit" id="saveRoomButton" class="primary-button">Utwórz pomieszczenie</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="cabinetModal" class="modal cabinet-modal" aria-labelledby="cabinetModalTitle">
+      <div class="modal-header">
+        <h2 id="cabinetModalTitle">Nowa szafka</h2>
+        <button id="closeCabinetModal" class="close-button" aria-label="Zamknij">×</button>
+      </div>
+      <form id="cabinetForm" novalidate>
+        <div class="cabinet-editor">
+          <div class="cabinet-tabs" role="tablist" aria-label="Ustawienia szafki" aria-orientation="vertical">
+            <button type="button" id="cabinet-tab-dimensions" role="tab" data-section="dimensions" aria-label="Wymiary" title="Wymiary" aria-selected="true" aria-controls="cabinet-section-dimensions" tabindex="0">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z M7 6v4m5-4v3m5-3v4"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-layout" role="tab" data-section="layout" aria-label="Układ" title="Układ" aria-selected="false" aria-controls="cabinet-section-layout" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4h16v16z M4 8h16 M4 16h16 M8 4v16 M16 4v16"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-front" role="tab" data-section="front" aria-label="Front" title="Front" aria-selected="false" aria-controls="cabinet-section-front" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M12 4v16 M9 10v4m6-4v4"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-crowns" role="tab" data-section="crowns" aria-label="Wieńce" title="Wieńce" aria-selected="false" aria-controls="cabinet-section-crowns" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3z M3 16h18v4H3z M6 11v2m12-2v2"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-back" role="tab" data-section="back" aria-label="Plecy" title="Plecy" aria-selected="false" aria-controls="cabinet-section-back" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M8 8h8v8H8z M4 4l4 4m8 8 4 4"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-legs" role="tab" data-section="legs" aria-label="Nóżki" title="Nóżki" aria-selected="false" aria-controls="cabinet-section-legs" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v6H4z M6 12v7m12-7v7 M3 19h6m6 0h6"/></svg>
+            </button>
+            <button type="button" id="cabinet-tab-interior" role="tab" data-section="interior" aria-label="Wnętrze" title="Wnętrze" aria-selected="false" aria-controls="cabinet-section-interior" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M4 10h16 M4 15h16"/></svg>
+            </button>
+          </div>
+          <div class="cabinet-panels">
+            <section id="cabinet-section-dimensions" role="tabpanel" aria-labelledby="cabinet-tab-dimensions">
+              <h3>Wymiary</h3>
+              <p class="modal-intro">Wymiary brutto obejmują korpus, front, plecy i nóżki.</p>
+              <div class="cabinet-fields cabinet-dimensions">
+                <label>Szerokość <span>cm</span><input name="width" type="number" min="1" max="2000" step="any" value="60" required autofocus></label>
+                <label>Wysokość <span>cm</span><input name="height" type="number" min="1" max="2000" step="any" value="82" required></label>
+                <label>Głębokość <span>cm</span><input name="depth" type="number" min="1" max="2000" step="any" value="60" required></label>
+                <label>Grubość płyty <span>mm</span><input name="boardThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
+              </div>
+            </section>
+            <section id="cabinet-section-layout" role="tabpanel" aria-labelledby="cabinet-tab-layout" hidden>
+              <h3>Układ</h3>
+              <p class="modal-intro">Kliknij narożnik, aby przełączyć sposób połączenia boku z wieńcem.</p>
+              <svg id="cabinetLayoutPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="group" aria-label="Widok korpusu od przodu"></svg>
+              <div class="diagram-legend"><span class="legend-side">Bok</span><span class="legend-panel">Wieniec</span></div>
+            </section>
+            <section id="cabinet-section-front" role="tabpanel" aria-labelledby="cabinet-tab-front" hidden>
+              <h3>Front</h3>
+              <p class="modal-intro"><span id="frontSplitHint">Podaj szerokości od lewej do prawej w milimetrach.</span> Gwiazdki dzielą pozostałe miejsce po równo. Przy włączonej opcji „Front do podłogi” dolny margines jest liczony od podłogi.</p>
+              <div class="cabinet-fields">
+                <label>Grubość frontu <span>mm</span><input name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
+                <label>Odstęp frontu od korpusu <span>mm</span><input name="frontBodyGap" type="number" min="0" max="20000" step="any" value="0" required></label>
+                <label>Kierunek podziału
+                  <select name="frontDirection">
+                    <option value="horizontal">Poziomy — obok siebie</option>
+                    <option value="vertical">Pionowy — jeden nad drugim</option>
+                  </select>
+                </label>
+                <label><strong id="frontSizesLabel">Szerokości części</strong> <span>mm</span><input name="frontSizes" type="text" value="*" placeholder="100,100,*" spellcheck="false" required></label>
+              </div>
+              <fieldset><legend>Marginesy zewnętrzne</legend><div class="cabinet-fields">
+              <label>Góra <span>mm</span><input name="frontMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Dół <span>mm</span><input name="frontMarginBottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Lewo <span>mm</span><input name="frontMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Prawo <span>mm</span><input name="frontMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
+              </div></fieldset>
+              <fieldset id="frontInnerMargins" hidden>
+                <legend>Marginesy wewnętrzne</legend>
+                <label>Odstęp między częściami frontu <span>mm</span><input name="frontInnerGap" type="number" min="0" max="20000" step="any" value="0" required disabled></label>
+              </fieldset>
+            </section>
+            <section id="cabinet-section-crowns" role="tabpanel" aria-labelledby="cabinet-tab-crowns" hidden>
+              <h3>Wieńce</h3>
+              <p class="modal-intro">Przednią i tylną trawersę każdego wieńca ustawiasz niezależnie.</p>
+              <fieldset><legend>Wieniec górny</legend>
+              <label>Rodzaj<select name="top"><option value="full">Pełny</option><option value="rail">Trawersy</option></select></label>
+              <div class="rail-settings" data-rails="top" hidden>
+                <div class="cabinet-fields">
+                  <label>Przednia trawersa<select name="topFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Szerokość <span>cm</span><input name="topFrontWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
+                </div>
+                <div class="cabinet-fields">
+                  <label>Tylna trawersa<select name="topRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Szerokość <span>cm</span><input name="topRearWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
+                </div>
+              </div></fieldset>
+              <fieldset><legend>Wieniec dolny</legend>
+              <label>Rodzaj<select name="bottom"><option value="full">Pełny</option><option value="rail">Trawersy</option></select></label>
+              <div class="rail-settings" data-rails="bottom" hidden>
+                <div class="cabinet-fields">
+                  <label>Przednia trawersa<select name="bottomFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Szerokość <span>cm</span><input name="bottomFrontWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
+                </div>
+                <div class="cabinet-fields">
+                  <label>Tylna trawersa<select name="bottomRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Szerokość <span>cm</span><input name="bottomRearWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
+                </div>
+              </div></fieldset>
+            </section>
+            <section id="cabinet-section-back" role="tabpanel" aria-labelledby="cabinet-tab-back" hidden>
+              <h3>Plecy</h3>
+              <p class="modal-intro">Plecy nakładane pomniejszają głębokość korpusu. Wewnętrzne mieszczą się między bokami i wieńcami.</p>
+              <div class="cabinet-fields">
+                <label>Montaż<select name="back"><option value="overlay">Nakładane od zewnątrz</option><option value="inset">Wewnętrzne</option><option value="none">Bez pleców</option></select></label>
+                <label id="backThicknessField">Grubość pleców <span>mm</span><input name="backThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
+              </div>
+              <fieldset id="backMargins"><legend>Marginesy zewnętrzne</legend><div class="cabinet-fields">
+              <label>Góra <span>mm</span><input name="backMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Dół bez przedłużenia <span>mm</span><input name="backMarginBottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Lewo <span>mm</span><input name="backMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Prawo <span>mm</span><input name="backMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
+              </div></fieldset>
+            </section>
+            <section id="cabinet-section-legs" role="tabpanel" aria-labelledby="cabinet-tab-legs" hidden>
+              <h3>Nóżki</h3>
+              <p class="modal-intro">Bok może sięgać podłogi, gdy zasłania dolny wieniec. Przy włączonych nóżkach kliknij front lub nakładane plecy na widoku z boku, aby je przedłużyć.</p>
+              <div class="cabinet-fields">
+                <label>Nóżki<select name="legs"><option value="none">Bez nóżek</option><option value="with">Z nóżkami</option></select></label>
+                <label id="legHeightField" hidden>Wysokość nóżek <span>cm</span><input name="legHeight" type="number" min="0.1" max="2000" step="any" value="10" required></label>
+              </div>
+              <div class="cabinet-leg-views">
+                <figure>
+                  <figcaption>Z przodu</figcaption>
+                  <svg id="cabinetLegsPreview" class="cabinet-diagram" viewBox="0 0 340 126" role="img" aria-label="Widok dolnego wieńca i nóżek"></svg>
+                  <div class="floor-options">
+                    <label><input name="floorLeft" type="checkbox"> Lewy bok do podłogi</label>
+                    <label><input name="floorRight" type="checkbox"> Prawy bok do podłogi</label>
+                  </div>
+                </figure>
+                <figure>
+                  <figcaption>Z prawego boku</figcaption>
+                  <svg id="cabinetSidePreview" class="cabinet-diagram" viewBox="0 0 340 126" role="img" aria-label="Widok szafki od prawego boku"></svg>
+                  <div class="floor-options">
+                    <label><input name="floorFront" type="checkbox" disabled> Front do podłogi</label>
+                    <label><input name="floorBack" type="checkbox" disabled> Plecy do podłogi</label>
+                  </div>
+                </figure>
+              </div>
+            </section>
+            <section id="cabinet-section-interior" role="tabpanel" aria-labelledby="cabinet-tab-interior" hidden>
+              <h3>Wnętrze</h3>
+              <fieldset>
+                <legend>Marginesy wewnętrzne</legend>
+                <div class="cabinet-fields">
+                  <label>Góra <span>mm</span><input name="interiorMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Dół <span>mm</span><input name="interiorMarginBottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Lewo <span>mm</span><input name="interiorMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Prawo <span>mm</span><input name="interiorMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Przód <span>mm</span><input name="interiorMarginFront" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Tył <span>mm</span><input name="interiorMarginRear" type="number" min="0" max="20000" step="any" value="0" required></label>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>Wyposażenie wnętrza</legend>
+                <div class="interior-picker">
+                  <label>Typ wyposażenia<select name="interiorType"><option value="shelves">Półki</option><option value="division">Podział wnętrza</option></select></label>
+                  <button type="button" id="addInteriorItem" class="outline-button">Dodaj…</button>
+                </div>
+                <div id="interiorItemList" class="interior-item" hidden>
+                  <span id="interiorItemName"></span>
+                  <button type="button" id="editInteriorItem" class="outline-button">Edytuj…</button>
+                  <button type="button" id="removeInteriorItem" class="outline-button">Usuń</button>
+                </div>
+              </fieldset>
+            </section>
+          </div>
+        </div>
+        <p id="cabinetError" class="form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" id="cancelCabinetModal" class="outline-button">Anuluj</button>
+          <button type="submit" class="primary-button">Wstaw szafkę</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="cabinetShelfModal" class="modal" aria-labelledby="cabinetShelfTitle">
+      <div class="modal-header">
+        <h2 id="cabinetShelfTitle">Półki</h2>
+        <button id="closeCabinetShelf" class="close-button" aria-label="Zamknij">×</button>
+      </div>
+      <p class="modal-intro" id="shelfNetSize"></p>
+      <form id="cabinetShelfForm">
+        <div class="cabinet-fields">
+          <label class="cabinet-wide">Grubość półki <span>mm</span>
+            <input name="thickness" type="number" min="1" max="2000" step="any" value="18" required>
+          </label>
+          <label class="cabinet-wide">Podział
+            <select name="mode" autofocus><option value="equal">Po równo</option><option value="manual">Ręczny</option></select>
+          </label>
+          <label id="shelfCountField" class="cabinet-wide">Liczba półek
+            <input name="count" type="number" min="1" max="20000" step="1" value="1" required>
+          </label>
+          <label id="shelfGapsField" class="cabinet-wide" hidden>Odstępy od dołu do góry <span>mm</span>
+            <input name="gaps" type="text" value="*,*" placeholder="100,*,*" spellcheck="false" required disabled>
+          </label>
+        </div>
+        <p id="shelfGapsHint" class="modal-intro" hidden>Podaj także odstęp pod pierwszą i nad ostatnią półką. Każda gwiazdka dostaje równą część wolnego miejsca po odjęciu grubości półek i wpisanych odstępów.</p>
+        <p id="shelfError" class="form-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" id="cancelCabinetShelf" class="outline-button">Anuluj</button>
+          <button type="submit" class="primary-button">Zatwierdź półki</button>
+        </div>
+      </form>
+    </dialog>
+    <template id="cabinetDivisionTemplate">
+      <dialog class="modal cabinet-modal" data-division-editor aria-label="Podział wnętrza">
+        <div class="modal-header">
+          <h2>Podział wnętrza</h2>
+          <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+        </div>
+        <p class="modal-intro" data-net-size></p>
+        <form class="division-form">
+          <div class="cabinet-fields">
+            <label>Kierunek podziału
+              <select name="axis" autofocus>
+                <option value="horizontal">Poziomy — od lewej do prawej</option>
+                <option value="vertical">Pionowy — od góry do dołu</option>
+                <option value="depth">W głąb — od frontu do tyłu</option>
+              </select>
+            </label>
+            <label>Rozmiary części
+              <select name="mode"><option value="equal">Po równo</option><option value="manual">Ręczny</option></select>
+            </label>
+            <label class="cabinet-wide" data-count>Liczba części
+              <input name="count" type="number" min="2" max="20000" step="1" value="2" required>
+            </label>
+            <label class="cabinet-wide" data-sizes hidden>Rozmiary części <span>mm</span>
+              <input name="sizes" type="text" value="*,*" placeholder="100,*,*" required spellcheck="false" disabled>
+            </label>
+          </div>
+          <p class="modal-intro" data-manual-hint hidden>Podaj rozmiary w kolejności zgodnej z kierunkiem podziału. Gwiazdki dzielą pozostałe miejsce po równo.</p>
+          <fieldset>
+            <legend>Marginesy wewnętrzne</legend>
+            <div class="cabinet-fields">
+              <label>Góra <span>mm</span><input name="top" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Dół <span>mm</span><input name="bottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Lewo <span>mm</span><input name="left" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Prawo <span>mm</span><input name="right" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Przód <span>mm</span><input name="front" type="number" min="0" max="20000" step="any" value="0" required></label>
+              <label>Tył <span>mm</span><input name="rear" type="number" min="0" max="20000" step="any" value="0" required></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Wyposażenie części</legend>
+            <div class="cabinet-fields">
+              <label>Część<select data-cell></select></label>
+              <label>Typ wyposażenia
+                <select data-type><option value="shelves">Półki</option><option value="division">Podział wnętrza</option></select>
+              </label>
+            </div>
+            <div class="interior-item">
+              <span data-item-name></span>
+              <button type="button" class="outline-button" data-add>Dodaj…</button>
+              <button type="button" class="outline-button" data-edit>Edytuj…</button>
+              <button type="button" class="outline-button" data-remove>Usuń</button>
+            </div>
+          </fieldset>
+          <p class="form-error" data-error role="alert" hidden></p>
+          <div class="modal-actions">
+            <button type="button" class="outline-button" data-cancel>Anuluj</button>
+            <button type="submit" class="primary-button">Zatwierdź podział</button>
+          </div>
+        </form>
+      </dialog>
+    </template>
+  </body>
+</html>
