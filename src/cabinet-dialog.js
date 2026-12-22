@@ -167,7 +167,9 @@ export function setupCabinetDialog(dialog, editEquipment) {
       back: backPanel(),
       interior: interiorEditor.read(),
       hiddenParts: original.hiddenParts,
-      position: { ...original.position }
+      position: { ...original.position },
+      rotation: { ...original.rotation },
+      edgeBanding: { ...original.edgeBanding }
     };
   }
 

@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { materialGroups, catalogAssets, defaultMaterials, defaultTextureScale, resolvedTextureScale, textureRepeat,
+  materialOpacity, validMaterial, filterMaterials, mergeMaterials, newMaterial, imageDataInfo } from '../src/material-data.mjs';
+import store from '../src/material-library-store.cjs';
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+const dataUrl = 'data:image/png;base64,'+png;
+const texture = { source:'file', fileName:'test.png',dataUrl,pixelWidth:1,pixelHeight:1,widthMm:100,heightMm:200 };
+async function withStore(fn) {
+  const root=await mkdtemp(join(tmpdir(),'cubi-materials-'));
+  try { await fn(root); } finally { await rm(root,{recursive:true,force:true}); }
+}
+
+test('prostokat poziomy: dluzszy bok 2800 mm',()=>assert.deepEqual(defaultTextureScale(2000,1000),{widthMm:2800,heightMm:1400}));
+test('prostokat pionowy: dluzszy bok 2800 mm',()=>assert.deepEqual(defaultTextureScale(1200,2400),{widthMm:1400,heightMm:2800}));
+test('kwadrat: jeden piksel na milimetr',()=>assert.deepEqual(defaultTextureScale(1024,1024),{widthMm:1024,heightMm:1024}));
+test('proporcje i wlasna skala zachowane',()=>{
+  assert.deepEqual(defaultTextureScale(2048,1536),{widthMm:2800,heightMm:2100});
+  assert.deepEqual(resolvedTextureScale({widthMm:550,heightMm:800},2048,1536),{widthMm:550,heightMm:800});
+  assert.deepEqual(textureRepeat(600,400,300,200),{x:2,y:2});
+  assert.throws(()=>defaultTextureScale(0,100)); assert.throws(()=>textureRepeat(600,400,0,20));
+});
+test('przezroczystosc przeliczana na opacity',()=>{
+  assert.equal(materialOpacity(0),1); assert.equal(materialOpacity(100),0); assert.equal(materialOpacity(85),0.15000000000000002);
+});
+test('katalog ma unikalne, poprawne identyfikatory i cztery grupy',()=>{
+  const all=defaultMaterials(); assert.equal(all.length,42); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
+  assert.ok(all.every(validMaterial)); assert.deepEqual(filterMaterials(all,'').map(g=>g.id),Object.keys(materialGroups));
+  assert.equal(filterMaterials(all,'DAB HALIFAX')[0].items[0].id,'boards-h1180');
+  assert.equal(filterMaterials(all,'H1180 ST37').flatMap(g=>g.items).length,2);
+  assert.equal(filterMaterials(all,'szklo bezbarwne')[0].items[0].id,'other-glass');
+  assert.equal(filterMaterials(all,'nieznany dekor').length,0);
+});
+test('walidacja nie dopuszcza niebezpiecznych formatow, zlych skal lub identyfikatorow',()=>{
+  const m=newMaterial('custom-valid'); assert.ok(validMaterial({...m,texture}));
+  assert.equal(imageDataInfo(dataUrl).mime,'image/png');
+  assert.equal(imageDataInfo('data:image/svg+xml;base64,AAAA'),null);
+  assert.equal(imageDataInfo('data:image/png;base64,?'),null);
+  assert.equal(validMaterial({...m,id:'../escape'}),false);
+  assert.equal(validMaterial({...m,transparency:101}),false);
+  assert.equal(validMaterial({...m,texture:{...texture,widthMm:0}}),false);
+  assert.equal(validMaterial({...m,texture:{source:'egger',catalogId:'bad',widthMm:null,heightMm:null}}),false);
+  assert.equal(validMaterial({...m,texture:{source:'egger',catalogId:'h1180',widthMm:200,heightMm:null}}),false);
+});
+test('edycja wpisu katalogowego zastepuje domyslny bez duplikacji',()=>{
+  const initial=defaultMaterials()[0]; const changed={...initial,name:'Mój dąb',color:'#abcdef'};
+  const merged=mergeMaterials([changed]); assert.equal(merged.length,42); assert.deepEqual(merged.find(m=>m.id===initial.id),changed);
+});
+test('zapis i odczyt materialu z grafika, skala i przezroczystoscia',()=>withStore(async root=>{
+  assert.equal((await store.listMaterials(root)).length,42);
+  const record={...newMaterial('custom-glass'),name:'Moje szkło',category:'other',transparency:80,texture};
+  assert.equal(await store.saveMaterial(root,record),true);
+  assert.deepEqual((await store.listMaterials(root)).find(m=>m.id===record.id),record);
+  const updated={...record,texture:{...texture,widthMm:650},transparency:35};
+  await store.saveMaterial(root,updated);
+  assert.deepEqual((await store.listMaterials(root)).find(m=>m.id===record.id),updated);
+  assert.deepEqual(await readdir(join(root,'records')),['custom-glass.json']);
+}));
+test('zapis odrzuca zafalszowana grafike i nieprawidlowy identyfikator',()=>withStore(async root=>{
+  const record=newMaterial('custom-bad');
+  await assert.rejects(store.saveMaterial(root,{...record,texture:{...texture,dataUrl:'data:image/png;base64,AAAA'}}));
+  await assert.rejects(store.saveMaterial(root,{...record,id:'../bad'}));
+  assert.equal((await store.listMaterials(root)).length,42);
+}));
+test('pobieranie z katalogu ograniczone do znanych adresow, cache dziala offline',()=>withStore(async root=>{
+  let requests=0;
+  const fetch=async(url,options)=>{requests++; assert.equal(url,catalogAssets.h1180.url); assert.equal(options.redirect,'error');
+    return new Response(Buffer.from(png,'base64'),{headers:{'content-type':'image/png'}});};
+  const a=await store.catalogImage(root,'h1180',fetch);
+  const b=await store.catalogImage(root,'h1180',()=>{throw new Error('offline');});
+  assert.equal(a,dataUrl); assert.equal(a,b); assert.equal(requests,1);
+  assert.equal(await readFile(join(root,'egger-cache','h1180.txt'),'utf8'),dataUrl);
+  await assert.rejects(store.catalogImage(root,'https://example.com',fetch));
+  assert.equal(requests,1);
+}));
+test('odrzuca bledna odpowiedz HTTP i format grafiki',()=>withStore(async root=>{
+  await assert.rejects(store.catalogImage(root,'f186',async()=>new Response('not found',{status:404})));
+  await assert.rejects(store.catalogImage(root,'f186',async()=>new Response('<html/>',{headers:{'content-type':'text/html'}})));
+}));

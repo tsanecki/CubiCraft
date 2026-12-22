@@ -57,7 +57,7 @@ async function readProject(filePath) {
 
 async function writeProject(filePath, objects) {
   const { validateProject } = await projectData;
-  const project = { format: 'cubicraft', version: 10, objects };
+  const project = { format: 'cubicraft', version: 14, objects };
   validateProject(project);
   const json = Buffer.from(JSON.stringify(project, null, 2) + '\n', 'utf8');
   if (json.length > maxJsonBytes) throw new Error('Dane projektu przekraczają limit 256 KiB.');

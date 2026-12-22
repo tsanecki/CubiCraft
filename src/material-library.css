@@ -1,0 +1,55 @@
+/* Independent dock: the scene's existing ResizeObserver handles width changes. */
+.material-library {
+  width: 36px;
+  flex: none;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.material-library.is-open { width: clamp(244px, 23vw, 330px); }
+.material-library [hidden], .material-editor [hidden] { display: none !important; }
+.material-library-header { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 3px; border-bottom: 1px solid var(--line); }
+.material-library.is-open .material-library-header { justify-content: space-between; padding: 12px 10px 12px 13px; }
+.material-library-header h2 { font-size: 15px; line-height: 1.3; letter-spacing: -.3px; margin: 0; }
+.material-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 5px; background: transparent; color: #a7bad1; }
+.material-icon:hover { background: #203653; color: #b8dbff; }
+.material-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.material-library.is-open .material-library-toggle svg { transform: rotate(180deg); }
+.material-library-vertical { margin: 12px auto; writing-mode: vertical-rl; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 1.1px; white-space: nowrap; }
+.material-library-content { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.material-library-controls { flex: none; display: grid; gap: 8px; padding: 12px 10px 8px; }
+.material-library-controls input { width: 100%; min-width: 0; color: inherit; background: #111827; border: 1px solid #3a4b64; border-radius: 6px; padding: 9px; font: inherit; font-size: 12px; }
+.material-library-status { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.material-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 8px 14px; }
+.material-group { padding-bottom: 10px; }
+.material-group-title { position: sticky; z-index: 1; top: 0; margin: 0; padding: 10px 5px 7px; color: var(--muted); background: var(--panel); font-size: 11px; text-transform: uppercase; letter-spacing: .65px; }
+.material-row { display: grid; grid-template-columns: 58px minmax(0,1fr) 28px; gap: 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--line); border-radius: 4px; }
+.material-row:hover { background: #1c2940; }
+.material-thumbnail { display: block; width: 58px; height: 44px; border: 1px solid #43536b; border-radius: 4px; background: #cbd5e1; }
+.material-row-description { display: grid; gap: 4px; min-width: 0; }
+.material-row-name { font-size: 12px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.material-row-detail { font-size: 10px; line-height: 1.2; color: var(--muted); overflow-wrap: anywhere; }
+.material-list-empty { margin: 16px 6px; color: var(--muted); font-size: 12px; }
+.material-editor { width: min(570px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: hidden; }
+.material-editor[open] { display: flex; flex-direction: column; }
+.material-editor .modal-header { flex: none; }
+.material-form { margin-top: 14px; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.material-form-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 6px 6px 2px; }
+.material-form > .modal-actions { flex: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.material-form > .form-error { flex: none; margin: 8px 0 0; }
+.material-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.material-fields .cabinet-wide { grid-column: 1 / -1; }
+.material-editor input[type=color] { display: block; width: 100%; height: 37px; padding: 3px; cursor: pointer; }
+.material-editor input[type=file] { display: block; width: 100%; min-width: 0; color: inherit; font-size: 12px; }
+.material-texture-fields { margin: 12px 0; padding: 12px; min-width: 0; border: 1px solid #344562; border-radius: 7px; }
+.material-texture-fields legend { color: #cfdaea; font-size: 12px; font-weight: 650; }
+.material-texture-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.material-note { margin: 8px 0; font-size: 11px; overflow-wrap: anywhere; }
+.material-texture-fields [data-reset-scale] { margin-top: 10px; }
+.material-preview { display: grid; justify-items: center; gap: 7px; margin-top: 10px; }
+.material-preview canvas { display: block; width: min(100%, 240px); height: auto; border: 1px solid #43536b; border-radius: 5px; }
+.material-preview span { color: var(--muted); font-size: 11px; text-align: center; }

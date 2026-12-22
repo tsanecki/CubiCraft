@@ -1,8 +1,11 @@
 import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, parseMillimeterList } from './project-data.mjs';
 import { showDivisionDialog } from './cabinet-division-dialog.js';
 import { showAntaroDialog } from './antaro-dialog.js';
+import { showTandemDialog } from './tandem-dialog.js';
+import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
 export function describeItem(item) {
+    if (item.type === 'tandem') return `TANDEM · ${item.height} × ${item.nominalLength} mm · płyta ${item.thickness} mm`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${item.nominalLength} mm`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
@@ -32,10 +35,14 @@ export function setupEquipmentDialogs(shelfDialog) {
   function editShelves(item, bounds, boardThickness, onSave) {
     if (shelfDialog.open) return;
     const initialThickness = item?.thickness ?? boardThickness;
-    shelfEditor = { item, bounds, initialThickness, onSave };
+    const initialClearance = item ? (item.sideClearance ?? 0)
+      : Math.min(defaultShelfSideClearance, Math.max(0, (bounds.right - bounds.left) / 4));
+    shelfEditor = { item, bounds, initialThickness, initialClearance, onSave };
     shelfDialog.querySelector('#cabinetShelfTitle').textContent = item ? 'Edytuj półki' : 'Dodaj półki';
     shelfForm.reset();
     field('thickness').value = initialThickness * 10;
+    field('sideClearance').max = String(Math.max(0, Math.min(20000, (bounds.right - bounds.left) * 5)));
+    field('sideClearance').value = initialClearance * 10;
     if (item) {
       field('mode').value = item.mode;
       if (item.mode === 'equal') field('count').value = item.count;
@@ -55,13 +62,15 @@ export function setupEquipmentDialogs(shelfDialog) {
   shelfForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!shelfDialog.open || shelfDialog.inert) return;
-    const { item: existing, bounds, initialThickness, onSave } = shelfEditor;
+    const { item: existing, bounds, initialThickness, initialClearance, onSave } = shelfEditor;
     const millimeters = field('thickness').valueAsNumber;
     const thickness = millimeters === initialThickness * 10 ? initialThickness : millimeters / 10;
+    const sideMM = field('sideClearance').valueAsNumber;
+    const sideClearance = sideMM === initialClearance * 10 ? initialClearance : sideMM / 10;
     const mode = field('mode').value;
     const item = mode === 'manual'
-      ? { type: 'shelves', mode, thickness, gaps: parseMillimeterList(field('gaps').value, existing?.gaps) }
-      : { type: 'shelves', mode, thickness, count: field('count').valueAsNumber };
+      ? { type: 'shelves', mode, thickness, sideClearance, gaps: parseMillimeterList(field('gaps').value, existing?.gaps) }
+      : { type: 'shelves', mode, thickness, sideClearance, count: field('count').valueAsNumber };
     const error = interiorItemsError([item], bounds);
     if (error) {
       shelfError.textContent = error;
@@ -76,6 +85,7 @@ export function setupEquipmentDialogs(shelfDialog) {
   }
 
   return function editEquipment(type, item, bounds, boardThickness, onSave) {
+    if (type === 'tandem') showTandemDialog(item, bounds, describeSpace, onSave);
     if (type === 'antaro') showAntaroDialog(item, bounds, describeSpace, onSave);
     if (type === 'shelves') editShelves(item, bounds, boardThickness, onSave);
     if (type === 'division') {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tandemParts } from './tandem.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetMeasures, cabinetMembers, divisionParts, frontPanels, insetOpening, interiorBounds, overlayBackBounds, shelfPanels } from './project-data.mjs';
 import { panelProfile, sideProfile } from './cabinet-profile.mjs';
@@ -19,7 +20,9 @@ export function createCabinet(data) {
 
   const body = addGroup(group, 'body', 'Korpus', { section: 'dimensions' });
   const frontGroup = addGroup(group, 'fronts', 'Fronty', { section: 'front' });
-  group.position.set(position.x, 0, position.z);
+  group.position.set(position.x, position.y, position.z);
+  const { x, y, z, w } = data.rotation;
+  group.quaternion.set(x, y, z, w);
 
   const board = new THREE.MeshStandardMaterial({ color: 0xc3a17b, roughness: 0.85 });
   const front = new THREE.MeshStandardMaterial({ color: 0x608782, roughness: 0.7 });
@@ -36,6 +39,18 @@ export function createCabinet(data) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
     mesh.position.set(x, y, z);
+    if (material === board || material === front || material === backMaterial) {
+      const boardKey = key ?? parent.userData.sceneNode.key;
+      let axis = 'y';
+      if (material === front || material === backMaterial || /\/(back|front)$/.test(boardKey)) axis = 'z';
+      else if (/^body\/(left|right)$|\/side\/(left|right)$/.test(boardKey)) axis = 'x';
+      else if (/^body\/(top|bottom)\//.test(boardKey)) {
+        const [, end, index] = boardKey.split('/');
+        const member = data[end];
+        if (member.type === 'rail' && member[index === '0' ? 'front' : 'rear'].orientation === 'vertical') axis = 'z';
+      }
+      mesh.userData.board = { key: boardKey, axis };
+    }
     if (outline) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges));
     parent.add(key ? sceneNode(mesh, key) : mesh);
     return mesh;
@@ -126,6 +141,14 @@ export function createCabinet(data) {
         addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
           panel.width, item.thickness, panel.depth, panel.x, panel.y, panel.z);
       }
+    } else if (item.type === 'tandem') {
+      const parts = tandemParts(bounds, item);
+      if (!parts) return;
+      const drawer = addGroup(parent, key, 'Blum TANDEM', { itemPath });
+      const materials = { board,
+        steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }),
+        orange: new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 }) };
+      for (const part of parts) addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
     } else if (item.type === 'antaro') {
       const parts = antaroParts(bounds, item);
       if (!parts) return;

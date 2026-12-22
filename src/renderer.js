@@ -1,5 +1,10 @@
 import * as THREE from 'three';
+import { collectCutList } from './cut-list.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createCountertop, disposeCountertop } from './countertop.js';
+import { setupCountertopDialog } from './countertop-dialog.js';
+import { setupEdgeBanding } from './edge-banding.js';
+import { setupRotationTool } from './rotation-tool.js';
 import { createCabinet, disposeCabinet } from './cabinet.js';
 import { setupCabinetDialog } from './cabinet-dialog.js';
 import { cabinetMeasures, cabinetPositionLimit, equipmentAt, withEquipment } from './project-data.mjs';
@@ -55,6 +60,8 @@ function initialize(renderer) {
   const dialog = byId('roomModal');
   const cabinetDialog = byId('cabinetModal');
   const shelfDialog = byId('cabinetShelfModal');
+  const countertopDialog = byId('countertopModal');
+  const showCountertopDialog = setupCountertopDialog(countertopDialog);
   const divisionDialogs = () => [...document.querySelectorAll('dialog[data-division-editor]')];
   const editEquipment = setupEquipmentDialogs(shelfDialog);
   const objectTree = setupObjectTree(byId('objectTree'), {
@@ -75,14 +82,29 @@ function initialize(renderer) {
   ];
   let room = null;
   const cabinets = [];
+  const countertops = [];
+  const sceneItems = () => [...cabinets, ...countertops];
   let selectedWall = null;
   let selectedCabinet = null;
+  let selectedCountertop = null;
+  const selectedMovable = () => selectedCabinet ?? selectedCountertop;
   let selectedObject = null;
-  let cabinetDrag = null;
   let press = null;
   let projectName = '';
   let savedScene = '[]';
   let fileActionPending = false;
+  const rotationTool = setupRotationTool({
+    scene, camera, canvas, controls,
+    selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
+    hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
+    layer: byId('cornerLayer'), getItems: sceneItems,
+    canSwitch: () => !fileActionPending && !editorsOpen(),
+    onChange: () => {
+      if (selectionBox.visible) selectionBox.update();
+      renderMovablePosition();
+      updateProjectTitle();
+    }
+  });
 
   function resize() {
     const width = Math.max(1, viewport.clientWidth);
@@ -104,7 +126,7 @@ function initialize(renderer) {
   function frameScene() {
     const bounds = new THREE.Box3();
     if (room) bounds.expandByObject(room.group);
-    for (const cabinet of cabinets) bounds.expandByObject(cabinet.group);
+    for (const item of sceneItems()) bounds.expandByObject(item.group);
     if (bounds.isEmpty()) {
       resetView();
       return;
@@ -124,7 +146,7 @@ function initialize(renderer) {
   }
 
   function showRoomDialog() {
-    if (dialog.open || cabinetDialog.open || fileActionPending) return;
+    if (editorsOpen() || fileActionPending) return;
     form.reset();
     if (room) {
       for (const [name] of dimensionFields) {
@@ -136,16 +158,20 @@ function initialize(renderer) {
     dialog.showModal();
   }
 
+  const edgeBanding = setupEdgeBanding({ scene, items: sceneItems,
+    panel: byId('edgeBandingPanel'), onChange: updateProjectTitle });
+
   function renderInspector() {
-    const cabinetName = selectedCabinet?.group.name;
-    byId('emptyPanel').classList.toggle('hidden', Boolean(room || cabinets.length));
-    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || selectedCabinet));
+    const movable = selectedMovable();
+    byId('emptyPanel').classList.toggle('hidden', Boolean(room || sceneItems().length));
+    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || movable));
     byId('wallPanel').classList.toggle('hidden', selectedWall === null);
     byId('hideWallButton').disabled = Boolean(selectedWall && !selectedWall.mesh.visible);
     byId('cabinetPanel').classList.toggle('hidden', selectedCabinet === null);
-    byId('panelTitle').textContent = cabinetName ?? selectedWall?.name ?? (room ? 'Pomieszczenie' : 'Scena');
-    byId('sceneStatus').textContent = cabinets.length
-      ? 'Szafki w projekcie: ' + cabinets.length
+    byId('countertopPanel').classList.toggle('hidden', selectedCountertop === null);
+    byId('panelTitle').textContent = movable?.group.name ?? selectedWall?.name ?? (room ? 'Pomieszczenie' : 'Scena');
+    byId('sceneStatus').textContent = sceneItems().length
+      ? 'Szafki: ' + cabinets.length + ' · Blaty: ' + countertops.length
       : room ? 'Pomieszczenie utworzone' : 'Pusta scena';
     updateProjectTitle();
 
@@ -157,10 +183,16 @@ function initialize(renderer) {
       const size = [width, height, depth].map((value) => numberFormat.format(value));
       byId('cabinetSize').textContent = size.join(' × ') + ' cm';
       byId('cabinetBodyDepth').textContent = cm(cabinetMeasures(selectedCabinet.data).bodyDepth);
-      renderCabinetPosition();
+      renderMovablePosition();
       const interiorButton = byId('toggleCabinetFronts');
       interiorButton.classList.toggle('hidden', !selectedCabinet.data.interior.items.length);
       interiorButton.setAttribute('aria-pressed', !selectedCabinet.frontGroup.visible);
+    } else if (selectedCountertop) {
+      const { length, depth, thickness, frontRadius } = selectedCountertop.data.dimensions;
+      byId('countertopSize').textContent = [length, depth].map(v => numberFormat.format(v)).join(' × ') + ' cm';
+      byId('countertopThickness').textContent = numberFormat.format(thickness * 10) + ' mm';
+      byId('countertopRadius').textContent = numberFormat.format(frontRadius * 10) + ' mm';
+      renderMovablePosition();
     } else if (selectedWall) {
       const { height, wallThickness } = room.dimensions;
       const size = [selectedWall.span, height, wallThickness].map((value) => numberFormat.format(value));
@@ -170,18 +202,65 @@ function initialize(renderer) {
         byId(id).textContent = numberFormat.format(room.dimensions[name]) + ' cm';
       }
     }
-    byId('objectTreePanel').classList.toggle('hidden', !room && !cabinets.length);
+    byId('objectTreePanel').classList.toggle('hidden', !room && !sceneItems().length);
     objectTree.update(selectedObject);
+    rotationTool.select(movable);
+    edgeBanding.select(movable, selectedObject);
   }
 
   function cm(value) {
     return numberFormat.format(value) + ' cm';
   }
 
-  function renderCabinetPosition() {
-    const { x, z } = selectedCabinet.data.position;
-    byId('cabinetPositionX').textContent = cm(x);
-    byId('cabinetPositionZ').textContent = cm(z);
+  const positionAxes = ['x', 'y', 'z'];
+  const positionField = (prefix, axis) => byId(prefix + 'Position' + axis.toUpperCase());
+
+  function renderMovablePosition() {
+    const item = selectedMovable();
+    if (!item) return;
+    for (const axis of positionAxes) {
+      positionField(item.data.type, axis).value = item.data.position[axis];
+    }
+  }
+
+  function commitPosition(prefix, axis) {
+    const item = selectedMovable();
+    if (item?.data.type !== prefix || fileActionPending || editorsOpen()) return;
+    const input = positionField(prefix, axis);
+    if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
+      input.value = item.data.position[axis];
+      return;
+    }
+    item.data.position = { ...item.data.position, [axis]: input.valueAsNumber };
+    const { x, y, z } = item.data.position;
+    item.group.position.set(x, y, z);
+    item.group.updateMatrixWorld(true);
+    if (selectionBox.visible) selectionBox.update();
+    rotationTool.refreshFields();
+    rotationTool.update();
+    updateProjectTitle();
+  }
+
+  for (const prefix of ['cabinet', 'countertop']) {
+    for (const axis of positionAxes) {
+      const input = positionField(prefix, axis);
+      input.min = axis === 'y' ? 0 : -cabinetPositionLimit;
+      input.max = cabinetPositionLimit;
+      input.addEventListener('change', () => commitPosition(prefix, axis));
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === 'Escape') {
+          event.preventDefault();
+          const item = selectedMovable();
+          if (event.key === 'Escape' && item?.data.type === prefix) {
+            input.value = item.data.position[axis];
+          } else {
+            commitPosition(prefix, axis);
+          }
+          input.blur();
+        }
+      });
+    }
+    byId(prefix + 'PositionForm').addEventListener('submit', (event) => event.preventDefault());
   }
 
   function sceneRoot(object) {
@@ -192,7 +271,7 @@ function initialize(renderer) {
 
   function refreshSelectionBox() {
     selectionBox.visible = false;
-    if (!selectedCabinet || !selectedObject || !visibleInScene(selectedObject)) return;
+    if (!selectedMovable() || !selectedObject || !visibleInScene(selectedObject)) return;
     selectedObject.traverseVisible((object) => {
       if (object.geometry) selectionBox.visible = true;
     });
@@ -206,12 +285,16 @@ function initialize(renderer) {
     if (selectedWall) highlightWall(selectedWall, true);
     const root = sceneRoot(object);
     selectedCabinet = cabinets.find(({ group }) => group === root) ?? null;
+    selectedCountertop = countertops.find(({ group }) => group === root) ?? null;
     refreshSelectionBox();
     renderInspector();
   }
 
   function rebuildTree(reset = false) {
-    const roots = cabinets.map(({ group }, index) => ({ object: group, key: 'cabinet-' + index }));
+    const roots = [
+      ...cabinets.map(({ group }, index) => ({ object: group, key: 'cabinet-' + index })),
+      ...countertops.map(({ group }, index) => ({ object: group, key: 'countertop-' + index }))
+    ];
     if (room) roots.unshift({ object: room.group, key: 'room' });
     objectTree.rebuild(roots, reset);
   }
@@ -235,7 +318,7 @@ function initialize(renderer) {
   }
 
   function getSceneObjects() {
-    const objects = cabinets.map(cabinetData);
+    const objects = sceneItems().map(cabinetData);
     if (room) objects.unshift({
       type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts()
     });
@@ -271,11 +354,33 @@ function initialize(renderer) {
     return cabinet;
   }
 
+  function addCountertop(data) {
+    const item = createCountertop(data);
+    item.group.name = 'Blat ' + (countertops.length + 1);
+    applyHiddenSceneParts(item.group, data.hiddenParts);
+    countertops.push(item);
+    scene.add(item.group);
+    return item;
+  }
+
+  function replaceCountertop(item, data) {
+    const replacement = createCountertop(data);
+    replacement.group.name = item.group.name;
+    applyHiddenSceneParts(replacement.group, data.hiddenParts);
+    rotationTool.select(null);
+    disposeCountertop(item);
+    Object.assign(item, replacement);
+    scene.add(item.group);
+    rebuildTree();
+    inspectObject(item.group);
+  }
+
   function replaceCabinet(cabinet, data) {
     const key = selectedObject?.userData.sceneNode?.key;
     const replacement = createCabinet(data);
     replacement.group.name = cabinet.group.name;
     applyHiddenSceneParts(replacement.group, data.hiddenParts);
+    rotationTool.select(null);
     disposeCabinet(cabinet);
     Object.assign(cabinet, replacement);
     scene.add(cabinet.group);
@@ -288,7 +393,9 @@ function initialize(renderer) {
   }
 
   function editorsOpen() {
-    return dialog.open || cabinetDialog.open || shelfDialog.open || divisionDialogs().some((editor) => editor.open);
+    return dialog.open || cabinetDialog.open || countertopDialog.open || shelfDialog.open
+      || Boolean(document.querySelector('dialog[data-material-editor][open]'))
+      || rotationTool.dragging || divisionDialogs().some((editor) => editor.open);
   }
 
   function editCabinet(cabinet, section, object = cabinet.group) {
@@ -317,6 +424,12 @@ function initialize(renderer) {
       showRoomDialog();
       return;
     }
+    const countertop = countertops.find(({ group }) => group === root);
+    if (countertop) {
+      inspectObject(countertop.group);
+      showCountertopDialog((data) => replaceCountertop(countertop, data), cabinetData(countertop));
+      return;
+    }
     const cabinet = cabinets.find(({ group }) => group === root);
     if (!cabinet) return;
     if (!target.itemPath) {
@@ -331,39 +444,65 @@ function initialize(renderer) {
     });
   }
 
-  function insertCabinet(data) {
-    const { width, depth } = data.dimensions;
+  // New items are initially unrotated. Existing items may be rotated:
+  // use their world bounding boxes rather than their original dimensions.
+  function placeNewObject(data, width, height, depth) {
+    const { y, z } = data.position;
     const clearance = 5;
-    const halfWidth = width / 2;
-    const row = cabinets.filter(({ data }) => Math.abs(data.position.z) < (data.dimensions.depth + depth) / 2)
-      .sort((a, b) => a.data.position.x - a.data.dimensions.width / 2 - (b.data.position.x - b.data.dimensions.width / 2));
-    for (const { data: other } of row) {
-      const left = other.position.x - other.dimensions.width / 2;
-      const right = other.position.x + other.dimensions.width / 2;
-      if (data.position.x + halfWidth + clearance <= left) break;
-      if (data.position.x - halfWidth - clearance < right) data.position.x = right + halfWidth + clearance;
+    const row = sceneItems().map(({ group }) => new THREE.Box3().setFromObject(group))
+      .filter(box => !box.isEmpty() && box.min.z < z + depth / 2 && box.max.z > z - depth / 2
+        && box.min.y < y + height && box.max.y > y)
+      .sort((a, b) => a.min.x - b.min.x);
+    let x = data.position.x;
+    for (const box of row) {
+      if (x + width / 2 + clearance <= box.min.x) break;
+      if (x - width / 2 - clearance < box.max.x) x = box.max.x + width / 2 + clearance;
     }
-    if (data.position.x > cabinetPositionLimit) return 'Zwolnij miejsce na szafkę w środkowym rzędzie sceny.';
+    if (x > cabinetPositionLimit) return 'Zwolnij miejsce w środkowym rzędzie sceny.';
+    data.position = { ...data.position, x };
+    return '';
+  }
+
+  function insertCabinet(data) {
+    const { width, height, depth } = data.dimensions;
+    const error = placeNewObject(data, width, height, depth);
+    if (error) return error;
     const cabinet = addCabinet(data);
     frameScene();
     rebuildTree();
     inspectObject(cabinet.group);
   }
 
+  function insertCountertop(data) {
+    const { length, thickness, depth } = data.dimensions;
+    const error = placeNewObject(data, length, thickness, depth);
+    if (error) return error;
+    const item = addCountertop(data);
+    frameScene();
+    rebuildTree();
+    inspectObject(item.group);
+  }
+
   function replaceScene(objects) {
+    rotationTool.select(null);
     for (const cabinet of cabinets) disposeCabinet(cabinet);
+    for (const item of countertops) disposeCountertop(item);
     cabinets.length = 0;
+    countertops.length = 0;
     selectedObject = null;
     selectedCabinet = null;
+    selectedCountertop = null;
     selectionBox.visible = false;
     setRoom(objects.find(({ type }) => type === 'room'));
     for (const object of objects) {
       if (object.type === 'cabinet') addCabinet(object);
+      if (object.type === 'countertop') addCountertop(object);
     }
     dialog.close();
     shelfDialog.close();
     for (const editor of divisionDialogs().reverse()) editor.close();
     cabinetDialog.close();
+    countertopDialog.close();
     rebuildTree(true);
     frameScene();
     renderInspector();
@@ -377,12 +516,12 @@ function initialize(renderer) {
 
   function runFileAction(action) {
     return async () => {
-      if (fileActionPending) return;
+      if (fileActionPending || rotationTool.dragging || document.querySelector('dialog[data-material-editor][open]')) return;
       fileActionPending = true;
-      finishCabinetDrag();
       workspace.inert = true;
       dialog.inert = true;
       cabinetDialog.inert = true;
+      countertopDialog.inert = true;
       shelfDialog.inert = true;
       const editors = divisionDialogs();
       for (const editor of editors) editor.inert = true;
@@ -392,6 +531,7 @@ function initialize(renderer) {
         for (const editor of editors) editor.inert = false;
         shelfDialog.inert = false;
         cabinetDialog.inert = false;
+        countertopDialog.inert = false;
         dialog.inert = false;
         workspace.inert = false;
         fileActionPending = false;
@@ -454,14 +594,34 @@ function initialize(renderer) {
   byId('toggleCabinetFronts').addEventListener('click', () => {
     if (selectedCabinet) toggleObject(selectedCabinet.frontGroup);
   });
+  byId('editCountertopButton').addEventListener('click', () => {
+    if (selectedCountertop) editSceneObject(selectedCountertop.group);
+  });
+  byId('leaveCountertopButton').addEventListener('click', () => {
+    const item = selectedCountertop;
+    inspectObject(null);
+    if (item) objectTree.focus(item.group);
+  });
   const showCabinetDialog = setupCabinetDialog(cabinetDialog, editEquipment);
   fileActions.onMenu('menu:new', runFileAction(newProject));
   fileActions.onMenu('menu:open', runFileAction(openProject));
   fileActions.onMenu('menu:save', runFileAction(() => saveProject(false)));
   fileActions.onMenu('menu:save-as', runFileAction(() => saveProject(true)));
+  fileActions.onMenu('menu:cut-list', runFileAction(async () => {
+    try {
+      await fileActions.exportCutList(collectCutList(sceneItems()));
+    } catch (error) {
+      console.error(error);
+      window.alert('Nie udało się przygotować rozkroju płyt: ' + error.message);
+    }
+  }));
   fileActions.onMenu('menu:room', showRoomDialog);
+  fileActions.onMenu('menu:unbanded', value => edgeBanding.setEnabled(value));
   fileActions.onMenu('menu:cabinet', () => {
-    if (!dialog.open && !cabinetDialog.open && !fileActionPending) showCabinetDialog(insertCabinet);
+    if (!editorsOpen() && !fileActionPending) showCabinetDialog(insertCabinet);
+  });
+  fileActions.onMenu('menu:countertop', () => {
+    if (!editorsOpen() && !fileActionPending) showCountertopDialog(insertCountertop);
   });
 
   function pointRayAt(event) {
@@ -476,47 +636,26 @@ function initialize(renderer) {
   function pickCabinet(event) {
     pointRayAt(event);
     const meshes = [];
-    for (const { group } of cabinets) {
+    for (const { group } of sceneItems()) {
       group.traverseVisible((object) => { if (object.isMesh) meshes.push(object); });
     }
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return null;
     return {
-      cabinet: cabinets.find(({ group }) => sceneRoot(hit.object) === group),
+      cabinet: sceneItems().find(({ group }) => sceneRoot(hit.object) === group),
       point: hit.point
     };
   }
 
-  function finishCabinetDrag() {
-    if (!cabinetDrag) return;
-    const { pointerId } = cabinetDrag;
-    cabinetDrag = null;
-    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
-    canvas.classList.remove('dragging');
-    controls.enabled = true;
-    updateProjectTitle();
-  }
-
   canvas.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0 || fileActionPending) return;
+    if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
+    if (rotationTool.pickHandle(event)) {
+      event.stopImmediatePropagation();
+      return;
+    }
     const hit = pickCabinet(event);
     if (hit) {
-      const { cabinet, point } = hit;
-      inspectObject(cabinet.group);
-      const { x, z } = cabinet.data.position;
-      cabinetDrag = {
-        cabinet,
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        moved: false,
-        plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -point.y),
-        offsetX: x - point.x,
-        offsetZ: z - point.z
-      };
-      controls.enabled = false;
-      canvas.setPointerCapture(event.pointerId);
-      canvas.classList.add('dragging');
+      inspectObject(hit.cabinet.group);
       event.stopImmediatePropagation();
     } else {
       press = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -524,34 +663,20 @@ function initialize(renderer) {
   }, { capture: true });
 
   canvas.addEventListener('dblclick', (event) => {
+    if (rotationTool.active) return;
     const hit = pickCabinet(event);
-    if (hit) editCabinet(hit.cabinet);
+    if (hit) editSceneObject(hit.cabinet.group);
   });
 
-  const dragPoint = new THREE.Vector3();
   canvas.addEventListener('pointermove', (event) => {
-    if (cabinetDrag?.pointerId === event.pointerId) {
-      const { cabinet, plane, offsetX, offsetZ, startX, startY, moved } = cabinetDrag;
-      if (!moved && Math.hypot(event.clientX - startX, event.clientY - startY) <= 5) return;
-      cabinetDrag.moved = true;
-      pointRayAt(event);
-      if (!raycaster.ray.intersectPlane(plane, dragPoint)) return;
-      const x = THREE.MathUtils.clamp(dragPoint.x + offsetX, -cabinetPositionLimit, cabinetPositionLimit);
-      const z = THREE.MathUtils.clamp(dragPoint.z + offsetZ, -cabinetPositionLimit, cabinetPositionLimit);
-      cabinet.data.position = { x, z };
-      cabinet.group.position.set(x, 0, z);
-      selectionBox.update();
-      renderCabinetPosition();
-    } else if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
+    if (rotationTool.move(event)) return;
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
       press = null;
     }
   });
 
   canvas.addEventListener('pointerup', (event) => {
-    if (cabinetDrag?.pointerId === event.pointerId) {
-      finishCabinetDrag();
-      return;
-    }
+    if (rotationTool.finishPointer(event)) return;
     if (press?.id !== event.pointerId) return;
     press = null;
     pointRayAt(event);
@@ -561,7 +686,7 @@ function initialize(renderer) {
   });
   for (const type of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(type, (event) => {
-      if (cabinetDrag?.pointerId === event.pointerId) finishCabinetDrag();
+      rotationTool.finishPointer(event);
       if (press?.id === event.pointerId) press = null;
     });
   }
@@ -569,7 +694,9 @@ function initialize(renderer) {
   resetView();
   updateProjectTitle();
   renderer.setAnimationLoop(() => {
-    if (!cabinetDrag) controls.update();
+    if (!rotationTool.dragging) controls.update();
+    rotationTool.update();
+    edgeBanding.update();
     renderer.render(scene, camera);
   });
 }

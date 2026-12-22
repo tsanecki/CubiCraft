@@ -25,6 +25,10 @@ function createWindow() {
   mainWindow.webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) projectSession = {};
   });
+  mainWindow.webContents.on('did-finish-load', () => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('show-unbanded');
+    if (item) mainWindow.webContents.send('menu:unbanded', item.checked);
+  });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
 
@@ -39,6 +43,13 @@ function handleProjectCommand(channel, handler) {
     return handler(mainWindow, projectSession, ...args);
   });
 }
+
+// The material library is shared between projects, but local to this installation.
+const materialStore = require('./material-library-store.cjs');
+const materialRoot = () => path.join(app.getPath('userData'), 'material-library');
+handleProjectCommand('materials:list', () => materialStore.listMaterials(materialRoot()));
+handleProjectCommand('materials:save', (_window, _session, record) => materialStore.saveMaterial(materialRoot(), record));
+handleProjectCommand('materials:catalog-image', (_window, _session, id) => materialStore.catalogImage(materialRoot(), id));
 
 async function showFileError(window, message, error) {
   if (window.isDestroyed()) return;
@@ -121,6 +132,39 @@ handleProjectCommand('project:confirm-discard', async (window) => {
   return response === 1;
 });
 
+handleProjectCommand('export:cut-list', async (window, _session, rows) => {
+  try {
+    const { validateRows, writeCutList } = require('./cut-list-ods.cjs');
+    validateRows(rows);
+    if (!rows.length) {
+      await dialog.showMessageBox(window, { type: 'info', message: 'Brak płyt do wyeksportowania.' });
+      return false;
+    }
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Eksport rozkroju płyt', defaultPath: 'Rozkrój płyt.ods',
+      filters: [{ name: 'Arkusz OpenDocument (LibreOffice Calc)', extensions: ['ods'] }]
+    });
+    if (result.canceled || window.isDestroyed()) return false;
+    let target = result.filePath;
+    if (path.extname(target).toLowerCase() !== '.ods') {
+      target += '.ods';
+      let exists = false;
+      try { await lstat(target); exists = true; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (exists) {
+        const { response } = await dialog.showMessageBox(window, { type: 'warning',
+          message: `Zastąpić plik „${path.basename(target)}”?`, buttons: ['Anuluj', 'Zastąp'], defaultId: 0, cancelId: 0 });
+        if (response !== 1) return false;
+      }
+    }
+    await writeCutList(target, rows);
+    return true;
+  } catch (error) {
+    await showFileError(window, 'Nie udało się wyeksportować rozkroju płyt.', error);
+    return false;
+  }
+});
+
 function buildMenu() {
   const template = [
     {
@@ -132,6 +176,10 @@ function buildMenu() {
         { label: 'Zapisz', accelerator: 'CmdOrCtrl+S', click: () => sendToRenderer('menu:save') },
         { label: 'Zapisz jako…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendToRenderer('menu:save-as') },
         { type: 'separator' },
+        { label: 'Eksport', submenu: [
+          { label: 'Rozkrój płyt', click: () => sendToRenderer('menu:cut-list') }
+        ] },
+        { type: 'separator' },
         { label: 'Zakończ', role: 'quit' }
       ]
     },
@@ -139,10 +187,17 @@ function buildMenu() {
       label: 'Wstaw',
       submenu: [
         { label: 'Pomieszczenie', accelerator: 'CmdOrCtrl+Shift+R', click: () => sendToRenderer('menu:room') },
-        { label: 'Szafka…', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendToRenderer('menu:cabinet') }
+        { label: 'Szafka…', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendToRenderer('menu:cabinet') },
+        { label: 'Blat…', click: () => sendToRenderer('menu:countertop') }
       ]
     },
-    { label: 'Widok', submenu: [{ role: 'reload' }, { role: 'toggledevtools' }] }
+    { label: 'Widok', submenu: [
+      { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: false,
+        click: item => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:unbanded', item.checked);
+        } },
+      { type: 'separator' }, { role: 'reload' }, { role: 'toggledevtools' }
+    ] }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

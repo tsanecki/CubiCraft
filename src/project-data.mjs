@@ -1,4 +1,8 @@
+import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
+import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
+import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
+import { countertopError, identityRotation, scenePositionLimit, validScenePosition, validRotation } from './scene-object-data.mjs';
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const dimensionRanges = {
@@ -19,7 +23,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(project.version)) {
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(project.version)) {
     throw new Error('Ta wersja formatu CUBI nie jest obsługiwana.');
   }
   if (!hasFields(project, ['format', 'version', 'objects'])
@@ -70,15 +74,35 @@ export function validateProject(project) {
       if (project.version < 10 && !Object.hasOwn(cabinet, 'hiddenParts')) {
         cabinet = { ...cabinet, hiddenParts: [] };
       }
+      if (project.version < 11) {
+        if (!hasFields(cabinet.position, ['x', 'z'])) {
+          throw new Error('Nieprawidłowe położenie szafki w starszym projekcie.');
+        }
+        cabinet = { ...cabinet, position: { x: cabinet.position.x, y: 0, z: cabinet.position.z } };
+      }
+      if (project.version < 12) cabinet = { ...cabinet, rotation: identityRotation() };
+      if (project.version < 13) cabinet = { ...cabinet, edgeBanding: {} };
+      if (project.version < 14 && Array.isArray(cabinet.interior?.items)) {
+        cabinet = { ...cabinet, interior: { ...cabinet.interior,
+          items: upgradeShelfClearance(cabinet.interior.items) } };
+      }
       const issue = cabinetIssue(cabinet);
       if (issue) throw new Error(issue.message);
       objects.push(cabinet);
       continue;
     }
+    if (project.version >= 12 && object?.type === 'countertop') {
+      const countertop = project.version < 13 ? { ...object, edgeBanding: {} } : object;
+      const error = countertopError(countertop);
+      if (error) throw new Error(error);
+      objects.push({ ...countertop, edgeBanding: { ...countertop.edgeBanding,
+        board: bandingFor(countertop, 'board') } });
+      continue;
+    }
     if (hasRoom) throw new Error('Projekt może zawierać tylko jedno pomieszczenie.');
     hasRoom = true;
     const roomFields = ['type', 'dimensions', 'hiddenWalls'];
-    if (project.version === 10) roomFields.push('hiddenParts');
+    if (project.version >= 10) roomFields.push('hiddenParts');
     if (!hasFields(object, roomFields) || object.type !== 'room') {
       throw new Error('Projekt zawiera nieobsługiwany obiekt.');
     }
@@ -96,7 +120,7 @@ export function validateProject(project) {
       || new Set(hiddenWalls).size !== hiddenWalls.length) {
       throw new Error('Projekt ma nieprawidłową listę ukrytych ścian.');
     }
-    if (project.version === 10 && !validHiddenParts(object.hiddenParts)) {
+    if (project.version >= 10 && !validHiddenParts(object.hiddenParts)) {
       throw new Error('Projekt ma nieprawidłową listę ukrytych części pomieszczenia.');
     }
     objects.push({ ...object, hiddenParts: object.hiddenParts ?? [] });
@@ -104,7 +128,7 @@ export function validateProject(project) {
   return objects;
 }
 
-export const cabinetPositionLimit = 10000;
+export const cabinetPositionLimit = scenePositionLimit;
 
 function inRange(value, min, max) {
   return Number.isFinite(value) && value >= min && value <= max;
@@ -145,7 +169,9 @@ export function defaultCabinet() {
     back: { type: 'overlay', thickness: 1.8, margins: zeroMargins(), toFloor: false },
     interior: emptyInterior(),
     hiddenParts: [],
-    position: { x: 0, z: 0 }
+    position: { x: 0, y: 0, z: 0 },
+    rotation: identityRotation(),
+    edgeBanding: {}
   };
 }
 
@@ -306,7 +332,8 @@ export function shelfPanels(bounds, item) {
   const { thickness } = item;
   const count = item.mode === 'equal' ? item.count : item.gaps.length - 1;
   const clearance = bounds.top - bounds.bottom - count * thickness;
-  if (clearance < -1e-8 || bounds.right <= bounds.left || bounds.front <= bounds.rear) return null;
+  const width = shelfWidth(bounds, item.sideClearance);
+  if (clearance < -1e-8 || width === null || bounds.front <= bounds.rear) return null;
   const spaces = item.mode === 'equal' ? null : fitSpans(item.gaps, clearance, true);
   if (item.mode === 'manual' && !spaces) return null;
 
@@ -315,7 +342,7 @@ export function shelfPanels(bounds, item) {
   return Array.from({ length: count }, (_unused, index) => {
     y += (spaces?.[index] ?? gap) + thickness;
     return {
-      width: bounds.right - bounds.left,
+      width,
       depth: bounds.front - bounds.rear,
       x: (bounds.left + bounds.right) / 2,
       y: y - thickness / 2,
@@ -325,12 +352,13 @@ export function shelfPanels(bounds, item) {
 }
 
 function validShelves(item) {
-  if (item?.type !== 'shelves' || !inRange(item.thickness, 0.1, 200)) return false;
+  if (item?.type !== 'shelves' || !inRange(item.thickness, 0.1, 200)
+    || !inRange(item.sideClearance, 0, 2000)) return false;
   if (item.mode === 'equal') {
-    return hasFields(item, ['type', 'mode', 'count', 'thickness'])
+    return hasFields(item, ['type', 'mode', 'count', 'thickness', 'sideClearance'])
       && Number.isInteger(item.count) && inRange(item.count, 1, 20000);
   }
-  return item.mode === 'manual' && hasFields(item, ['type', 'mode', 'gaps', 'thickness'])
+  return item.mode === 'manual' && hasFields(item, ['type', 'mode', 'gaps', 'thickness', 'sideClearance'])
     && Array.isArray(item.gaps) && item.gaps.length >= 2 && item.gaps.length <= 20001
     && Array.from(item.gaps).every((gap) => gap === '*' || inRange(gap, 0, 2000));
 }
@@ -406,6 +434,12 @@ export function interiorItemsError(items, space) {
   if (!Array.isArray(items) || items.length > 1) return 'W każdej przestrzeni można dodać jeden element wyposażenia.';
   if (!items.length) return '';
   const [item] = items;
+  if (item?.type === 'tandem') {
+    if (!hasFields(item, ['type', 'height', 'nominalLength', 'thickness']) || !tandemFits(space, item)) {
+      return 'Szuflada TANDEM nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
+    }
+    return '';
+  }
   if (item?.type === 'antaro') {
     if (!hasFields(item, ['type', 'height', 'nominalLength']) || !antaroFits(space, item)) {
       return 'Szuflada TANDEMBOX antaro nie mieści się w przestrzeni lub ma nieprawidłowy wariant.';
@@ -413,7 +447,10 @@ export function interiorItemsError(items, space) {
     return '';
   }
   if (item?.type === 'shelves') {
-    if (!validShelves(item)) return 'Podaj grubość, liczbę półek albo co najmniej dwa poprawne odstępy.';
+    if (!validShelves(item)) return 'Podaj poprawną grubość, luz boczny, liczbę półek albo co najmniej dwa poprawne odstępy.';
+    if (shelfWidth(space, item.sideClearance) === null) {
+      return 'Dwukrotny luz boczny musi być mniejszy niż dostępna szerokość półki.';
+    }
     if (!shelfPanels(space, item)) {
       return 'Półki i odstępy muszą zmieścić się w dostępnej wysokości. Przy podziale ręcznym odstępy muszą ją wypełnić.';
     }
@@ -464,8 +501,8 @@ export function cabinetIssue(cabinet) {
   if (!inRange(legHeight, 0, 2000) || (legHeight > 0 && legHeight < 0.1)) {
     return issue('legs', 'Podaj poprawną wysokość nóżek.');
   }
-  if (!hasFields(position, ['x', 'z'])
-    || !Object.values(position).every((value) => inRange(value, -cabinetPositionLimit, cabinetPositionLimit))) {
+  if (!validEdgeBanding(cabinet.edgeBanding)) return issue('dimensions', 'Nieprawidłowe oklejanie płyt.');
+  if (!validScenePosition(position) || !validRotation(cabinet.rotation)) {
     return issue('dimensions', 'Położenie szafki jest poza zakresem sceny.');
   }
   if (!hasFields(joints, cornerNames) || !Object.values(joints).every((joint) => jointTypes.includes(joint))) {

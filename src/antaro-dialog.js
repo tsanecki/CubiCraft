@@ -2,13 +2,19 @@ import { antaroHeights, antaroOptions } from './antaro.mjs';
 
 export function showAntaroDialog(item, bounds, describeSpace, onSave) {
   const dialog = document.createElement('dialog');
+  dialog.className = 'modal cabinet-modal';
+  dialog.setAttribute('aria-label', 'Szuflada Blum TANDEMBOX antaro');
   // Reuse the renderer's lifecycle for dynamically created equipment editors.
   dialog.dataset.divisionEditor = '';
-  dialog.innerHTML = `<form><h2>Szuflada Blum TANDEMBOX antaro</h2>
-    <p data-space></p><label>Wysokość systemowa <select name="height" required></select></label>
-    <label>Długość nominalna <select name="length" required></select></label>
-    <p data-info></p><p data-error role="alert" hidden></p>
-    <button type="button" data-cancel>Anuluj</button><button type="submit">Zapisz</button></form>`;
+  dialog.innerHTML = `<div class="modal-header"><h2>Szuflada Blum TANDEMBOX antaro</h2>
+    <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button></div>
+    <p class="modal-intro" data-space></p>
+    <form><fieldset><legend>Parametry szuflady</legend><div class="cabinet-fields">
+      <label>Wysokość systemowa <select name="height" required autofocus></select></label>
+      <label>Długość nominalna <select name="length" required></select></label>
+    </div></fieldset><p class="modal-intro" data-info></p><p class="form-error" data-error role="alert" hidden></p>
+    <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
+      <button type="submit" class="primary-button">Zatwierdź szufladę</button></div></form>`;
   const form = dialog.querySelector('form');
   const height = form.elements.namedItem('height');
   const length = form.elements.namedItem('length');
@@ -45,7 +51,7 @@ export function showAntaroDialog(item, bounds, describeSpace, onSave) {
     dialog.close();
     onSave({ type: 'antaro', ...result });
   });
-  form.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+  for (const button of dialog.querySelectorAll('[data-cancel]')) button.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();

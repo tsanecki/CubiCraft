@@ -1,0 +1,205 @@
+import * as THREE from 'three';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
+import { nearestSnap } from './corner-snap.mjs';
+
+// Nominal oriented envelope: corners remain attached to the object after rotation.
+function cornersOf(item) {
+  const d = item.data.dimensions;
+  const w = d.width ?? d.length, h = d.height ?? d.thickness;
+  item.group.updateMatrixWorld(true);
+  return Array.from({length:8},(_,i)=>new THREE.Vector3(
+    (i&1 ? 1 : -1)*w/2, i&2 ? h : 0, (i&4 ? 1 : -1)*d.depth/2
+  ).applyMatrix4(item.group.matrixWorld));
+}
+const visible = item => {
+  let mesh = false;
+  item?.group.traverseVisible(node => { if (node.isMesh) mesh = true; });
+  return mesh;
+};
+
+export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
+  hint, moveHint, panel, layer, getItems, canSwitch, onChange }) {
+  const transform = new TransformControls(camera, canvas);
+  // Own pointer routing: orbit controls must never handle a gizmo gesture.
+  transform.disconnect();
+  canvas.style.touchAction = 'none';
+  transform.setMode('rotate');
+  transform.setSpace('world');
+  transform.setSize(0.9);
+  const helper = transform.getHelper();
+  scene.add(helper);
+  const axes = ['x','y','z'];
+  const fields = [...panel.querySelectorAll('input')];
+  const markers = Array.from({length:8},()=>{
+    const marker = document.createElement('span');
+    marker.className = 'corner-handle'; layer.append(marker); return marker;
+  });
+  const targetMarker = document.createElement('span');
+  targetMarker.className = 'snap-target'; layer.append(targetMarker);
+  let mode = 'select', selected = null, gesture = null, target = null, baseline = [];
+  const raycaster = new THREE.Raycaster();
+  const snap = held => transform.setRotationSnap(held ? Math.PI/4 : null);
+  const pointer = event => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (event.clientX-rect.left)/rect.width*2-1,
+      y: 1-(event.clientY-rect.top)/rect.height*2, button:event.button };
+  };
+  function project(v) {
+    const p = v.clone().project(camera);
+    if (p.z < -1 || p.z > 1) return null;
+    return [(p.x+1)*canvas.clientWidth/2,(1-p.y)*canvas.clientHeight/2];
+  }
+  function showMarker(marker, p) {
+    marker.hidden = !p;
+    if (p) marker.style.transform = `translate(${p[0]}px,${p[1]}px) translate(-50%,-50%)`;
+  }
+  function update() {
+    camera.updateMatrixWorld(true);
+    const points = mode === 'move' && visible(selected) ? cornersOf(selected) : [];
+    markers.forEach((marker,i)=>showMarker(marker,points[i] ? project(points[i]) : null));
+    showMarker(targetMarker,target ? project(target) : null);
+  }
+  function refreshFields() {
+    if (!selected) return;
+    const e = new THREE.Euler().setFromQuaternion(selected.group.quaternion,'XYZ');
+    const values = [...axes.map(a=>selected.data.position[a]),...axes.map(a=>THREE.MathUtils.radToDeg(e[a]))];
+    baseline = values.map(v=>String(Number(v.toFixed(5))));
+    fields.forEach((field,i)=>field.value=baseline[i]);
+  }
+  function sync() {
+    const available = visible(selected);
+    if (mode === 'rotate' && available) {
+      if (transform.object !== selected.group) transform.attach(selected.group);
+      transform.enabled = true;
+    } else { transform.detach(); transform.enabled = false; }
+    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate']])
+      button.setAttribute('aria-pressed',String(mode===value));
+    hint.classList.toggle('hidden',mode!=='rotate');
+    moveHint.classList.toggle('hidden',mode!=='move');
+    panel.classList.toggle('hidden',mode==='select'||!available);
+    if (available) refreshFields();
+    update();
+  }
+  function switchTool(next) { if (!gesture && canSwitch()) { mode=next; sync(); } }
+  selectButton.addEventListener('click',()=>switchTool('select'));
+  moveButton.addEventListener('click',()=>switchTool('move'));
+  rotateButton.addEventListener('click',()=>switchTool('rotate'));
+  window.addEventListener('keydown',event=>{
+    snap(event.shiftKey);
+    if (event.key==='Escape' && gesture) { finish(true); return; }
+    if (event.ctrlKey||event.metaKey||event.altKey||event.shiftKey
+      || event.target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+    const next={v:'select',g:'move',r:'rotate'}[event.key.toLowerCase()];
+    if(next) switchTool(next);
+  });
+  window.addEventListener('keyup',event=>snap(event.shiftKey));
+  window.addEventListener('blur',()=>{snap(false);finish();});
+  function saveTransform() {
+    const {x,y,z}=selected.group.position;
+    const q=selected.group.quaternion;
+    selected.data.position={x,y,z};
+    selected.data.rotation={x:q.x,y:q.y,z:q.z,w:q.w};
+    selected.group.updateMatrixWorld(true);
+    refreshFields(); update(); onChange();
+  }
+  panel.addEventListener('submit',event=>{
+    event.preventDefault();
+    if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select') return;
+    const values=fields.map(f=>f.valueAsNumber);
+    const p=Object.fromEntries(axes.map((a,i)=>[a,values[i]]));
+    if (!values.every(Number.isFinite)||!validScenePosition(p)) return;
+    const changed=i=>fields[i].value!==baseline[i];
+    if (axes.some((_,i)=>changed(i))) {
+      axes.forEach((a,i)=>{if(changed(i)) selected.group.position[a]=values[i];});
+    }
+    if (axes.some((_,i)=>changed(i+3))) {
+      const e=new THREE.Euler().setFromQuaternion(selected.group.quaternion,'XYZ');
+      axes.forEach((a,i)=>{if(changed(i+3)) e[a]=THREE.MathUtils.degToRad(values[i+3]);});
+      selected.group.quaternion.setFromEuler(e).normalize();
+    }
+    saveTransform();
+  });
+  transform.addEventListener('objectChange',()=>{if(selected && gesture?.kind==='rotate') saveTransform();});
+  function acquire(event,kind,extra={}) {
+    gesture={kind,id:event.pointerId,position:selected.group.position.clone(),quaternion:selected.group.quaternion.clone(),...extra};
+    controls.enabled=false;
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add('dragging');
+  }
+  function pickHandle(event) {
+    if (!visible(selected) || gesture) return false;
+    if (mode==='rotate') {
+      snap(event.shiftKey);
+      helper.updateMatrixWorld(true);
+      transform.pointerHover(pointer(event));
+      if (!transform.axis) return false;
+      helper.updateMatrixWorld(true);
+      acquire(event,'rotate');
+      transform.pointerDown(pointer(event));
+      if (!transform.dragging) {finish();return false;}
+      return true;
+    }
+    if (mode!=='move') return false;
+    camera.updateMatrixWorld(true);
+    const rect=canvas.getBoundingClientRect(), mouse=[event.clientX-rect.left,event.clientY-rect.top];
+    const hits=cornersOf(selected).map(v=>({v,p:project(v)})).filter(o=>o.p)
+      .map(o=>({...o,d:Math.hypot(o.p[0]-mouse[0],o.p[1]-mouse[1])})).filter(o=>o.d<=12)
+      .sort((a,b)=>a.d-b.d||a.v.distanceToSquared(camera.position)-b.v.distanceToSquared(camera.position));
+    if (!hits.length) return false;
+    const anchor=hits[0].v;
+    const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),anchor);
+    raycaster.setFromCamera(pointer(event),camera);
+    const start=raycaster.ray.intersectPlane(plane,new THREE.Vector3());
+    if(!start) return false;
+    const corners=[],edges=[];
+    for(const item of getItems()) {
+      if(item===selected||!visible(item)) continue;
+      const pts=cornersOf(item).map(v=>v.toArray()); corners.push(...pts);
+      for(let i=0;i<8;i++) for(const bit of [1,2,4]) if(!(i&bit)) edges.push([pts[i],pts[i|bit]]);
+    }
+    acquire(event,'move',{anchor,plane,start,corners,edges});
+    return true;
+  }
+  function move(event) {
+    if (!gesture) {
+      if (mode==='rotate'&&transform.enabled) {helper.updateMatrixWorld(true);transform.pointerHover(pointer(event));}
+      return false;
+    }
+    if(event.pointerId!==gesture.id) return false;
+    if(gesture.kind==='rotate') {snap(event.shiftKey);transform.pointerMove({...pointer(event),button:-1});return true;}
+    raycaster.setFromCamera(pointer(event),camera);
+    const hit=raycaster.ray.intersectPlane(gesture.plane,new THREE.Vector3());
+    if(!hit) return true;
+    const raw=gesture.anchor.clone().add(hit.sub(gesture.start));
+    const projected=project(raw);
+    // Screen tolerance plus a world-space limit avoids snapping to distant objects behind the cursor.
+    const result=!event.altKey&&projected ? nearestSnap(raw.toArray(),gesture.corners,gesture.edges,15,
+      p=>project(new THREE.Vector3(...p)),projected) : null;
+    target=result ? new THREE.Vector3(...result.point) : null;
+    const destination=target??raw;
+    const p=gesture.position.clone().add(destination.clone().sub(gesture.anchor));
+    const clamped=new THREE.Vector3(THREE.MathUtils.clamp(p.x,-scenePositionLimit,scenePositionLimit),
+      THREE.MathUtils.clamp(p.y,0,scenePositionLimit),THREE.MathUtils.clamp(p.z,-scenePositionLimit,scenePositionLimit));
+    if(!clamped.equals(p)) target=null;
+    selected.group.position.copy(clamped);
+    saveTransform();return true;
+  }
+  function finish(cancel=false) {
+    if(!gesture) return;
+    const old=gesture; gesture=null; target=null;
+    if(old.kind==='rotate') transform.pointerUp(null);
+    if(cancel&&selected) {selected.group.position.copy(old.position);selected.group.quaternion.copy(old.quaternion);saveTransform();}
+    controls.enabled=true;
+    canvas.classList.remove('dragging');
+    if(canvas.hasPointerCapture(old.id)) canvas.releasePointerCapture(old.id);
+    update();
+  }
+  sync();
+  return {
+    get active(){return mode!=='select';}, get dragging(){return Boolean(gesture);},
+    select(item){if(!gesture){selected=item;sync();}},
+    pickHandle, move, update, refreshFields,
+    finishPointer(event){if(gesture?.id!==event.pointerId)return false;finish();return true;}
+  };
+}
