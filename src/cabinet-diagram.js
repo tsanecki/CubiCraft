@@ -39,7 +39,7 @@ function draw(svg, { joints, heights, floorSides }, { top, bottom, origin, showT
   if (showTop) svg.append(polygon(panelProfile(width, top, thickness, heights.top, joints, 'top'), 'panel'));
 }
 
-function drawSide(svg, { height, depth, legHeight, floorSides, front, back, canExtendBack }) {
+function drawSide(svg, { height, depth, legHeight, legLayout, floorSides, front, back, canExtendBack }) {
   const floor = 108;
   const top = 14;
   const bodyBottom = legHeight > 0 ? Math.min(87, top + (floor - top) * (1 - legHeight / height)) : floor;
@@ -75,10 +75,12 @@ function drawSide(svg, { height, depth, legHeight, floorSides, front, back, canE
   const gap = front.bodyGap > 0 ? Math.max(2, Math.min(163, 184 * front.bodyGap / depth)) : 0;
   const sideLeft = 78 + gap;
   const sideWidth = 262 - sideLeft;
-  if (legHeight > 0) {
-    const legWidth = Math.min(12, sideWidth / 5);
-    svg.append(rect('leg', sideLeft + sideWidth * 0.1, bodyBottom, legWidth, floor),
-      rect('leg', 262 - sideWidth * 0.1 - legWidth, bodyBottom, legWidth, floor));
+  const { bodyDepth, radius, insets } = legLayout;
+  if (legHeight > 0 && radius > 0 && Number.isFinite(insets.front + insets.rear)) {
+    const scale = sideWidth / bodyDepth;
+    const legWidth = 2 * radius * scale;
+    svg.append(rect('leg', sideLeft + insets.front * scale, bodyBottom, legWidth, floor),
+      rect('leg', 262 - insets.rear * scale - legWidth, bodyBottom, legWidth, floor));
   }
   svg.append(rect('side', sideLeft, top, sideWidth, floorSides.right ? floor : bodyBottom));
   drawFacing('front', 67, frontBounds(height, legHeight, front),
@@ -113,7 +115,7 @@ export function setupCabinetDiagrams({ layout, legs, side }, onJoint) {
     return { control, label };
   });
 
-  return ({ joints, floorSides, legHeight, verticalFrontRails, height, depth, front, back, canExtendBack }) => {
+  return ({ joints, floorSides, legHeight, legLayout, verticalFrontRails, height, depth, front, back, canExtendBack }) => {
     const heights = {
       top: verticalFrontRails.top ? 28 : thickness,
       bottom: verticalFrontRails.bottom ? 28 : thickness
@@ -128,6 +130,6 @@ export function setupCabinetDiagrams({ layout, legs, side }, onJoint) {
     });
     draw(legs, { joints, heights: { top: 0, bottom: heights.bottom }, floorSides },
       { top: 83, bottom: legHeight > 0 ? 39 : 0, origin: 108, showTop: false });
-    drawSide(side, { height, depth, legHeight, floorSides, front, back, canExtendBack });
+    drawSide(side, { height, depth, legHeight, legLayout, floorSides, front, back, canExtendBack });
   };
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { antaroParts } from './antaro.mjs';
-import { cabinetMeasures, cabinetMembers, divisionParts, frontPanels, insetOpening, interiorBounds, overlayBackBounds, shelfPanels } from './project-data.mjs';
+import { cabinetLegLayout, cabinetMeasures, cabinetMembers, divisionParts, frontLayout, insetOpening, interiorBounds, overlayBackBounds, shelfPanels } from './project-data.mjs';
 import { panelProfile, sideProfile } from './cabinet-profile.mjs';
 import { sceneNode } from './scene-nodes.js';
 
@@ -19,7 +19,8 @@ export function createCabinet(data) {
   }
 
   const body = addGroup(group, 'body', 'Korpus', { section: 'dimensions' });
-  const frontGroup = addGroup(group, 'fronts', 'Fronty', { section: 'front' });
+  const layout = frontLayout(data);
+  const frontGroup = addGroup(group, 'fronts', 'Podział Frontu', { section: 'front', frontId: layout.id });
   group.position.set(position.x, position.y, position.z);
   const { x, y, z, w } = data.rotation;
   group.quaternion.set(x, y, z, w);
@@ -106,10 +107,22 @@ export function createCabinet(data) {
     }
   }
 
-  for (const [index, panel] of frontPanels(data).entries()) {
-    addBox(frontGroup, 'fronts/' + index, 'Front ' + (index + 1), front, panel.width, panel.height, facade.thickness,
-      panel.x, panel.y, frontInnerZ + facade.thickness / 2);
+  let frontCount = 0;
+  function addFronts(parent, division) {
+    for (const cell of division.cells) {
+      if (!cell) continue;
+      if (cell.type === 'frontDivision') {
+        const child = addGroup(parent, 'fronts/division/' + cell.id, 'Podział Frontu', { section: 'front', frontId: cell.id });
+        addFronts(child, cell);
+      } else {
+        const mesh = addBox(parent, 'fronts/' + cell.id, 'Front ' + ++frontCount, front,
+          cell.width, cell.height, facade.thickness, cell.x, cell.y, frontInnerZ + facade.thickness / 2);
+        Object.assign(mesh.userData.sceneNode, { section: 'front', frontId: cell.id });
+      }
+    }
   }
+  addFronts(frontGroup, layout);
+  if (!frontCount) front.dispose();
   let divisionMaterial;
   function drawDivisionLine(parent, key, part, axis) {
     const { left, right, bottom, top, rear, front } = part;
@@ -192,13 +205,10 @@ export function createCabinet(data) {
   if (backNode) backNode.userData.sceneNode.section = 'back';
 
   if (legHeight > 0) {
-    const radius = Math.min(2.5, innerWidth / 10, bodyDepth / 10);
+    const { radius, sideX, rearZ: legRear, frontZ: legFront } = cabinetLegLayout(data, measures);
     const geometry = new THREE.CylinderGeometry(radius, radius, legHeight, 12);
     const legs = addGroup(group, 'legs', 'Nóżki', { section: 'legs' });
-    const legX = innerWidth / 2 - 2 * radius;
-    const legRear = rear + 2 * radius;
-    const legFront = frontZ - 2 * radius;
-    for (const x of [-legX, legX]) {
+    for (const x of [-sideX, sideX]) {
       for (const z of [legRear, legFront]) {
         const mesh = new THREE.Mesh(geometry, leg);
         const index = legs.children.length;

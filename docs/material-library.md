@@ -4,10 +4,10 @@ Biblioteka znajduje się na prawo od inspektora. Rozwija się strzałką i domy�
 
 ## Dane materiału
 
-- Nazwa, grupa: materiały płyt, materiały blatów, kolory jednolite, inne.
+- Nazwa, grupa: materiały płyt, materiały blatów, materiały ścian, kolory jednolite, inne.
 - Kolor RGB. Bez grafiki jest kolorem powierzchni, przy grafice działa jako barwa mnożąca (biały pozostawia skan bez zmiany).
 - Przezroczystość 0–100%; 0 oznacza materiał nieprzezroczysty, 100 oznacza całkowicie przezroczysty.
-- Opcjonalna tekstura z pliku PNG, JPEG lub WebP lub skan wybranego dekoru EGGER.
+- Opcjonalna tekstura z pliku PNG, JPEG lub WebP, skan dekoru EGGER albo jedna z wbudowanych tekstur ściennych.
 - Szerokość i wysokość jednego powtórzenia tekstury, w mm, niezależne od rozdzielczości obrazu. Domyślna skala prostokąta odpowiada dłuższemu bokowi 2800 mm i zachowuje proporcje. Dla kwadratu 1 px odpowiada 1 mm. Można zmienić oba wymiary niezależnie i przywrócić skalę domyślną.
 
 Podgląd edytora reprezentuje powierzchnię 600 × 400 mm. Tekstura powtarza się zgodnie ze skalą, a szachownica pozwala ocenić przezroczystość. Nie ma ustawień metaliczności, połysku, odbić ani innych parametrów PBR. Lustro ma poglądowy kolor, nie odbija sceny.
@@ -16,12 +16,32 @@ Podgląd edytora reprezentuje powierzchnię 600 × 400 mm. Tekstura powtarza si�
 
 Biblioteka jest globalna dla instalacji CubiCraft, niezależna od aktualnego projektu. Nadpisania materiałów katalogowych oraz własne materiały (łącznie z obrazem) zapisywane są atomowo w katalogu `material-library/records` pod ścieżką Electron `app.getPath('userData')`. Zapis własnego materiału nie modyfikuje źródłowej grafiki. Limity: 8 MiB na grafikę, maksymalnie 8192 px na bok i 32 Mi pikseli; maksymalnie 500 zapisanych rekordów i 128 MiB łącznie w katalogu rekordów. Podglądy są generowane w mniejszej rozdzielczości; skala domyślna wynika z oryginalnego rozmiaru grafiki.
 
-Wbudowane wpisy EGGER wskazują oficjalne adresy skanów katalogowych, zebrane w `src/material-data.mjs` (również odnośniki do stron dekorów). Skan jest pobierany z `cdn.egger.com` przy pierwszym wyświetleniu w liście lub edytorze, następnie zapisywany w `material-library/egger-cache`. Żądania sieciowe są ograniczone do zdefiniowanych adresów katalogowych. Jeśli skan jest niedostępny, lista pokazuje przybliżony kolor i odpowiednią informację; można spróbować pobrania ponownie lub wgrać własny plik. Nie są to skalibrowane próbki koloru ani pełny katalog EGGER; dobór dekoru warto zweryfikować na fizycznej próbce. Patch nie dystrybuuje plików graficznych EGGER.
+Wbudowane wpisy EGGER wskazują oficjalne adresy skanów katalogowych, zebrane w `src/material-data.mjs` (również odnośniki do stron dekorów). Skan jest pobierany z `cdn.egger.com` przy pierwszym wyświetleniu na liście, w edytorze lub w widoku sceny, następnie zapisywany w `material-library/egger-cache`. Żądania sieciowe są ograniczone do zdefiniowanych adresów katalogowych. Jeśli skan jest niedostępny, lista pokazuje przybliżony kolor i odpowiednią informację; można spróbować pobrania ponownie lub wgrać własny plik. Nie są to skalibrowane próbki koloru ani pełny katalog EGGER; dobór dekoru warto zweryfikować na fizycznej próbce. Patch nie dystrybuuje plików graficznych EGGER.
 
-## Zakres tej zmiany
+## Przypisywanie materiałów w inspektorze
 
-Biblioteka i edytor materiałów są gotowe do późniejszego przypisywania materiałów do elementów sceny. Ta zmiana nie wprowadza jeszcze przypisania materiału do płyty/obiektu ani zapisu tych przypisań w CUBI i eksporcie rozkroju. Format projektu pozostaje niezmieniony.
+Przeciągnij próbkę lub nazwę materiału z biblioteki na wiersz w sekcji **Obiekty**. Upuszczenie na grupę zastępuje materiał całej gałęzi, również ukrytych części. Na przykład **Korpus** nie obejmuje frontów. Po rozwinięciu korpusu możesz nadać lewemu bokowi inny dekor. Symbol ↳ oznacza materiał odziedziczony. Przycisk × usuwa przypisanie w danym wierszu, zachowując osobne przypisania niżej.
+
+W trybie **Kolory** widać barwę materiału lub kolor zastępczy skanu. W trybach **Tekstury** i **Fotorealistyka** przypisania mają pierwszeństwo przed materiałami podglądu. Rzuty druciane pozostają bez wypełnienia.
+
+Na wiersz ściany przeciągnij materiał z grupy **Materiały ścian** lub **Kolory jednolite**. Tynk wapienny, beton architektoniczny, cegła licowa i białe płytki są dostępne bez połączenia z internetem. Przypisana tekstura ściany jest widoczna również w trybie **Kolory**.
+
+Pliki z przypisaniami używają formatu CUBI 15. Projekt przechowuje identyfikatory materiałów według kluczy węzłów obiektu. Nie zawiera kopii grafik. Na innym komputerze potrzebna jest biblioteka z tymi samymi identyfikatorami. Brakujący wpis jest oznaczony w drzewie. Pliki bez przypisań są nadal zapisywane jako CUBI 14. Rozkrój pozostaje bez zmian.
+
+## Materiały podglądu
+
+W bibliotece rozwiń **Materiały podglądu**. Wybierz wpis katalogowy, własny materiał albo kolor obiektu osobno dla korpusów, frontów, blatów, ścian i podłogi. Początkowo korpusy korzystają z H1180, fronty z U702, a blaty z F186. Ściany i podłoga zachowują kolor obiektu.
+
+Wybór dotyczy wszystkich projektów na tym profilu użytkownika. Aplikacja zapamiętuje lokalnie identyfikatory materiałów. Nie zapisuje ich w CUBI ani w rozkroju. Tryby **Tekstury** i **Fotorealistyka** korzystają ze skali i przezroczystości z biblioteki. Przy braku skanu EGGER stosowany jest kolor zastępczy. Bez przypisania w inspektorze tryb **Kolory** pokazuje oryginalne kolory obiektów.
+
+## Widoki
+
+Po aktualizacji zależności przez `npm ci` uruchom aplikację przez `npm start`. W prawym górnym rogu wybierz jedno okno, trzy (duże po lewej i dwa po prawej) lub cztery. Każde ma osobne ustawienia widoku, kamery i szczegółowości. Rzuty 2D oferują kamery ścian pomieszczenia oraz widok z góry. Tryb druciany pozwala pominąć zasłonięte krawędzie lub pokazać je linią przerywaną.
+
+**Widok → Ściany RTG** włącza półprzezroczystość ścian we wszystkich widokach z wypełnieniem. Po odznaczeniu przełącznika ściany korzystają z przezroczystości ustawionej w materiale.
+
+Fotorealistyka w 3D i aksonometrii wykorzystuje three-gpu-pathtracer. Obraz jest stopniowo dopracowywany do 128 próbek. Przy braku obsługi renderowania zmiennoprzecinkowego aplikacja pokazuje komunikat i widok tekstur.
 
 ## Testy
 
-`node --test tests/material-library.test.mjs`
+`node --test tests/*.test.mjs`

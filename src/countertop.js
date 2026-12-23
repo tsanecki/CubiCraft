@@ -26,12 +26,4 @@ export function createCountertop(data) {
   return { data, group };
 }
 
-export function disposeCountertop({ group }) {
-  group.removeFromParent();
-  const resources = new Set();
-  group.traverse(({ geometry, material }) => {
-    if (geometry) resources.add(geometry);
-    if (material) resources.add(material);
-  });
-  for (const resource of resources) resource.dispose();
-}
+export { disposeSceneObject as disposeCountertop } from './scene-nodes.js';

@@ -1,4 +1,4 @@
-import { catalogAssets, materialOpacity, resolvedTextureScale, textureRepeat } from './material-data.mjs';
+import { materialOpacity, resolvedTextureScale, textureFallback, textureRepeat } from './material-data.mjs';
 
 function checker(ctx,w,h) {
   ctx.fillStyle='#e2e8f0'; ctx.fillRect(0,0,w,h);
@@ -47,7 +47,7 @@ export function paintMaterial(canvas,record,image,physical=false) {
         ctx.drawImage(tile,(w-tile.width*k)/2,(h-tile.height*k)/2,tile.width*k,tile.height*k);
       }
     } else {
-      const fallback=record.texture?.source==='egger' ? catalogAssets[record.texture.catalogId]?.fallback : null;
+      const fallback = textureFallback(record.texture);
       ctx.fillStyle=fallback?tintColor(fallback,color):color; ctx.fillRect(0,0,w,h);
     }
   } finally { ctx.restore(); }

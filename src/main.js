@@ -26,8 +26,11 @@ function createWindow() {
     if (event.isMainFrame && !event.isSameDocument) projectSession = {};
   });
   mainWindow.webContents.on('did-finish-load', () => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById('show-unbanded');
-    if (item) mainWindow.webContents.send('menu:unbanded', item.checked);
+    const menu = Menu.getApplicationMenu();
+    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray']]) {
+      const item = menu?.getMenuItemById(id);
+      if (item) mainWindow.webContents.send(channel, item.checked);
+    }
   });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
@@ -180,6 +183,8 @@ function buildMenu() {
           { label: 'Rozkrój płyt', click: () => sendToRenderer('menu:cut-list') }
         ] },
         { type: 'separator' },
+        { label: 'Ustawienia…', click: () => sendToRenderer('menu:settings') },
+        { type: 'separator' },
         { label: 'Zakończ', role: 'quit' }
       ]
     },
@@ -188,13 +193,19 @@ function buildMenu() {
       submenu: [
         { label: 'Pomieszczenie', accelerator: 'CmdOrCtrl+Shift+R', click: () => sendToRenderer('menu:room') },
         { label: 'Szafka…', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendToRenderer('menu:cabinet') },
-        { label: 'Blat…', click: () => sendToRenderer('menu:countertop') }
+        { label: 'Blat…', click: () => sendToRenderer('menu:countertop') },
+        { label: 'Płyta podstawowa…', click: () => sendToRenderer('menu:basic-board') },
+        { label: 'Cokół', click: () => sendToRenderer('menu:plinth') }
       ]
     },
     { label: 'Widok', submenu: [
       { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: false,
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:unbanded', item.checked);
+        } },
+      { label: 'Ściany RTG', type: 'checkbox', id: 'walls-xray', checked: true,
+        click: item => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:walls-xray', item.checked);
         } },
       { type: 'separator' }, { role: 'reload' }, { role: 'toggledevtools' }
     ] }

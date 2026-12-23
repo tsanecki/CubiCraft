@@ -2,12 +2,12 @@
 <html lang="pl">
   <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo=';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self' 'sha256-EmUjVskV3IoiY0Ti9EOpbPTB4B8mWlyWCwhVyQMZgUw=';">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cubicraft — projektant kuchni</title>
     <link rel="stylesheet" href="./styles.css">
     <link rel="stylesheet" href="./material-library.css">
-    <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+    <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/","three/examples/":"../node_modules/three/examples/","three-mesh-bvh":"../node_modules/three-mesh-bvh/build/index.module.js","three-gpu-pathtracer":"../node_modules/three-gpu-pathtracer/build/index.module.js"}}</script>
     <script type="module" src="./renderer.js"></script>
     <script type="module" src="./material-library.js"></script>
   </head>
@@ -17,6 +17,12 @@
       <div class="scene-status">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="sceneStatus" role="status">Pusta scena</span>
+      </div>
+      <div class="layouts" role="group" aria-label="Układ widoków">
+        <span>Widoki</span>
+        <button data-layout="1" aria-pressed="true" title="Jeden widok"><i></i>1</button>
+        <button data-layout="3" aria-pressed="false" title="Duży widok po lewej i dwa po prawej"><i></i>3</button>
+        <button data-layout="4" aria-pressed="false" title="Cztery widoki"><i></i>4</button>
       </div>
     </header>
     <main class="workspace">
@@ -30,16 +36,25 @@
         <button id="rotateTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Obracaj obiekt" title="Obracaj obiekt (R)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-3 6.2"/></svg>
         </button>
+        <button id="dimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Wymiaruj" title="Wymiaruj (D)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M21 5v14M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
+        </button>
       </nav>
-      <section id="viewport" class="viewport" aria-label="Scena 3D">
-        <div class="hint">
-          <strong>Scena 3D</strong>
-          <span>Strzałka: kliknij obiekt, aby go zaznaczyć. Przeciągnij tło, aby obrócić widok.</span>
-          <span>Dwuklik · edytuj obiekt / Prawy przycisk · przesuń widok / Kółko · zoom</span>
+      <section id="viewport" class="viewport" aria-label="Widoki projektu">
+        <div id="viewGrid" data-count="1"></div>
+        <div class="view-help">
+          <span>Dwuklik: edycja · Del: usuń zaznaczony obiekt · Prawy przycisk: przesuń widok · Kółko: zoom</span>
+          <span id="dimensionHint" class="hidden" role="status"></span>
+          <span id="plinthPickHint" class="hidden" role="status"></span>
           <span id="moveHint" class="hidden">Przesuwanie: przeciągnij narożnik. Alt · bez przyciągania.</span>
           <span id="rotateHint" class="hidden">Obrót: wybierz obiekt, przeciągnij pierścień X / Y / Z. Shift · skok co 45°.</span>
         </div>
         <div id="cornerLayer" aria-hidden="true"></div>
+        <div id="dimensionPanel" class="transform-panel hidden" role="group" aria-label="Wymiarowanie">
+          <label><input id="dimensionLocal" type="checkbox" checked> Twórz tylko w bieżącym widoku</label>
+          <label>Styl wymiarowania <select id="dimensionStyle"></select></label>
+          <button type="button" class="outline-button" id="editDimensionStyles">Edytuj style…</button>
+        </div>
         <form id="transformPanel" class="transform-panel hidden" aria-label="Precyzyjne przekształcenie">
           <fieldset><legend>Pozycja (cm)</legend><div class="transform-fields">
             <label>X<input name="px" type="number" step="any" min="-10000" max="10000" required></label>
@@ -54,15 +69,19 @@
           <button type="submit" class="primary-button">Zastosuj</button>
         </form>
         <p id="viewportError" class="viewport-error hidden" role="alert">Nie udało się uruchomić widoku 3D. Aplikacja wymaga obsługi WebGL 2.</p>
-        <div class="axis-key" aria-label="Osie sceny">
-          <span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span>
-        </div>
         <div id="selectionBadge" class="selection-badge hidden"></div>
       </section>
-      <aside class="sidebar" aria-labelledby="panelTitle">
-        <div class="panel-heading">
-          <div><span class="eyebrow">INSPEKTOR</span><h1 id="panelTitle">Scena</h1></div>
+      <aside class="sidebar" aria-label="Inspektor">
+        <div class="material-library-header">
+          <h2>Inspektor</h2>
+          <button id="inspectorToggle" class="material-icon" type="button" aria-controls="inspectorContent"
+            aria-expanded="true" aria-label="Zwiń inspektor" title="Zwiń inspektor">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
         </div>
+        <span class="material-library-vertical" aria-hidden="true" hidden>INSPEKTOR</span>
+        <div id="inspectorContent">
+        <div class="panel-heading"><h1 id="panelTitle">Scena</h1></div>
         <div id="emptyPanel" class="empty-panel">
           <h2>Zacznij projekt</h2>
           <p>Dodaj pomieszczenie, aby określić przestrzeń na meble.</p>
@@ -118,7 +137,8 @@
           </div>
           <dl class="dimension-card">
             <div><dt>Grubość</dt><dd id="countertopThickness"></dd></div>
-            <div><dt>Promień R</dt><dd id="countertopRadius"></dd></div>
+            <div><dt>Promień górny</dt><dd id="countertopTopRadius"></dd></div>
+            <div><dt>Promień dolny</dt><dd id="countertopBottomRadius"></dd></div>
           </dl>
           <form id="countertopPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja blatu">
             <label for="countertopPositionX">X (cm)
@@ -134,6 +154,31 @@
           </form>
           <button id="editCountertopButton" class="outline-button full">Edytuj blat</button>
         </div>
+        <div id="basicBoardPanel" class="hidden">
+          <dl class="dimension-card">
+            <div><dt>Długość</dt><dd id="basicBoardLength"></dd></div>
+            <div><dt>Szerokość</dt><dd id="basicBoardWidth"></dd></div>
+            <div><dt>Grubość</dt><dd id="basicBoardThickness"></dd></div>
+          </dl>
+          <form id="basicBoardPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja płyty podstawowej">
+            <label>X (cm)<input id="basicBoardPositionX" type="number" step="any" required></label>
+            <label>Y (cm)<input id="basicBoardPositionY" type="number" step="any" required></label>
+            <label>Z (cm)<input id="basicBoardPositionZ" type="number" step="any" required></label>
+          </form>
+          <button id="editBasicBoardButton" class="outline-button full">Edytuj płytę</button>
+        </div>
+        <div id="plinthPanel" class="hidden">
+          <dl class="dimension-card">
+            <div><dt>Długość</dt><dd id="plinthLength"></dd></div>
+            <div><dt>Szerokość</dt><dd id="plinthHeight"></dd></div>
+            <div><dt>Odcinki</dt><dd id="plinthSegments"></dd></div>
+          </dl>
+          <form id="plinthPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja cokołu">
+            <label>X (cm)<input id="plinthPositionX" type="number" step="any" required></label>
+            <label>Y (cm)<input id="plinthPositionY" type="number" step="any" required></label>
+            <label>Z (cm)<input id="plinthPositionZ" type="number" step="any" required></label>
+          </form>
+        </div>
         <section id="edgeBandingPanel" class="hidden edge-banding-panel" aria-label="Oklejanie krawędzi">
           <div class="section-label">OKLEJANIE KRAWĘDZI</div>
           <label>Płyta <select aria-label="Wybierz płytę"></select></label>
@@ -145,29 +190,164 @@
           </div>
           <p class="panel-note">Zaznacz oklejone krawędzie wybranej płyty. Kierunki są lokalne względem płyty.</p>
         </section>
+        <section id="dimensionInspector" class="hidden" aria-label="Wybrany wymiar">
+          <dl class="dimension-card">
+            <dt>Pomiar automatyczny</dt><dd data-dimension-value></dd>
+            <dt>Styl</dt><dd data-dimension-style></dd>
+            <dt>Widoczność</dt><dd data-dimension-view></dd>
+          </dl>
+          <div class="dimension-actions">
+            <button type="button" class="outline-button" data-dimension-edit>Edytuj wymiar</button>
+            <button type="button" class="outline-button" data-dimension-offset>Odsuń</button>
+            <button type="button" class="outline-button" data-dimension-remove>Usuń wymiar</button>
+          </div>
+        </section>
         <div id="objectTreePanel" class="hidden">
           <div class="section-label room-elements-label" id="objectTreeHeading">OBIEKTY</div>
+          <p id="materialDropHint" class="tree-drop-hint">Przeciągnij materiał z biblioteki na obiekt lub grupę.</p>
           <ul id="objectTree" class="object-tree" aria-labelledby="objectTreeHeading"></ul>
+        </div>
         </div>
       </aside>
     </main>
-    <dialog id="roomModal" class="modal" aria-labelledby="roomModalTitle">
+    <dialog id="plinthModal" class="modal" aria-labelledby="plinthTitle">
+      <div class="modal-header">
+        <h2 id="plinthTitle">Wstaw cokół</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <p class="modal-intro" data-plinth-cabinet></p>
+      <form>
+        <div class="cabinet-fields">
+          <label>Szerokość cokołu <span>mm</span><input name="height" type="number" min="1" step="any" required autofocus></label>
+          <label>Cofnięcie od frontu <span>mm</span><input name="setback" type="number" min="0" step="any" required></label>
+        </div>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Wstaw cokół</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Ustawienia</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <h3 class="section-label" data-global-style>STYLE WYMIAROWANIA</h3>
+        <div class="style-actions">
+          <select aria-label="Edytowany styl" data-styles></select>
+          <button type="button" class="outline-button" data-add data-global-style>+ Nowy</button>
+          <button type="button" class="outline-button" data-delete data-global-style>Usuń</button>
+        </div>
+        <label data-global-style>Nazwa stylu<input name="name" maxlength="48" required></label>
+        <label data-dimension-label hidden>Opis na wymiarze
+          <input type="text" aria-describedby="dimensionLabelHint">
+          <small id="dimensionLabelHint" class="panel-note">Wpisz wartość lub tekst. Puste pole przywraca pomiar automatyczny.</small>
+        </label>
+        <svg viewBox="0 0 390 116" width="100%" role="img" aria-label="Podgląd wymiaru"></svg>
+        <div class="cabinet-fields">
+          <label>Linia wymiarowa<select name="line">
+            <option value="solid">Ciągła</option><option value="dash">Kreskowa</option>
+            <option value="dot">Kropkowa</option><option value="chain">Kreskowo-punktowa</option>
+          </select></label>
+          <label>Linie pomocnicze<select name="extension">
+            <option value="solid">Ciągłe</option><option value="dash">Kreskowe</option>
+            <option value="dot">Kropkowane</option><option value="chain">Kreskowo-punktowe</option>
+          </select></label>
+          <label>Grubość linii <span>px</span><input type="number" name="width" min="0.5" max="6" step="0.5" required></label>
+          <label>Groty<select name="tip">
+            <option value="filled">Pełne strzałki</option><option value="open">Otwarte strzałki</option>
+            <option value="slash">Ukośne kreski</option><option value="circle">Punkty</option>
+            <option value="none">Bez grotów</option>
+          </select></label>
+          <label>Rozmiar czcionki <span>px</span><input type="number" name="font" min="8" max="40" step="1" required></label>
+          <label>Położenie opisu<select name="side">
+            <option value="above">Nad linią</option><option value="below">Pod linią</option>
+          </select></label>
+          <label>Jednostka<select name="unit">
+            <option value="mm">Milimetry</option><option value="cm">Centymetry</option><option value="m">Metry</option>
+          </select></label>
+          <label class="show-dimension-unit"><input name="showUnit" type="checkbox" checked> Pokazuj jednostkę</label>
+        </div>
+        <p class="modal-intro" data-global-style>Style są dostępne we wszystkich projektach na tym komputerze. Istniejące wymiary zachowają swój wygląd.</p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-reset>Domyślne</button>
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Zastosuj</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="roomModal" class="modal room-modal" aria-labelledby="roomModalTitle">
       <div class="modal-header">
         <h2 id="roomModalTitle">Nowe pomieszczenie</h2>
         <button id="closeModalButton" class="close-button" aria-label="Zamknij">×</button>
       </div>
-      <p class="modal-intro">Podaj wymiary wewnętrzne w centymetrach. Długość biegnie wzdłuż osi X, szerokość wzdłuż Z, a wysokość wzdłuż Y.</p>
       <form id="roomForm">
         <div class="room-fields">
+          <label>Typ pomieszczenia
+            <select name="shape"><option value="rectangle">Proste</option><option value="outline">Dowolne</option></select>
+          </label>
+        </div>
+        <div class="room-fields room-dimensions" data-rectangle>
           <label>Długość <span>cm</span><input name="length" type="number" min="1" max="2000" step="any" value="500" required autofocus></label>
           <label>Szerokość <span>cm</span><input name="width" type="number" min="1" max="2000" step="any" value="350" required></label>
+        </div>
+        <div class="room-fields room-dimensions">
           <label>Wysokość <span>cm</span><input name="height" type="number" min="1" max="2000" step="any" value="270" required></label>
           <label>Grubość ścian <span>cm</span><input name="wallThickness" type="number" min="0.1" max="200" step="any" value="10" required></label>
           <label>Grubość podłogi <span>cm</span><input name="floorThickness" type="number" min="0.1" max="200" step="any" value="8" required></label>
         </div>
+        <section class="room-outline-editor" data-outline-editor hidden aria-label="Rysowanie obrysu pomieszczenia">
+          <svg class="room-outline-preview" viewBox="0 0 640 260" role="img" aria-label="Obrys pomieszczenia widziany z góry">
+            <path data-outline-path fill="none" stroke="#90caff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle data-start-point r="5" fill="#70f5d0"/>
+            <circle data-end-point r="5" fill="#ffd283"/>
+          </svg>
+          <div class="room-outline-controls">
+            <div class="room-wall-fields">
+              <label>Długość ściany <span>cm</span><input name="wallLength" type="number" min="0.1" step="any" value="300"></label>
+              <div class="room-wall-angle">
+                <label>Kąt kierunku <span>°</span><input name="wallAngle" type="number" step="any" value="45"></label>
+                <button type="button" class="outline-button" data-add-angle>Dodaj pod kątem</button>
+              </div>
+              <p class="panel-note">Kąt liczony od prawej w stronę góry. 0° w prawo, 90° w górę.</p>
+            </div>
+            <div class="room-direction-pad" role="group" aria-label="Kierunek ściany">
+              <button type="button" class="outline-button" data-direction="up" aria-label="Dodaj ścianę w górę" title="Góra">↑</button>
+              <button type="button" class="outline-button" data-direction="left" aria-label="Dodaj ścianę w lewo" title="Lewo">←</button>
+              <button type="button" class="outline-button" data-direction="right" aria-label="Dodaj ścianę w prawo" title="Prawo">→</button>
+              <button type="button" class="outline-button" data-direction="down" aria-label="Dodaj ścianę w dół" title="Dół">↓</button>
+            </div>
+          </div>
+          <div class="room-outline-actions">
+            <button type="button" class="outline-button" data-undo-wall>Cofnij ścianę</button>
+            <button type="button" class="outline-button" data-close-outline>Zamknij pomieszczenie</button>
+          </div>
+          <p class="panel-note" role="status" data-outline-status></p>
+        </section>
+        <p class="form-error" role="alert" data-room-error hidden></p>
         <div class="modal-actions">
           <button type="button" id="cancelModalButton" class="outline-button">Anuluj</button>
           <button type="submit" id="saveRoomButton" class="primary-button">Utwórz pomieszczenie</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="basicBoardModal" class="modal" aria-labelledby="basicBoardTitle">
+      <div class="modal-header">
+        <h2 id="basicBoardTitle">Nowa płyta podstawowa</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <div class="cabinet-fields">
+          <label>Długość <span>cm</span><input name="length" type="number" min="1" max="2000" step="any" required autofocus></label>
+          <label>Szerokość <span>cm</span><input name="width" type="number" min="1" max="2000" step="any" required></label>
+          <label>Grubość <span>mm</span><input name="thickness" type="number" min="1" max="2000" step="any" required></label>
+        </div>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Wstaw płytę</button>
         </div>
       </form>
     </dialog>
@@ -176,13 +356,17 @@
         <h2 id="countertopModalTitle">Nowy blat</h2>
         <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
       </div>
-      <p class="modal-intro">Wymiary blatu w centymetrach, grubość i promień w milimetrach. R zaokrągla górną i dolną krawędź przodu blatu (lokalne +Z).</p>
+      <p class="modal-intro">Zaokrąglenia dotyczą przedniej krawędzi blatu. Wpisz 0 mm, aby pozostawić prosty narożnik.</p>
       <form id="countertopForm">
         <div class="cabinet-fields">
           <label>Długość <span>cm</span><input name="length" type="number" min="1" max="2000" step="any" required autofocus></label>
           <label>Głębokość <span>cm</span><input name="depth" type="number" min="1" max="2000" step="any" required></label>
           <label>Grubość <span>mm</span><input name="thickness" type="number" min="1" max="2000" step="any" required></label>
-          <label>Promień R <span>mm</span><input name="frontRadius" type="number" min="0" step="any" required></label>
+          <svg width="100%" height="64" viewBox="0 0 170 64" role="img" aria-label="Przekrój blatu, przód po prawej">
+            <path data-profile fill="#355782" stroke="#90caff" stroke-width="1.5" />
+          </svg>
+          <label>Promień górny <span>mm</span><input name="topRadius" type="number" min="0" step="any" required></label>
+          <label>Promień dolny <span>mm</span><input name="bottomRadius" type="number" min="0" step="any" required></label>
         </div>
         <p class="modal-intro" data-radius-limit></p>
         <p class="form-error" data-error role="alert" hidden></p>
@@ -240,29 +424,39 @@
               <div class="diagram-legend"><span class="legend-side">Bok</span><span class="legend-panel">Wieniec</span></div>
             </section>
             <section id="cabinet-section-front" role="tabpanel" aria-labelledby="cabinet-tab-front" hidden>
-              <h3>Front</h3>
-              <p class="modal-intro"><span id="frontSplitHint">Podaj szerokości od lewej do prawej w milimetrach.</span> Gwiazdki dzielą pozostałe miejsce po równo. Przy włączonej opcji „Front do podłogi” dolny margines jest liczony od podłogi.</p>
+              <h3>Fronty</h3>
+              <p class="modal-intro">Wstaw front lub kolejny podział w wybranym polu. Przycisk Edytuj otwiera okno tego obiektu. Ujemny margines rozszerza podział na zewnątrz.</p>
               <div class="cabinet-fields">
-                <label>Grubość frontu <span>mm</span><input name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
-                <label>Odstęp frontu od korpusu <span>mm</span><input name="frontBodyGap" type="number" min="0" max="20000" step="any" value="0" required></label>
-                <label>Kierunek podziału
-                  <select name="frontDirection">
-                    <option value="horizontal">Poziomy — obok siebie</option>
-                    <option value="vertical">Pionowy — jeden nad drugim</option>
-                  </select>
-                </label>
-                <label><strong id="frontSizesLabel">Szerokości części</strong> <span>mm</span><input name="frontSizes" type="text" value="*" placeholder="100,100,*" spellcheck="false" required></label>
+                <label>Grubość frontów <span>mm</span><input name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
+                <label>Odstęp frontów od korpusu <span>mm</span><input name="frontBodyGap" type="number" min="0" max="20000" step="any" value="0" required></label>
               </div>
-              <fieldset><legend>Marginesy zewnętrzne</legend><div class="cabinet-fields">
-              <label>Góra <span>mm</span><input name="frontMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Dół <span>mm</span><input name="frontMarginBottom" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Lewo <span>mm</span><input name="frontMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Prawo <span>mm</span><input name="frontMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
-              </div></fieldset>
-              <fieldset id="frontInnerMargins" hidden>
-                <legend>Marginesy wewnętrzne</legend>
-                <label>Odstęp między częściami frontu <span>mm</span><input name="frontInnerGap" type="number" min="0" max="20000" step="any" value="0" required disabled></label>
-              </fieldset>
+              <div data-front-editor></div>
+              <template id="frontDivisionTemplate">
+                <fieldset class="front-division">
+                  <legend>Podział Frontu</legend>
+                  <div class="cabinet-fields">
+                    <label>Kierunek podziału
+                      <select data-direction>
+                        <option value="horizontal">Obok siebie</option>
+                        <option value="vertical">Jeden nad drugim</option>
+                      </select>
+                    </label>
+                    <label><strong data-sizes-label>Szerokości pól</strong> <span>mm</span><input data-sizes type="text" placeholder="300,*" spellcheck="false" required></label>
+                    <label>Odstęp między polami <span>mm</span><input data-gap type="number" min="0" max="20000" step="any" required></label>
+                  </div>
+                  <p class="panel-note">Oddziel wymiary pól przecinkami. Gwiazdki dzielą pozostałe miejsce po równo.</p>
+                  <fieldset>
+                    <legend>Marginesy podziału</legend>
+                    <div class="cabinet-fields">
+                      <label>Góra <span>mm</span><input data-margin="top" type="number" min="-20000" max="20000" step="any" required></label>
+                      <label>Dół <span>mm</span><input data-margin="bottom" type="number" min="-20000" max="20000" step="any" required></label>
+                      <label>Lewo <span>mm</span><input data-margin="left" type="number" min="-20000" max="20000" step="any" required></label>
+                      <label>Prawo <span>mm</span><input data-margin="right" type="number" min="-20000" max="20000" step="any" required></label>
+                    </div>
+                  </fieldset>
+                  <ol class="front-cells" data-cells></ol>
+                </fieldset>
+              </template>
             </section>
             <section id="cabinet-section-crowns" role="tabpanel" aria-labelledby="cabinet-tab-crowns" hidden>
               <h3>Wieńce</h3>
@@ -313,6 +507,13 @@
                 <label>Nóżki<select name="legs"><option value="none">Bez nóżek</option><option value="with">Z nóżkami</option></select></label>
                 <label id="legHeightField" hidden>Wysokość nóżek <span>cm</span><input name="legHeight" type="number" min="0.1" max="2000" step="any" value="10" required></label>
               </div>
+              <fieldset id="legInsetsFields" hidden>
+                <legend>Odległość krawędzi nóżek od korpusu</legend>
+                <div class="cabinet-fields">
+                  <label>Od przodu <span>mm</span><input name="legInsetFront" type="number" min="0" max="20000" step="any" value="50" required></label>
+                  <label>Od tyłu <span>mm</span><input name="legInsetRear" type="number" min="0" max="20000" step="any" value="50" required></label>
+                </div>
+              </fieldset>
               <div class="cabinet-leg-views">
                 <figure>
                   <figcaption>Z przodu</figcaption>
@@ -399,6 +600,29 @@
         </div>
       </form>
     </dialog>
+    <template id="frontCellEditorTemplate">
+      <dialog class="modal cabinet-modal" data-front-cell-editor>
+        <div class="modal-header">
+          <h2></h2>
+          <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+        </div>
+        <form class="division-form">
+          <label>Obiekt w polu
+            <select data-cell-type>
+              <option value="front">Front</option>
+              <option value="frontDivision">Podział Frontu</option>
+              <option value="">Puste</option>
+            </select>
+          </label>
+          <p class="panel-note" data-front-hint>Front zajmuje całe pole. Jego rozmiar wynika z nadrzędnego podziału.</p>
+          <div data-cell-content></div>
+          <div class="modal-actions">
+            <button type="button" class="outline-button" data-cancel>Anuluj</button>
+            <button type="submit" class="primary-button">Zastosuj</button>
+          </div>
+        </form>
+      </dialog>
+    </template>
     <template id="cabinetDivisionTemplate">
       <dialog class="modal cabinet-modal" data-division-editor aria-label="Podział wnętrza">
         <div class="modal-header">

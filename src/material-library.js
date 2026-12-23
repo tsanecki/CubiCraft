@@ -1,4 +1,6 @@
-import { materialGroups, catalogAssets, defaultTextureScale, filterMaterials, imageDataInfo,
+import { materialType } from './material-assignments.js';
+import { setupViewLibrary } from './view-library.js';
+import { materialGroups, catalogAssets, wallTextures, defaultTextureScale, filterMaterials, imageDataInfo,
   maxImageBytes, newMaterial, validMaterial, validPixelSize } from './material-data.mjs';
 import { paintMaterial } from './material-preview.js';
 
@@ -45,6 +47,10 @@ function initializeMaterialLibrary(workspace,api) {
   <span class="material-library-vertical" aria-hidden="true">BIBLIOTEKA MATERIAŁÓW</span>
   <div id="materialLibraryContent" class="material-library-content" hidden>
     <div class="material-library-controls">
+      <details class="view-finishes">
+        <summary>Materiały podglądu</summary>
+        <p>Tekstury i fotorealistyka · ustawienia lokalne dla wszystkich projektów</p>
+      </details>
       <input type="search" placeholder="Szukaj materiału…" aria-label="Szukaj materiału" disabled>
       <button type="button" class="outline-button material-add" disabled>+ Dodaj materiał</button>
       <p class="material-library-status" role="status" aria-live="polite"></p>
@@ -110,11 +116,21 @@ function initializeMaterialLibrary(workspace,api) {
   let records=null, open=false, loading=null, observer=null, state=null;
   let listVersion=0;
   const catalogImages=new Map(), localImages=new WeakMap();
+  const builtInImages = new Map();
+  const textureLabel = texture => texture?.source === 'builtin' ? 'Tekstura wbudowana' : 'Tekstura własna';
   function imageFor(texture,retry=false) {
     if(!texture) return Promise.resolve(null);
     if(texture.source==='file') {
       if(!localImages.has(texture)) localImages.set(texture,decodeImage(texture.dataUrl));
       return localImages.get(texture);
+    }
+    if (texture.source === 'builtin') {
+      const { textureId } = texture;
+      if (!builtInImages.has(textureId)) {
+        const fileName = wallTextures[textureId].fileName;
+        builtInImages.set(textureId, decodeImage(new URL('./assets/walls/' + fileName, import.meta.url).href));
+      }
+      return builtInImages.get(textureId);
     }
     if(retry) catalogImages.delete(texture.catalogId);
     if(!catalogImages.has(texture.catalogId)) catalogImages.set(texture.catalogId,(async()=>{
@@ -124,6 +140,7 @@ function initializeMaterialLibrary(workspace,api) {
     })());
     return catalogImages.get(texture.catalogId);
   }
+  const updateFinishes = setupViewLibrary(panel.querySelector('.view-finishes'), loadLibrary, imageFor);
   function stopThumbnails() { observer?.disconnect(); observer=null; listVersion++; }
   function renderList() {
     stopThumbnails();
@@ -142,19 +159,25 @@ function initializeMaterialLibrary(workspace,api) {
         thumbnail.setAttribute('aria-hidden','true'); paintMaterial(thumbnail,record,null);
         const description=element('div','material-row-description');
         const name=element('span','material-row-name',record.name);
-        const detail=element('span','material-row-detail',record.texture?.source==='egger'?'Skan EGGER · ładowanie':record.texture?'Tekstura własna':record.transparency?`Przezroczystość ${record.transparency}%`:'Kolor jednolity');
+        const detail=element('span','material-row-detail',record.texture?.source==='egger'?'Skan EGGER · ładowanie':record.texture?textureLabel(record.texture):record.transparency?`Przezroczystość ${record.transparency}%`:'Kolor jednolity');
         description.append(name,detail);
         const edit=element('button','material-icon'); edit.type='button'; edit.innerHTML=pencil;
         edit.title=`Edytuj: ${record.name}`;
         edit.setAttribute('aria-label',`Edytuj: ${record.name}`); edit.dataset.materialId=record.id;
         edit.addEventListener('click',()=>openEditor(record));
+        row.draggable = true;
+        row.title = 'Przeciągnij na obiekt lub grupę w inspektorze';
+        row.addEventListener('dragstart', event => {
+          event.dataTransfer.effectAllowed = 'copy';
+          event.dataTransfer.setData(materialType, record.id);
+        });
         row.append(thumbnail,description,edit); section.append(row);
         if(record.texture) jobs.set(row,async()=>{
           try {
             const image=await imageFor(record.texture);
             if(version!==listVersion||!row.isConnected) return;
             paintMaterial(thumbnail,record,image);
-            detail.textContent=record.texture.source==='egger'?'Skan EGGER':`Tekstura własna${record.transparency?` · ${record.transparency}% przezr.`:''}`;
+            detail.textContent=record.texture.source==='egger'?'Skan EGGER':`${textureLabel(record.texture)}${record.transparency?` · ${record.transparency}% przezr.`:''}`;
           } catch {
             if(version!==listVersion||!row.isConnected) return;
             detail.textContent=record.texture.source==='egger'?'Skan niedostępny · kolor poglądowy':'Nie można odczytać tekstury';
@@ -181,7 +204,7 @@ function initializeMaterialLibrary(workspace,api) {
       try {
         const loaded=await Promise.resolve().then(()=>api.listMaterials());
         if(!Array.isArray(loaded)||!loaded.every(validMaterial)) throw new Error('Nieprawidłowe dane biblioteki.');
-        records=loaded; search.disabled=add.disabled=false; renderList();
+        records=loaded; updateFinishes(records); search.disabled=add.disabled=false; renderList();
       } catch(err) {
         status.textContent='Nie można wczytać biblioteki: '+err.message;
         retryLibrary.hidden=false;
@@ -217,7 +240,7 @@ function initializeMaterialLibrary(workspace,api) {
     if(!state||!editor.open) return;
     const t=state.texture;
     field('widthMm').disabled=field('heightMm').disabled=!t||state.saving;
-    field('widthMm').required=field('heightMm').required=!!t&&(t.source==='file'||!!state.image);
+    field('widthMm').required=field('heightMm').required=!!t&&(t.source!=='egger'||!!state.image);
     reset.disabled=!state.image||state.uploading||state.saving;
     remove.disabled=!t||state.uploading||state.saving;
     retryTexture.hidden=t?.source!=='egger'; retryTexture.disabled=state.imageLoading||state.uploading||state.saving;
@@ -225,7 +248,7 @@ function initializeMaterialLibrary(workspace,api) {
     for(const name of ['name','category','color','transparency']) field(name).disabled=state.saving;
     for(const button of editor.querySelectorAll('[data-cancel]')) button.disabled=state.saving;
     field('image').disabled=state.uploading||state.saving;
-    const label=t?.source==='egger'?'Skan EGGER':t?.fileName;
+    const label=t?.source==='egger'?'Skan EGGER':t?.fileName ?? textureLabel(t);
     const px=state.image?` · ${state.image.naturalWidth} × ${state.image.naturalHeight} px`:'';
     imageStatus.textContent=state.uploading?'Wczytywanie grafiki…':state.imageLoading?`${label} · wczytywanie…`:t?`${label}${px}${state.imageError?' · '+state.imageError:''}`:'Brak tekstury (kolor jednolity).';
     paintMaterial(preview,draft(),state.image,true);
@@ -286,7 +309,9 @@ function initializeMaterialLibrary(workspace,api) {
   retryTexture.addEventListener('click',()=>{ if(state?.texture?.source==='egger'&&!state.saving&&!state.uploading) loadEditorImage(state,true); });
   reset.addEventListener('click',()=>{
     if(!state?.image||state.saving) return;
-    setScale(defaultTextureScale(state.image.naturalWidth,state.image.naturalHeight)); showError(''); refreshEditor();
+    const scale = state.texture?.source === 'builtin' ? wallTextures[state.texture.textureId]
+      : defaultTextureScale(state.image.naturalWidth, state.image.naturalHeight);
+    setScale(scale); showError(''); refreshEditor();
   });
   form.addEventListener('submit',async event=>{
     event.preventDefault(); const current=state;
@@ -300,6 +325,7 @@ function initializeMaterialLibrary(workspace,api) {
       const index=records.findIndex(m=>m.id===record.id);
       if(index===-1) records.push(record); else records[index]=record;
       if(record.texture?.source==='file'&&current.image) localImages.set(record.texture,Promise.resolve(current.image));
+      updateFinishes(records);
       current.saving=false; editor.close(); renderList();
       [...list.querySelectorAll('[data-material-id]')].find(button=>button.dataset.materialId===record.id)?.focus();
     } catch(err) {

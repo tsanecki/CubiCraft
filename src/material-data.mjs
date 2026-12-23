@@ -1,5 +1,6 @@
 // All physical texture sizes are in millimetres. Transparency is a percentage.
-export const materialGroups = Object.freeze({ boards: 'Materiały płyt', worktops: 'Materiały blatów', solid: 'Kolory jednolite', other: 'Inne' });
+export const materialGroups = Object.freeze({ boards: 'Materiały płyt', worktops: 'Materiały blatów',
+  walls: 'Materiały ścian', solid: 'Kolory jednolite', other: 'Inne' });
 export const maxImageBytes = 8 * 1024 * 1024;
 export const maxImageDimension = 8192;
 export const maxImagePixels = 32 * 1024 * 1024;
@@ -25,6 +26,20 @@ export const catalogAssets = Object.freeze({
   f243: asset('F243_76', '8854512009246/8854512042014', '#b7b3af'),
   f206: asset('F206_9', '8854326771742/8854506012702', '#3c3a39')
 });
+export const wallTextures = Object.freeze({
+  plaster: { name: 'Tynk wapienny', fileName: 'plaster.jpg', widthMm: 500, heightMm: 500, fallback: '#e8e2d5' },
+  concrete: { name: 'Beton architektoniczny', fileName: 'concrete.jpg', widthMm: 1000, heightMm: 1000, fallback: '#a6a5a1' },
+  brick: { name: 'Cegła licowa', fileName: 'brick.jpg', widthMm: 500, heightMm: 390, fallback: '#a4573f' },
+  tiles: { name: 'Białe płytki cegiełki', fileName: 'tiles.jpg', widthMm: 600, heightMm: 600, fallback: '#efede4' }
+});
+
+export function textureFallback(texture) {
+  if (texture?.source === 'egger') return catalogAssets[texture.catalogId]?.fallback;
+  if (texture?.source === 'builtin') return wallTextures[texture.textureId]?.fallback;
+}
+
+export const wallMaterial = category => category === 'walls' || category === 'solid';
+
 const catalog = (category, catalogId, name) => ({ id: `${category}-${catalogId}`, name: `EGGER ${name}`, category,
   color: '#ffffff', transparency: 0, texture: { source: 'egger', catalogId, widthMm: null, heightMm: null } });
 const solid = (id, name, color, transparency = 0, category = 'solid') => ({ id, name, category, color, transparency, texture: null });
@@ -40,6 +55,10 @@ export function defaultMaterials() {
     catalog('worktops', 'f186', 'F186 ST9 – Beton Chicago jasnoszary'),
     catalog('worktops', 'f243', 'F243 ST76 – Marmur Candela jasnoszary'),
     catalog('worktops', 'f206', 'F206 ST9 – Grigia Pietra czarna'),
+    ...Object.entries(wallTextures).map(([textureId, { name, widthMm, heightMm }]) => ({
+      ...solid('walls-' + textureId, name, '#ffffff', 0, 'walls'),
+      texture: { source: 'builtin', textureId, widthMm, heightMm }
+    })),
     ...[
       ['white','Biały','#ffffff'], ['ivory','Kość słoniowa','#f5efdf'], ['cream','Kremowy','#e9dfc7'],
       ['sand','Piaskowy','#d8c6a9'], ['beige','Beżowy','#c4ad90'], ['taupe','Taupe','#918577'],
@@ -104,6 +123,8 @@ export function validMaterial(record) {
   const scale = validMm(t?.widthMm) && validMm(t?.heightMm);
   if (t?.source === 'egger') return exact(t,['source','catalogId','widthMm','heightMm'])
     && typeof t.catalogId === 'string' && Object.hasOwn(catalogAssets,t.catalogId) && (scale || t.widthMm === null && t.heightMm === null);
+  if (t?.source === 'builtin') return exact(t,['source','textureId','widthMm','heightMm'])
+    && typeof t.textureId === 'string' && Object.hasOwn(wallTextures,t.textureId) && scale;
   return exact(t,['source','fileName','dataUrl','pixelWidth','pixelHeight','widthMm','heightMm'])
     && t.source === 'file' && typeof t.fileName === 'string' && t.fileName.length > 0 && t.fileName.length <= 180
     && scale && validPixelSize(t.pixelWidth,t.pixelHeight) && Boolean(imageDataInfo(t.dataUrl));

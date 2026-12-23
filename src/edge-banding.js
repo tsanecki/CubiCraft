@@ -91,6 +91,7 @@ export function setupEdgeBanding({scene, items, panel, onChange}) {
       geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
       const mesh=new THREE.Mesh(geo,material);mesh.renderOrder=2;overlay.add(mesh);
     }
+    return true;
   }
   function refreshFields(){
     const record=records.find(b=>b.key===picker.value);

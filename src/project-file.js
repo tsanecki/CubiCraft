@@ -57,7 +57,30 @@ async function readProject(filePath) {
 
 async function writeProject(filePath, objects) {
   const { validateProject } = await projectData;
-  const project = { format: 'cubicraft', version: 14, objects };
+  // Keep symmetric profiles readable by previous releases.
+  const asymmetric = objects.some(item => item?.type === 'countertop'
+    && item.dimensions?.topRadius !== item.dimensions?.bottomRadius);
+  const measured = objects.some(item => item?.type === 'dimension');
+  const styled = objects.some(item => item?.type === 'dimension' && Object.hasOwn(item, 'style'));
+  const extended = objects.some(item => item?.type === 'dimension'
+    && (Object.hasOwn(item, 'offsetCm') || item.style?.extension));
+  const unitVisibility = objects.some(item => item?.type === 'dimension'
+    && item.style && Object.hasOwn(item.style, 'showUnit'));
+  const customLabel = objects.some(item => item?.type === 'dimension' && Object.hasOwn(item, 'labelOverride'));
+  const frontDivision = objects.some(item => item?.type === 'cabinet' && item.front && Object.hasOwn(item.front, 'division'));
+  const plinth = objects.some(item => item?.type === 'plinth');
+  const legInsets = objects.some(item => item?.type === 'cabinet' && Object.hasOwn(item, 'legInsets'));
+  const outlinedRoom = objects.some(item => item?.type === 'room' && Object.hasOwn(item, 'outline'));
+  const basicBoard = objects.some(item => item?.type === 'basicBoard');
+  const version = basicBoard ? 26 : outlinedRoom ? 25 : legInsets ? 24 : plinth ? 23 : frontDivision ? 22 : customLabel ? 21 : unitVisibility ? 20 : extended ? 19 : styled ? 18 : measured ? 17
+    : asymmetric ? 16 : objects.some(item => item?.materials) ? 15 : 14;
+  const encoded = version >= 16 ? objects : objects.map(item => {
+    if (item?.type !== 'countertop') return item;
+    const { topRadius, bottomRadius, ...dimensions } = item.dimensions;
+    if (Object.hasOwn(dimensions, 'frontRadius')) throw new Error('Nieprawidłowe dane blatu.');
+    return { ...item, dimensions: { ...dimensions, frontRadius: topRadius } };
+  });
+  const project = { format: 'cubicraft', version, objects: encoded };
   validateProject(project);
   const json = Buffer.from(JSON.stringify(project, null, 2) + '\n', 'utf8');
   if (json.length > maxJsonBytes) throw new Error('Dane projektu przekraczają limit 256 KiB.');

@@ -1,0 +1,197 @@
+import * as THREE from 'three';
+
+import { inheritedMaterial } from './material-assignments.js';
+import { viewFinish } from './view-library.js';
+
+export function surfaceSlot(object) {
+  const key = object.userData.sceneNode?.key;
+  if (key === 'floor') return 'floor';
+  if (object.userData.sceneNode?.wallId) return 'wall';
+  const board = object.userData.board;
+  if (!board) return null;
+  if (board.key === 'board') return 'worktop';
+  return board.key.startsWith('fronts/') ? 'front' : 'body';
+}
+
+function mappedGeometry(original, wallAlong) {
+  const geometry = original.clone();
+  const { position, normal, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const horizontal = Math.abs(normal.getY(i)) > 0.7;
+    if (wallAlong) {
+      const [x, z] = wallAlong;
+      const along = x * position.getX(i) + z * position.getZ(i);
+      const across = -z * position.getX(i) + x * position.getZ(i);
+      const end = Math.abs(x * normal.getX(i) + z * normal.getZ(i)) > 0.7;
+      uv.setXY(i, end ? across : along, horizontal ? across : position.getY(i));
+      continue;
+    }
+    const side = Math.abs(normal.getX(i)) > 0.7;
+    uv.setXY(i, (side ? position.getZ(i) : position.getX(i)),
+      (horizontal ? position.getZ(i) : position.getY(i)));
+  }
+  return geometry;
+}
+
+// Resources are shared between panels, but never replace a source material or
+// add nodes to the project. Dispose derivatives when their source is replaced.
+function derived() {
+  const cache = new WeakMap();
+  return (source, key, build) => {
+    if (!cache.has(source)) {
+      const variants = new Map();
+      cache.set(source, variants);
+      source.addEventListener('dispose', () => {
+        for (const resource of variants.values()) resource.dispose();
+        variants.clear();
+      });
+    }
+    const variants = cache.get(source);
+    if (!variants.has(key)) variants.set(key, build());
+    return variants.get(key);
+  };
+}
+
+const geometryFor = derived();
+const materialFor = derived();
+const depth = new THREE.MeshBasicMaterial({
+  colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 3
+});
+const solid = new THREE.LineBasicMaterial({ color: 0xc9dff5, depthWrite: false });
+const masked = new THREE.LineDashedMaterial({
+  color: 0x93afca, transparent: true, opacity: 0.45, depthWrite: false,
+  depthFunc: THREE.GreaterDepth, dashSize: 4, gapSize: 4
+});
+
+function texturedGeometry(mesh, surface) {
+  return surface?.map ? geometryFor(mesh.geometry, 'uv',
+    () => mappedGeometry(mesh.geometry, mesh.userData.sceneNode?.wallAlong)) : mesh.geometry;
+}
+
+function finish(mesh, textured, surface, opaque, wallsXray) {
+  const wall = Boolean(mesh.userData.sceneNode?.wallId);
+  const xray = wall && wallsXray;
+  const material = materialFor(mesh.material, mesh.id + ':' + textured + ':' + opaque + ':' + xray, () => mesh.material.clone());
+  const map = surface?.map ?? null;
+  if (material.map !== map) {
+    material.map = map;
+    material.needsUpdate = true;
+  }
+  material.color.copy(surface?.color ?? mesh.material.color);
+  material.opacity = surface?.opacity ?? (wall || opaque ? 1 : mesh.material.opacity);
+  if (xray) material.opacity = Math.min(material.opacity, mesh.material.opacity);
+  material.transparent = material.opacity < 1;
+  material.depthWrite = !material.transparent;
+  return material;
+}
+
+// The normal 3D scene also contains the grid and outlines. Temporarily swap
+// only assigned meshes so shared cabinet materials never leak between boards.
+export function drawColors(renderer, scene, camera, lookup = viewFinish, wallsXray = true) {
+  const originals = [];
+  try {
+    scene.traverseVisible(mesh => {
+      if (!mesh.isMesh) return;
+      const id = inheritedMaterial(mesh);
+      const wall = Boolean(mesh.userData.sceneNode?.wallId);
+      const surface = id && lookup(null, id, wall);
+      if (!surface && !wall) return;
+      originals.push([mesh, mesh.material, mesh.geometry]);
+      mesh.geometry = texturedGeometry(mesh, surface);
+      mesh.material = finish(mesh, wall, surface, false, wallsXray);
+    });
+    renderer.render(scene, camera);
+  } finally {
+    for (const [mesh, material, geometry] of originals) {
+      mesh.material = material;
+      mesh.geometry = geometry;
+    }
+  }
+}
+
+export function shownWall(view, wall) {
+  if (view.type === 'plan') return view.direction === 'top' || view.direction === wall.id;
+  if (view.detail !== 'photo') return true;
+  // Cut away walls between the outside camera and the interior.
+  const eye = view.camera.isPerspectiveCamera ? view.camera.position.clone().sub(wall.mesh.position)
+    : view.camera.getWorldDirection(new THREE.Vector3()).negate();
+  return wall.inward.dot(eye) > 0;
+}
+
+export function displayScene(source, view, room, lookup = viewFinish) {
+  const scene = new THREE.Scene();
+  scene.background = source.background;
+  const lines = new THREE.Scene();
+  const plan = view.type === 'plan';
+  const wire = ['wire', 'dashed'].includes(view.detail);
+  const photo = view.detail === 'photo';
+  const textured = photo || view.detail === 'texture';
+  const objects = [];
+  const walls = new Map(room?.walls.map(wall => [wall.mesh, wall]));
+  source.updateMatrixWorld(true);
+  source.traverseVisible(object => {
+    if (object.isLight) {
+      if (!wire && !(photo && object.isHemisphereLight)) scene.add(object.clone());
+      return;
+    }
+    if (!object.isMesh) return;
+    const wall = walls.get(object);
+    if (wall && !shownWall(view, wall)) return;
+    const slot = textured ? surfaceSlot(object) : null;
+    const id = !wire && inheritedMaterial(object);
+    const showTexture = textured || Boolean(wall && id);
+    const surface = id || slot ? lookup(slot, id, showTexture) : null;
+    const geometry = texturedGeometry(object, surface);
+    const material = wire ? depth : finish(object, showTexture, surface, plan || photo, view.wallsXray ?? true);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(object.matrixWorld);
+    scene.add(mesh);
+    let edges;
+    if (plan) {
+      const geometry = geometryFor(object.geometry, 'edges', () => {
+        const result = new THREE.EdgesGeometry(object.geometry);
+        new THREE.LineSegments(result, solid).computeLineDistances();
+        return result;
+      });
+      edges = new THREE.LineSegments(geometry, solid);
+      edges.matrixAutoUpdate = false;
+      edges.matrix.copy(mesh.matrix);
+      lines.add(edges);
+    }
+    objects.push({ object, mesh, edges });
+  });
+  return { scene, lines, objects };
+}
+
+export function syncPositions(display) {
+  for (const { object, mesh, edges } of display.objects) {
+    object.updateWorldMatrix(true, false);
+    mesh.matrix.copy(object.matrixWorld);
+    mesh.matrixWorldNeedsUpdate = true;
+    if (edges) {
+      edges.matrix.copy(mesh.matrix);
+      edges.matrixWorldNeedsUpdate = true;
+    }
+  }
+}
+
+export function drawProjection(renderer, display, view) {
+  const { camera, detail } = view;
+  renderer.render(display.scene, camera);
+  if (!display.lines.children.length) return;
+  renderer.autoClear = false;
+  try {
+    // Reuse the filled surfaces' depth buffer. GreaterDepth draws ONLY the
+    // occluded portions; the visible pass remains continuous at intersections.
+    if (detail === 'dashed') {
+      masked.scale = view.canvas.clientHeight * camera.zoom / (camera.top - camera.bottom);
+      display.lines.overrideMaterial = masked;
+      renderer.render(display.lines, camera);
+    }
+    display.lines.overrideMaterial = solid;
+    renderer.render(display.lines, camera);
+  } finally {
+    renderer.autoClear = true;
+  }
+}

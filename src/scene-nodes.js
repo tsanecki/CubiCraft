@@ -25,3 +25,13 @@ export function applyHiddenSceneParts(root, hiddenParts = []) {
     if (hidden.has(object.userData.sceneNode?.key)) object.visible = false;
   });
 }
+
+export function disposeSceneObject({ group }) {
+  group.removeFromParent();
+  const resources = new Set();
+  group.traverse(({ geometry, material }) => {
+    if (geometry) resources.add(geometry);
+    if (material) resources.add(material);
+  });
+  for (const resource of resources) resource.dispose();
+}

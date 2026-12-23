@@ -6,10 +6,10 @@ import { nearestSnap } from './corner-snap.mjs';
 // Nominal oriented envelope: corners remain attached to the object after rotation.
 function cornersOf(item) {
   const d = item.data.dimensions;
-  const w = d.width ?? d.length, h = d.height ?? d.thickness;
+  const w = d.length ?? d.width, h = d.height ?? d.thickness, depth = d.depth ?? d.width;
   item.group.updateMatrixWorld(true);
   return Array.from({length:8},(_,i)=>new THREE.Vector3(
-    (i&1 ? 1 : -1)*w/2, i&2 ? h : 0, (i&4 ? 1 : -1)*d.depth/2
+    (i&1 ? 1 : -1)*w/2, i&2 ? h : 0, (i&4 ? 1 : -1)*depth/2
   ).applyMatrix4(item.group.matrixWorld));
 }
 const visible = item => {
@@ -18,8 +18,8 @@ const visible = item => {
   return mesh;
 };
 
-export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
-  hint, moveHint, panel, layer, getItems, canSwitch, onChange }) {
+export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton, dimensionButton, dimensions,
+  hint, moveHint, panel, layer, getItems, canSwitch, onChange, onRedraw }) {
   const transform = new TransformControls(camera, canvas);
   // Own pointer routing: orbit controls must never handle a gizmo gesture.
   transform.disconnect();
@@ -73,24 +73,29 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (transform.object !== selected.group) transform.attach(selected.group);
       transform.enabled = true;
     } else { transform.detach(); transform.enabled = false; }
-    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate']])
+    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate'],[dimensionButton,'dimension']])
       button.setAttribute('aria-pressed',String(mode===value));
     hint.classList.toggle('hidden',mode!=='rotate');
     moveHint.classList.toggle('hidden',mode!=='move');
-    panel.classList.toggle('hidden',mode==='select'||!available);
+    panel.classList.toggle('hidden',mode==='select'||mode==='dimension'||!available);
     if (available) refreshFields();
     update();
   }
-  function switchTool(next) { if (!gesture && canSwitch()) { mode=next; sync(); } }
+  function switchTool(next) { if (!gesture && canSwitch()) { mode=next; dimensions.setActive(next==='dimension'); sync(); onRedraw(); } }
   selectButton.addEventListener('click',()=>switchTool('select'));
   moveButton.addEventListener('click',()=>switchTool('move'));
+  dimensionButton.addEventListener('click',()=>switchTool(mode==='dimension'?'select':'dimension'));
   rotateButton.addEventListener('click',()=>switchTool('rotate'));
   window.addEventListener('keydown',event=>{
     snap(event.shiftKey);
     if (event.key==='Escape' && gesture) { finish(true); return; }
     if (event.ctrlKey||event.metaKey||event.altKey||event.shiftKey
       || event.target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
-    const next={v:'select',g:'move',r:'rotate'}[event.key.toLowerCase()];
+    if(event.key==='Escape' && mode==='dimension' && canSwitch()) {
+      if (!dimensions.cancel()) switchTool('select');
+      return;
+    }
+    const next={v:'select',g:'move',r:'rotate',d:'dimension'}[event.key.toLowerCase()];
     if(next) switchTool(next);
   });
   window.addEventListener('keyup',event=>snap(event.shiftKey));
@@ -105,7 +110,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   }
   panel.addEventListener('submit',event=>{
     event.preventDefault();
-    if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select') return;
+    if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select' || mode==='dimension') return;
     const values=fields.map(f=>f.valueAsNumber);
     const p=Object.fromEntries(axes.map((a,i)=>[a,values[i]]));
     if (!values.every(Number.isFinite)||!validScenePosition(p)) return;
@@ -191,12 +196,24 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(old.kind==='rotate') transform.pointerUp(null);
     if(cancel&&selected) {selected.group.position.copy(old.position);selected.group.quaternion.copy(old.quaternion);saveTransform();}
     controls.enabled=true;
+    onChange();
     canvas.classList.remove('dragging');
     if(canvas.hasPointerCapture(old.id)) canvas.releasePointerCapture(old.id);
     update();
   }
+  transform.addEventListener('change', onRedraw);
   sync();
   return {
+    useView(view) {
+      if (gesture) return;
+      camera = view.camera;
+      canvas = view.canvas;
+      controls = view.controls;
+      transform.camera = camera;
+      transform.domElement = canvas;
+      canvas.parentElement.append(layer);
+      update();
+    },
     get active(){return mode!=='select';}, get dragging(){return Boolean(gesture);},
     select(item){if(!gesture){selected=item;sync();}},
     pickHandle, move, update, refreshFields,

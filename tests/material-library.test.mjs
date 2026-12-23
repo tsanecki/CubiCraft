@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { materialGroups, catalogAssets, defaultMaterials, defaultTextureScale, resolvedTextureScale, textureRepeat,
+import { materialGroups, catalogAssets, wallTextures, defaultMaterials, defaultTextureScale, resolvedTextureScale, textureRepeat,
   materialOpacity, validMaterial, filterMaterials, mergeMaterials, newMaterial, imageDataInfo } from '../src/material-data.mjs';
 import store from '../src/material-library-store.cjs';
 
@@ -27,12 +27,13 @@ test('proporcje i wlasna skala zachowane',()=>{
 test('przezroczystosc przeliczana na opacity',()=>{
   assert.equal(materialOpacity(0),1); assert.equal(materialOpacity(100),0); assert.equal(materialOpacity(85),0.15000000000000002);
 });
-test('katalog ma unikalne, poprawne identyfikatory i cztery grupy',()=>{
-  const all=defaultMaterials(); assert.equal(all.length,42); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
+test('katalog ma unikalne, poprawne identyfikatory i pięć grup',()=>{
+  const all=defaultMaterials(); assert.equal(all.length,46); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
   assert.ok(all.every(validMaterial)); assert.deepEqual(filterMaterials(all,'').map(g=>g.id),Object.keys(materialGroups));
   assert.equal(filterMaterials(all,'DAB HALIFAX')[0].items[0].id,'boards-h1180');
   assert.equal(filterMaterials(all,'H1180 ST37').flatMap(g=>g.items).length,2);
   assert.equal(filterMaterials(all,'szklo bezbarwne')[0].items[0].id,'other-glass');
+  assert.equal(filterMaterials(all, 'materiały ścian')[0].items.length, 4);
   assert.equal(filterMaterials(all,'nieznany dekor').length,0);
 });
 test('walidacja nie dopuszcza niebezpiecznych formatow, zlych skal lub identyfikatorow',()=>{
@@ -48,10 +49,10 @@ test('walidacja nie dopuszcza niebezpiecznych formatow, zlych skal lub identyfik
 });
 test('edycja wpisu katalogowego zastepuje domyslny bez duplikacji',()=>{
   const initial=defaultMaterials()[0]; const changed={...initial,name:'Mój dąb',color:'#abcdef'};
-  const merged=mergeMaterials([changed]); assert.equal(merged.length,42); assert.deepEqual(merged.find(m=>m.id===initial.id),changed);
+  const merged=mergeMaterials([changed]); assert.equal(merged.length,46); assert.deepEqual(merged.find(m=>m.id===initial.id),changed);
 });
 test('zapis i odczyt materialu z grafika, skala i przezroczystoscia',()=>withStore(async root=>{
-  assert.equal((await store.listMaterials(root)).length,42);
+  assert.equal((await store.listMaterials(root)).length,46);
   const record={...newMaterial('custom-glass'),name:'Moje szkło',category:'other',transparency:80,texture};
   assert.equal(await store.saveMaterial(root,record),true);
   assert.deepEqual((await store.listMaterials(root)).find(m=>m.id===record.id),record);
@@ -64,7 +65,7 @@ test('zapis odrzuca zafalszowana grafike i nieprawidlowy identyfikator',()=>with
   const record=newMaterial('custom-bad');
   await assert.rejects(store.saveMaterial(root,{...record,texture:{...texture,dataUrl:'data:image/png;base64,AAAA'}}));
   await assert.rejects(store.saveMaterial(root,{...record,id:'../bad'}));
-  assert.equal((await store.listMaterials(root)).length,42);
+  assert.equal((await store.listMaterials(root)).length,46);
 }));
 test('pobieranie z katalogu ograniczone do znanych adresow, cache dziala offline',()=>withStore(async root=>{
   let requests=0;
@@ -80,4 +81,17 @@ test('pobieranie z katalogu ograniczone do znanych adresow, cache dziala offline
 test('odrzuca bledna odpowiedz HTTP i format grafiki',()=>withStore(async root=>{
   await assert.rejects(store.catalogImage(root,'f186',async()=>new Response('not found',{status:404})));
   await assert.rejects(store.catalogImage(root,'f186',async()=>new Response('<html/>',{headers:{'content-type':'text/html'}})));
+}));
+
+test('built-in wall textures are bundled and their scales can be saved locally', () => withStore(async root => {
+  const builtins = defaultMaterials().filter(record => record.category === 'walls');
+  for (const record of builtins) {
+    const { fileName } = wallTextures[record.texture.textureId];
+    const image = await readFile(new URL('../src/assets/walls/' + fileName, import.meta.url));
+    assert.deepEqual([...image.subarray(0, 3)], [255, 216, 255]);
+  }
+  const record = { ...builtins[0], texture: { ...builtins[0].texture, widthMm: 275 } };
+  assert.equal(await store.saveMaterial(root, record), true);
+  assert.deepEqual((await store.listMaterials(root)).find(item => item.id === record.id), record);
+  assert.equal(validMaterial({ ...record, texture: { ...record.texture, textureId: '../../test' } }), false);
 }));

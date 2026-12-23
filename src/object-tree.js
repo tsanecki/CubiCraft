@@ -1,4 +1,7 @@
+import { acceptsMaterial, inheritedMaterial, materialType } from './material-assignments.js';
+import { libraryRecord, retainFinishes } from './view-library.js';
 import { visibleInScene } from './scene-nodes.js';
+import { dimensionDisplayLabel } from './dimension-data.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 
@@ -15,13 +18,34 @@ function icon(path) {
 const eye = 'M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z';
 const eyeOff = 'M3 3l18 18 M10 6.2A12 12 0 0 1 12 6c6.3 0 10 6 10 6a16 16 0 0 1-3.3 3.4 M14.8 17.6a11 11 0 0 1-2.8.4c-6.3 0-10-6-10-6a16 16 0 0 1 4.1-4';
 
-export function setupObjectTree(container, { select, edit, toggle, canEdit }) {
+export function setupObjectTree(container, { select, edit, toggle, assign, canEdit }) {
   const expansion = new Map();
   const rows = new Map();
   let selected;
 
+  function refreshMaterials() {
+    const ids = new Set();
+    for (const { object, badge, clear } of rows.values()) {
+      if (!badge) continue;
+      const id = inheritedMaterial(object);
+      badge.hidden = !id;
+      clear.hidden = !object.userData.materialId;
+      if (!id) continue;
+      ids.add(id);
+      const record = libraryRecord(id);
+      const inherited = !object.userData.materialId;
+      badge.textContent = (inherited ? '↳ ' : '') + (record?.name ?? 'Brak w bibliotece · ' + id);
+      badge.title = (inherited ? 'Materiał odziedziczony · ' : '') + badge.textContent;
+      badge.classList.toggle('is-inherited', inherited);
+    }
+    retainFinishes(ids);
+  }
+  window.addEventListener('cubi-records', refreshMaterials);
+
   function refreshVisibility() {
     for (const { object, visibility, label, name } of rows.values()) {
+      name.setAttribute('aria-pressed', object === selected);
+      if (!visibility) continue;
       const inherited = object.visible && !visibleInScene(object);
       visibility.classList.toggle('tree-inherited', inherited);
       visibility.setAttribute('aria-pressed', !object.visible);
@@ -30,21 +54,20 @@ export function setupObjectTree(container, { select, edit, toggle, canEdit }) {
       visibility.title = inherited ? description + ' · ukryty obiekt nadrzędny' : description;
       visibility.firstChild.firstChild.setAttribute('d', object.visible ? eye : eyeOff);
       label.classList.toggle('tree-object-hidden', !visibleInScene(object));
-      name.setAttribute('aria-pressed', object === selected);
     }
   }
 
   function buildNode(object, prefix, root = false) {
-    const node = object.userData.sceneNode;
-    const key = prefix + ':' + node.key;
+    const dimension = object.type === 'dimension';
+    const key = dimension ? prefix : prefix + ':' + object.userData.sceneNode.key;
     const entry = document.createElement('li');
     const label = document.createElement('div');
     label.className = 'object-tree-row';
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'object-tree-name';
-    name.textContent = object.name;
-    name.title = object.name;
+    name.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(object) : object.name;
+    name.title = name.textContent;
     name.addEventListener('click', () => select(object));
     if (canEdit(object)) {
       name.title += ' · Dwuklik lub F2, aby edytować';
@@ -56,6 +79,13 @@ export function setupObjectTree(container, { select, edit, toggle, canEdit }) {
           edit(object);
         }
       });
+    }
+
+    if (dimension) {
+      label.append(document.createElement('span'), name);
+      entry.append(label);
+      rows.set(key, { object, label, name });
+      return entry;
     }
 
     const visibility = document.createElement('button');
@@ -85,9 +115,42 @@ export function setupObjectTree(container, { select, edit, toggle, canEdit }) {
       disclosure = document.createElement('span');
     }
     label.append(disclosure, name, visibility);
+    let badge, clear;
+    let hasSurface = false;
+    object.traverse(child => { if (child.isMesh) hasSurface = true; });
+    if (hasSurface || object.userData.materialId) {
+      badge = document.createElement('span');
+      badge.className = 'tree-material';
+      clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'object-tree-icon tree-clear';
+      clear.textContent = '×';
+      clear.title = 'Usuń przypisanie materiału · ' + object.name;
+      clear.setAttribute('aria-label', clear.title);
+      clear.onclick = () => assign(object, null);
+      label.append(badge, clear);
+    }
+    if (hasSurface) {
+      label.ondragover = event => {
+        if (!event.dataTransfer.types.includes(materialType)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        label.classList.add('material-target');
+      };
+      label.ondragleave = event => {
+        if (!label.contains(event.relatedTarget)) label.classList.remove('material-target');
+      };
+      label.ondrop = event => {
+        label.classList.remove('material-target');
+        event.preventDefault();
+        const id = event.dataTransfer.getData(materialType);
+        const record = libraryRecord(id);
+        if (record && acceptsMaterial(object, record)) assign(object, id);
+      };
+    }
     entry.append(label);
     if (children.length) entry.append(branch);
-    rows.set(key, { object, visibility, label, name, disclosure });
+    rows.set(key, { object, visibility, label, name, disclosure, badge, clear });
     return entry;
   }
 
@@ -100,11 +163,13 @@ export function setupObjectTree(container, { select, edit, toggle, canEdit }) {
       container.replaceChildren(...roots.map(({ object, key }) => buildNode(object, key, true)));
       for (const key of expansion.keys()) if (!rows.has(key)) expansion.delete(key);
       refreshVisibility();
+      refreshMaterials();
       if (previousFocus && !reset) rows.get(previousFocus[0])?.[control]?.focus();
     },
     update(object) {
       selected = object;
       refreshVisibility();
+      refreshMaterials();
     },
     focus(object) {
       for (const row of rows.values()) {

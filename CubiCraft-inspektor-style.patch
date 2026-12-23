@@ -1,0 +1,672 @@
+diff --git a/docs/wymiarowanie.md b/docs/wymiarowanie.md
+index 6deb827a8b8d009a410001e94d3e88291ffee750..b64fb23ce3d1edf2a010bee2ed0193ad90d54fca 100644
+--- a/docs/wymiarowanie.md
++++ b/docs/wymiarowanie.md
+@@ -4,8 +4,24 @@ Wybierz ikonę dwustronnej strzałki w lewym pasku narzędzi lub naciśnij **D**
+ 
+ W rzucie 2D odległość jest mierzona w płaszczyźnie rzutu przechodzącej przez pierwszy punkt. W widoku 3D i aksonometrii jest to odległość przestrzenna. Poza geometrią kursor wskazuje punkt w płaszczyźnie równoległej do ekranu przechodzącej przez początek pomiaru lub, przed pierwszym kliknięciem, cel kamery.
+ 
+-Wymiar zapamiętuje dwie stałe współrzędne sceny. Przesunięcie lub zmiana wymiarów mebla nie przesuwa tych punktów. Wszystkie okna pokazują te same wymiary, o ile końce nie pokrywają się w danym rzucie. Przycisk **×** w sekcji **Wymiary** inspektora usuwa pomiar z całego projektu.
++Wymiar zapamiętuje dwie stałe współrzędne sceny. Przesunięcie lub zmiana wymiarów mebla nie przesuwa tych punktów.
+ 
+-W menu **Plik → Ustawienia** wybierz linię, jej grubość, groty, wielkość i położenie opisu oraz jednostkę. Podgląd pokazuje przykładowy wymiar 600 mm. **Zastosuj** zmienia również wcześniej dodane wymiary. Ustawienia są zapamiętywane lokalnie dla wszystkich projektów.
++## Pasek narzędzia
+ 
+-Projekt zawierający wymiary wymaga formatu CUBI 17. Po usunięciu ostatniego wymiaru zapis ponownie używa wersji odpowiedniej dla pozostałych elementów projektu.
++Po włączeniu wymiarowania u dołu pojawiają się opcje tworzenia nowych pomiarów.
++
++- **Twórz tylko w bieżącym widoku** jest domyślnie włączone. Wymiar należy do okna, w którym wskazano pierwszy punkt. Zakończ pomiar w tym samym oknie. Zmiana kamery nie zmienia numeru okna. Po powrocie do układu z większą liczbą okien wrócą również ich wymiary.
++- Wyłącz opcję, aby nowy wymiar był widoczny we wszystkich oknach, w których jego końce nie pokrywają się w rzucie.
++- **Styl wymiarowania** określa wygląd podglądu i gotowego wymiaru. Zmiana wyboru nie modyfikuje istniejących pomiarów.
++
++W sekcji **Wymiary** inspektora znajdziesz nazwę stylu i zakres widoczności każdego pomiaru. Przycisk **×** usuwa pomiar z projektu. Strzałka w nagłówku inspektora zwija go do pionowego paska niezależnie od biblioteki materiałów.
++
++## Style
++
++Wybierz **Plik → Ustawienia** albo **Edytuj style…** na pasku. Na początek dostępne są style Standardowy, Architektoniczny i Pomocniczy. **+ Nowy** kopiuje ustawienia wybranego stylu. Nadaj mu unikalną nazwę i dostosuj linię, groty, rozmiar i położenie opisu oraz jednostkę. Przy krawędzi okna podpis może pojawić się po przeciwnej stronie, jeśli inaczej byłby ucięty.
++
++**Zastosuj** zapisuje zmiany lokalnie dla wszystkich projektów i wybiera edytowany styl na pasku. **Anuluj** odrzuca zmiany z całego okna ustawień. Edycja lub usunięcie stylu nie zmienia istniejących wymiarów.
++
++## Pliki projektu
++
++CUBI 18 przechowuje numer okna lub widoczność we wszystkich oknach oraz kopię nazwy i parametrów stylu każdego wymiaru. Nie trzeba przenosić lokalnych ustawień na drugi komputer. Wymiary z CUBI 17 pozostają widoczne we wszystkich widokach i otrzymują poprzednie ustawienia wymiarowania, jeśli te są dostępne. Zapis projektu bez wymiarów nadal używa wersji odpowiedniej dla pozostałych elementów.
+diff --git a/src/dimension-data.mjs b/src/dimension-data.mjs
+index ac8ebc2da28942d5f4c32cfc5f48d7d2fc003b9e..c015563faf6d77ffa0f4ec6bdd53e51dbcd0c241 100644
+--- a/src/dimension-data.mjs
++++ b/src/dimension-data.mjs
+@@ -7,7 +7,7 @@ export function validStyle(style) {
+     && ['solid', 'dash', 'dot', 'chain'].includes(style.line)
+     && ['filled', 'open', 'slash', 'circle', 'none'].includes(style.tip)
+     && ['above', 'below'].includes(style.side)
+-    && Number.isInteger(style.width * 2) && typeof style.width === 'number' && style.width >= 0.5 && style.width <= 6
++    && typeof style.width === 'number' && Number.isInteger(style.width * 2) && style.width >= 0.5 && style.width <= 6
+     && Number.isInteger(style.font) && style.font >= 8 && style.font <= 40;
+ }
+ 
+@@ -18,7 +18,11 @@ export function lengthCm({ a, b }) {
+ export function validDimension(item) {
+   const validPoint = p => Array.isArray(p) && p.length === 3
+     && Array.from(p).every(x => Number.isFinite(x) && Math.abs(x) <= 100000);
+-  return item?.type === 'dimension' && Object.keys(item).length === 3
++  if (item?.type !== 'dimension') return false;
++  const styled = Object.hasOwn(item, 'style');
++  return Object.keys(item).length === (styled ? 5 : 3)
++    && (!styled || (validNamedStyle(item.style) && (item.view === null
++      || (Number.isInteger(item.view) && item.view >= 1 && item.view <= 4))))
+     && validPoint(item.a) && validPoint(item.b) && lengthCm(item) >= 0.001;
+ }
+ 
+@@ -29,3 +33,29 @@ export function dimensionLabel(item, unit) {
+   const value = lengthCm(item) * { mm: 10, cm: 1, m: 0.01 }[unit];
+   return formats.get(unit).format(value) + ' ' + unit;
+ }
++
++export function validNamedStyle(style) {
++  return validStyle(style) && typeof style.name === 'string' && style.name.trim() === style.name
++    && style.name.length > 0 && style.name.length <= 48 && !/[\x00-\x1f]/.test(style.name)
++    && Object.keys(style).length === 7;
++}
++
++export function initialStyles(legacy) {
++  const standard = { ...dimensionDefaults, name: 'Standardowy' };
++  if (validStyle(legacy)) {
++    for (const key of Object.keys(dimensionDefaults)) standard[key] = legacy[key];
++  }
++  return [
++    standard,
++    { ...dimensionDefaults, name: 'Architektoniczny', tip: 'slash', width: 1, font: 16, unit: 'cm' },
++    { ...dimensionDefaults, name: 'Pomocniczy', tip: 'open', line: 'dash', side: 'below', font: 12, width: 1 }
++  ];
++}
++
++export function dimensionInView(item, number) {
++  return item.view == null || item.view === number;
++}
++
++export function makeDimension(a, b, style, view) {
++  return { type: 'dimension', a, b, style: { ...style }, view };
++}
+diff --git a/src/dimension-drawing.js b/src/dimension-drawing.js
+index 75775b768aad3f70d893e88d118154133ba88327..acd27137b39404345c3b99e53e73094c0acb4ba7 100644
+--- a/src/dimension-drawing.js
++++ b/src/dimension-drawing.js
+@@ -35,12 +35,30 @@ export function drawDimension(layer, a, b, item, style, preview = false) {
+     }
+     group.append(tip);
+   }
++  const text = dimensionLabel(item, style.unit);
++  let offset = (style.side === 'above' ? -1 : 1) * (style.font * 0.65 + style.width + 3);
++  // A small pane may leave less than a line of text between the edge and
++  // the measured points. Prefer the chosen side whenever it fits.
++  const svg = layer.ownerSVGElement;
++  if (svg) {
++    const cos = (b.x - a.x) / distance, sin = (b.y - a.y) / distance;
++    const halfWidth = style.font * text.length * 0.3;
++    const halfHeight = style.font * 0.6;
++    const dx = Math.abs(cos) * halfWidth + Math.abs(sin) * halfHeight;
++    const dy = Math.abs(sin) * halfWidth + Math.abs(cos) * halfHeight;
++    const fits = shift => {
++      const x = (a.x + b.x) / 2 - sin * shift;
++      const y = (a.y + b.y) / 2 + cos * shift;
++      return x >= dx && x <= svg.clientWidth - dx && y >= dy && y <= svg.clientHeight - dy;
++    };
++    if (!fits(offset) && fits(-offset)) offset = -offset;
++  }
+   const label = svgNode('text', {
+-    x: distance / 2, y: (style.side === 'above' ? -1 : 1) * (style.font * 0.65 + style.width + 3),
++    x: distance / 2, y: offset,
+     'font-size': style.font, 'font-weight': 600, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+     'paint-order': 'stroke', stroke: '#111827', 'stroke-width': 3.5, fill: color
+   });
+-  label.textContent = dimensionLabel(item, style.unit);
++  label.textContent = text;
+   group.append(label);
+   layer.append(group);
+ }
+diff --git a/src/dimension-styles.js b/src/dimension-styles.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..610baab6ab132a6cb6b0d6b0611a999269d6dd7b
+--- /dev/null
++++ b/src/dimension-styles.js
+@@ -0,0 +1,119 @@
++import { dimensionDefaults, initialStyles, validNamedStyle } from './dimension-data.mjs';
++import { drawDimension } from './dimension-drawing.js';
++
++const storageKey = 'cubicraft.dimension-styles.v2';
++const normalized = name => name.trim().toLocaleLowerCase('pl-PL');
++
++function load(key) {
++  try { return JSON.parse(localStorage.getItem(key)); }
++  catch { return null; }
++}
++
++export function setupStyles(dialog, select, apply) {
++  const form = dialog.querySelector('form');
++  const field = name => form.elements.namedItem(name);
++  const name = field('name');
++  const sample = dialog.querySelector('svg');
++  const chooser = dialog.querySelector('[data-styles]');
++  const remove = dialog.querySelector('[data-delete]');
++  const defaults = initialStyles(load('cubicraft.dimension-style.v1'));
++  const saved = load(storageKey);
++  let styles = defaults, current = 0;
++  if (Array.isArray(saved?.styles) && saved.styles.length && saved.styles.every(validNamedStyle)
++      && new Set(saved.styles.map(s => normalized(s.name))).size === saved.styles.length) {
++    styles = saved.styles;
++    if (Number.isInteger(saved.current) && styles[saved.current]) current = saved.current;
++  }
++  let drafts, editing;
++
++  function options(control, values, index) {
++    control.replaceChildren(...values.map((style, i) => new Option(style.name, String(i))));
++    control.selectedIndex = index;
++    control.title = values[index].name;
++  }
++  function commit() {
++    options(select, styles, current);
++    try { localStorage.setItem(storageKey, JSON.stringify({ styles, current })); }
++    catch { /* Session only. */ }
++    apply();
++  }
++  options(select, styles, current);
++  select.onchange = () => { current = select.selectedIndex; commit(); };
++
++  function read() {
++    const draft = Object.fromEntries(new FormData(form));
++    draft.name = draft.name.trim();
++    draft.width = Number(draft.width);
++    draft.font = Number(draft.font);
++    const duplicate = drafts.some((s, i) => i !== editing && normalized(s.name) === normalized(draft.name));
++    name.setCustomValidity(!draft.name ? 'Wpisz nazwę stylu.' : duplicate ? 'Taki styl już istnieje.' : '');
++    return draft;
++  }
++
++  function preview() {
++    const draft = read();
++    if (!validNamedStyle(draft)) return;
++    chooser.options[editing].text = draft.name;
++    chooser.title = draft.name;
++    sample.replaceChildren();
++    drawDimension(sample, {x: 24, y: 58}, {x: 366, y: 58},
++      { a: [0,0,0], b: [60,0,0] }, draft);
++  }
++
++  function show(index) {
++    editing = index;
++    options(chooser, drafts, editing);
++    remove.disabled = drafts.length === 1;
++    for (const [key, value] of Object.entries(drafts[index])) field(key).value = value;
++    preview();
++  }
++
++  function storeDraft() {
++    const draft = read();
++    if (!form.reportValidity() || !validNamedStyle(draft)) return false;
++    drafts[editing] = draft;
++    return true;
++  }
++
++  form.oninput = preview;
++  chooser.onchange = () => {
++    const next = chooser.selectedIndex;
++    if (storeDraft()) show(next);
++    else chooser.selectedIndex = editing;
++  };
++  dialog.querySelector('[data-add]').onclick = () => {
++    if (!storeDraft()) return;
++    let n = 1;
++    while (drafts.some(s => normalized(s.name) === 'styl ' + n)) n++;
++    drafts.push({ ...drafts[editing], name: 'Styl ' + n });
++    show(drafts.length - 1);
++    name.select();
++  };
++  remove.onclick = () => {
++    if (drafts.length <= 1) return;
++    drafts.splice(editing, 1);
++    show(Math.min(editing, drafts.length - 1));
++  };
++  dialog.querySelector('[data-reset]').onclick = () => {
++    for (const [key, value] of Object.entries(dimensionDefaults)) field(key).value = value;
++    preview();
++  };
++  for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
++  form.onsubmit = event => {
++    event.preventDefault();
++    if (!storeDraft()) return;
++    styles = drafts;
++    current = editing;
++    dialog.close();
++    commit();
++  };
++  return {
++    get style() { return styles[current]; },
++    legacy: defaults[0],
++    open() {
++      drafts = styles.map(style => ({ ...style }));
++      show(current);
++      dialog.showModal();
++    }
++  };
++}
+diff --git a/src/dimension-tool.js b/src/dimension-tool.js
+index 5b880df34716039f2ff0ea2bc94668952747bc9e..5eca1792546d1b32040617a408a85c650410415d 100644
+--- a/src/dimension-tool.js
++++ b/src/dimension-tool.js
+@@ -1,59 +1,22 @@
+ import * as THREE from 'three';
+-import { dimensionDefaults, dimensionLabel, validDimension, validStyle } from './dimension-data.mjs';
++import { dimensionInView, dimensionLabel, makeDimension, validDimension } from './dimension-data.mjs';
+ import { drawDimension, svgNode } from './dimension-drawing.js';
+ import { pickDimension, projectPoint } from './dimension-pick.js';
+-
+-const storageKey = 'cubicraft.dimension-style.v1';
+-
+-function setupSettings(dialog, apply) {
+-  const form = dialog.querySelector('form');
+-  const sample = dialog.querySelector('svg');
+-  let style = dimensionDefaults;
+-  try {
+-    const saved = JSON.parse(localStorage.getItem(storageKey));
+-    if (validStyle(saved)) style = saved;
+-  } catch { /* Use defaults if local storage is unavailable. */ }
+-  function read() {
+-    const result = Object.fromEntries(new FormData(form));
+-    result.width = Number(result.width);
+-    result.font = Number(result.font);
+-    return result;
+-  }
+-  function preview() {
+-    const draft = read();
+-    if (!validStyle(draft)) return;
+-    sample.replaceChildren();
+-    drawDimension(sample, {x: 24, y: 58}, {x: 366, y: 58},
+-      { a: [0,0,0], b: [60,0,0] }, draft);
+-  }
+-  function fill(values) {
+-    for (const name of Object.keys(dimensionDefaults)) form.elements.namedItem(name).value = values[name];
+-    preview();
+-  }
+-  form.oninput = preview;
+-  dialog.querySelector('[data-reset]').onclick = () => fill(dimensionDefaults);
+-  for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
+-  form.onsubmit = event => {
+-    event.preventDefault();
+-    const draft = read();
+-    if (!validStyle(draft)) return;
+-    style = draft;
+-    try { localStorage.setItem(storageKey, JSON.stringify(style)); } catch { /* Session only. */ }
+-    dialog.close();
+-    apply();
+-  };
+-  return {
+-    get style() { return style; },
+-    open() { fill(style); dialog.showModal(); }
+-  };
+-}
++import { setupStyles } from './dimension-styles.js';
+ 
+ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+   const hint = document.getElementById('dimensionHint');
+   const list = document.getElementById('dimensionList');
+   const layers = new Map();
+-  let items = [], active = false, start = null, hover = null;
+-  const settings = setupSettings(document.getElementById('settingsModal'), refresh);
++  const panel = document.getElementById('dimensionPanel');
++  const local = document.getElementById('dimensionLocal');
++  let items = [], active = false, start = null, origin = null, hover = null;
++  const settings = setupStyles(document.getElementById('settingsModal'),
++    document.getElementById('dimensionStyle'), refresh);
++  local.onchange = refresh;
++  document.getElementById('editDimensionStyles').onclick = () => {
++    if (canUse()) settings.open();
++  };
+ 
+   function draw(view) {
+     const { saved, live } = layers.get(view);
+@@ -64,8 +27,9 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+     camera.updateMatrixWorld(true);
+     const project = p => projectPoint(p, camera, canvas.clientWidth, canvas.clientHeight);
+     for (const item of items) {
++      if (!dimensionInView(item, view.number)) continue;
+       drawDimension(saved, project(new THREE.Vector3().fromArray(item.a)),
+-        project(new THREE.Vector3().fromArray(item.b)), item, settings.style);
++        project(new THREE.Vector3().fromArray(item.b)), item, item.style);
+     }
+     if (active && hover?.view === view) pick(view, hover.cursor);
+     else drawPreview(view);
+@@ -74,7 +38,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+   function drawPreview(view) {
+     const layer = layers.get(view).live;
+     layer.replaceChildren();
+-    if (!active || view.panel.hidden) return;
++    if (!active || view.panel.hidden || (start && local.checked && view !== origin)) return;
+     const { camera, canvas } = view;
+     const project = p => projectPoint(p, camera, canvas.clientWidth, canvas.clientHeight);
+     const a = start && project(start);
+@@ -95,7 +59,10 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+     items.forEach((item, index) => {
+       const row = document.createElement('li');
+       const name = document.createElement('span');
+-      name.textContent = (index + 1) + '. ' + dimensionLabel(item, settings.style.unit);
++      name.textContent = (index + 1) + '. ' + dimensionLabel(item, item.style.unit);
++      const detail = document.createElement('small');
++      detail.textContent = item.style.name + ' · ' + (item.view ? 'Widok ' + item.view : 'Wszystkie widoki');
++      name.append(detail);
+       const remove = document.createElement('button');
+       remove.type = 'button';
+       remove.textContent = '×';
+@@ -109,7 +76,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+   }
+ 
+   function reset() {
+-    start = hover = null;
++    start = origin = hover = null;
+     hint.textContent = 'Wskaż pierwszy punkt · Alt wyłącza przyciąganie · Esc kończy wymiarowanie';
+     for (const view of layers.keys()) drawPreview(view);
+   }
+@@ -145,15 +112,24 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+       event.stopImmediatePropagation();
+       event.preventDefault();
+       if (!canUse()) return;
++      if (start && local.checked && view !== origin) {
++        if (origin.panel.hidden) reset();
++        else {
++          hint.textContent = 'Wskaż drugi punkt w widoku ' + origin.number + ' · Esc anuluje';
++          return;
++        }
++      }
+       pick(view, event);
+       if (!hover) return;
+       if (!start) {
+         start = hover.point.clone();
++        origin = view;
+         hint.textContent = 'Wskaż drugi punkt · Alt wyłącza przyciąganie · Esc anuluje';
+         for (const pane of layers.keys()) drawPreview(pane);
+         return;
+       }
+-      const item = { type: 'dimension', a: start.toArray(), b: hover.point.toArray() };
++      const item = makeDimension(start.toArray(), hover.point.toArray(), settings.style,
++        local.checked ? origin.number : null);
+       if (!validDimension(item)) return;
+       items.push(item);
+       reset();
+@@ -166,9 +142,15 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
+     bind, draw,
+     openSettings: settings.open,
+     get objects() { return items; },
+-    replace(objects) { items = objects.filter(o => o.type === 'dimension'); reset(); refresh(); },
++    replace(objects) {
++      items = objects.filter(o => o.type === 'dimension').map(item =>
++        item.style ? item : makeDimension(item.a, item.b, settings.legacy, null));
++      reset();
++      refresh();
++    },
+     setActive(value) {
+       active = value;
++      panel.classList.toggle('hidden', !active);
+       hint.classList.toggle('hidden', !active);
+       document.getElementById('viewport').classList.toggle('measuring', active);
+       reset();
+diff --git a/src/index.html b/src/index.html
+index 722daed495e34a320d653d16acc0689a4c924cd9..e850b368779ad3e65bed07fae94a0557db074b34 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -49,6 +49,11 @@
+           <span id="rotateHint" class="hidden">Obrót: wybierz obiekt, przeciągnij pierścień X / Y / Z. Shift · skok co 45°.</span>
+         </div>
+         <div id="cornerLayer" aria-hidden="true"></div>
++        <div id="dimensionPanel" class="transform-panel hidden" role="group" aria-label="Wymiarowanie">
++          <label><input id="dimensionLocal" type="checkbox" checked> Twórz tylko w bieżącym widoku</label>
++          <label>Styl wymiarowania <select id="dimensionStyle"></select></label>
++          <button type="button" class="outline-button" id="editDimensionStyles">Edytuj style…</button>
++        </div>
+         <form id="transformPanel" class="transform-panel hidden" aria-label="Precyzyjne przekształcenie">
+           <fieldset><legend>Pozycja (cm)</legend><div class="transform-fields">
+             <label>X<input name="px" type="number" step="any" min="-10000" max="10000" required></label>
+@@ -65,10 +70,17 @@
+         <p id="viewportError" class="viewport-error hidden" role="alert">Nie udało się uruchomić widoku 3D. Aplikacja wymaga obsługi WebGL 2.</p>
+         <div id="selectionBadge" class="selection-badge hidden"></div>
+       </section>
+-      <aside class="sidebar" aria-labelledby="panelTitle">
+-        <div class="panel-heading">
+-          <div><span class="eyebrow">INSPEKTOR</span><h1 id="panelTitle">Scena</h1></div>
++      <aside class="sidebar" aria-label="Inspektor">
++        <div class="material-library-header">
++          <h2>Inspektor</h2>
++          <button id="inspectorToggle" class="material-icon" type="button" aria-controls="inspectorContent"
++            aria-expanded="true" aria-label="Zwiń inspektor" title="Zwiń inspektor">
++            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
++          </button>
+         </div>
++        <span class="material-library-vertical" aria-hidden="true" hidden>INSPEKTOR</span>
++        <div id="inspectorContent">
++        <div class="panel-heading"><h1 id="panelTitle">Scena</h1></div>
+         <div id="emptyPanel" class="empty-panel">
+           <h2>Zacznij projekt</h2>
+           <p>Dodaj pomieszczenie, aby określić przestrzeń na meble.</p>
+@@ -161,6 +173,7 @@
+           <p class="tree-drop-hint">Przeciągnij materiał z biblioteki na obiekt lub grupę.</p>
+           <ul id="objectTree" class="object-tree" aria-labelledby="objectTreeHeading"></ul>
+         </div>
++        </div>
+       </aside>
+     </main>
+     <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
+@@ -169,7 +182,13 @@
+         <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+       </div>
+       <form>
+-        <h3 class="section-label">WYMIAROWANIE</h3>
++        <h3 class="section-label">STYLE WYMIAROWANIA</h3>
++        <div class="style-actions">
++          <select aria-label="Edytowany styl" data-styles></select>
++          <button type="button" class="outline-button" data-add>+ Nowy</button>
++          <button type="button" class="outline-button" data-delete>Usuń</button>
++        </div>
++        <label>Nazwa stylu<input name="name" maxlength="48" required></label>
+         <svg viewBox="0 0 390 116" width="100%" role="img" aria-label="Podgląd wymiaru"></svg>
+         <div class="cabinet-fields">
+           <label>Rodzaj linii<select name="line">
+@@ -190,7 +209,7 @@
+             <option value="mm">Milimetry</option><option value="cm">Centymetry</option><option value="m">Metry</option>
+           </select></label>
+         </div>
+-        <p class="modal-intro">Ustawienia dotyczą wszystkich wymiarów na tym komputerze.</p>
++        <p class="modal-intro">Style są dostępne we wszystkich projektach na tym komputerze. Istniejące wymiary zachowają swój wygląd.</p>
+         <div class="modal-actions">
+           <button type="button" class="outline-button" data-reset>Domyślne</button>
+           <button type="button" class="outline-button" data-cancel>Anuluj</button>
+diff --git a/src/project-data.mjs b/src/project-data.mjs
+index 3f23893bba6629df256c97a953966b66903f1f06..c28f08a395509c39c6838b044093f6c97791fc93 100644
+--- a/src/project-data.mjs
++++ b/src/project-data.mjs
+@@ -26,7 +26,7 @@ export function validateProject(project) {
+   if (project?.format !== 'cubicraft') {
+     throw new Error('Plik nie jest projektem CubiCraft.');
+   }
+-  if ([15, 16, 17].includes(project.version)) {
++  if ([15, 16, 17, 18].includes(project.version)) {
+     if (!Array.isArray(project.objects)) throw new Error('Nieprawidłowa lista obiektów.');
+     // Keep the existing strict geometry schema and validate the optional
+     // per-object references separately. Missing local assets remain portable.
+@@ -49,7 +49,7 @@ export function validateProject(project) {
+ }
+ 
+ function validateGeometry(project) {
+-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(project.version)) {
++  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(project.version)) {
+     throw new Error('Ta wersja formatu CUBI nie jest obsługiwana.');
+   }
+   if (!hasFields(project, ['format', 'version', 'objects'])
+@@ -60,7 +60,9 @@ function validateGeometry(project) {
+   let hasRoom = false;
+   for (const object of project.objects) {
+     if (project.version >= 17 && object?.type === 'dimension') {
+-      if (!validDimension(object)) throw new Error('Nieprawidłowe punkty wymiaru.');
++      if (!validDimension(object) || (project.version < 18 && Object.hasOwn(object, 'style'))) {
++        throw new Error('Nieprawidłowe dane wymiaru.');
++      }
+       objects.push(object);
+       continue;
+     }
+diff --git a/src/project-file.js b/src/project-file.js
+index 26127c535b7cbd50390e93b880f00f95b1961551..01c66f2ca01316e7561735a93ae7a5eb9092880d 100644
+--- a/src/project-file.js
++++ b/src/project-file.js
+@@ -61,7 +61,8 @@ async function writeProject(filePath, objects) {
+   const asymmetric = objects.some(item => item?.type === 'countertop'
+     && item.dimensions?.topRadius !== item.dimensions?.bottomRadius);
+   const measured = objects.some(item => item?.type === 'dimension');
+-  const version = measured ? 17 : asymmetric ? 16 : objects.some(item => item?.materials) ? 15 : 14;
++  const styled = objects.some(item => item?.type === 'dimension' && Object.hasOwn(item, 'style'));
++  const version = styled ? 18 : measured ? 17 : asymmetric ? 16 : objects.some(item => item?.materials) ? 15 : 14;
+   const encoded = version >= 16 ? objects : objects.map(item => {
+     if (item?.type !== 'countertop') return item;
+     const { topRadius, bottomRadius, ...dimensions } = item.dimensions;
+diff --git a/src/renderer.js b/src/renderer.js
+index 0cece6d0b0ee992c96ec1f0b169f73784972a9d2..bb57a422a80c31da84db4b20ab47e3156a677c98 100644
+--- a/src/renderer.js
++++ b/src/renderer.js
+@@ -68,6 +68,16 @@ function initialize() {
+     toggle: toggleObject,
+     canEdit: (object) => Boolean(editTarget(object))
+   });
++  const inspector = document.querySelector('.sidebar');
++  const toggle = byId('inspectorToggle');
++  toggle.onclick = () => {
++    const collapsed = inspector.classList.toggle('collapsed');
++    byId('inspectorContent').hidden = inspector.querySelector('h2').hidden = collapsed;
++    inspector.querySelector('.material-library-vertical').hidden = !collapsed;
++    toggle.setAttribute('aria-expanded', String(!collapsed));
++    toggle.title = collapsed ? 'Rozwiń inspektor' : 'Zwiń inspektor';
++    toggle.setAttribute('aria-label', toggle.title);
++  };
+   const workspace = document.querySelector('.workspace');
+   const fileActions = window.cubicraft;
+   const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 });
+diff --git a/src/styles.css b/src/styles.css
+index d3ebe0645817b26ce504ccdeeb2187ac6b5843af..876617bdcaa8a064c3e6984ad52fe6a00c228296 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -134,13 +134,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
+ .sidebar {
+   width: 320px;
+   flex: none;
+-  padding: 24px 20px;
+-  overflow: auto;
++  display: flex;
++  flex-direction: column;
++  overflow: hidden;
+   border-left: 1px solid var(--line);
+   background: var(--panel);
+ }
+ 
+-.panel-heading { margin-bottom: 28px; }
++#inspectorContent { overflow: auto; padding: 12px 20px 24px; }
++.sidebar.collapsed { width: 36px; }
++.sidebar.collapsed svg { transform: rotate(180deg); }
++.sidebar:not(.collapsed) .material-library-header { justify-content: space-between; padding: 12px 10px 12px 13px; }
++.panel-heading { margin-bottom: 20px; }
+ .eyebrow, .section-label {
+   color: var(--muted);
+   font-size: 10px;
+@@ -416,7 +421,7 @@ button:disabled { opacity: .6; cursor: default; }
+ 
+ .dimension-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+ .measuring .view-surface canvas { cursor: crosshair; }
+-.measuring .view-help span:first-child { display: none; }
++.measuring .selection-badge, .measuring .view-help span:first-child { display: none; }
+ #dimensionHint { color: #70f5d0; }
+ #dimensionList { list-style: none; margin: 8px 0; padding: 0; max-height: 160px; overflow: auto; }
+ #dimensionList li { display: flex; align-items: center; justify-content: space-between; color: #ffd283; font-size: 13px; }
+@@ -424,3 +429,20 @@ button:disabled { opacity: .6; cursor: default; }
+ #dimensionList button:hover { color: #ff9a94; }
+ #settingsModal svg { background: #111827; border-radius: 6px; margin-bottom: 14px; }
+ #settingsModal .modal-actions [data-reset] { margin-right: auto; }
++
++#dimensionPanel { align-items: center; gap: 8px 18px; padding: 8px 12px; }
++#dimensionPanel label { display: flex; align-items: center; color: #cfdaea; font-size: 12px; gap: 7px; min-width: 0; }
++#dimensionLocal { margin: 0; accent-color: var(--blue); }
++#dimensionStyle { min-width: 90px; max-width: 190px; width: 14vw; }
++#dimensionStyle, #dimensionPanel button, .style-actions button, .style-actions select {
++  font: 12px system-ui; margin: 0; padding: 6px 9px; min-height: 30px;
++}
++#dimensionStyle { border: 1px solid #425572; border-radius: 5px; background: #111a2b; color: inherit; }
++#dimensionList li span { overflow-wrap: anywhere; }
++#dimensionList small { display: block; color: var(--muted); margin: 2px 0 6px; }
++#settingsModal { width: min(490px, calc(100vw - 32px)); max-height: calc(100vh - 24px); }
++#settingsModal svg { display: block; height: 110px; margin: 10px 0; }
++#settingsModal .modal-intro { margin: 10px 0; }
++#settingsModal .modal-actions { margin-top: 10px; }
++.style-actions { display: flex; gap: 8px; margin-bottom: 10px; }
++.style-actions select { min-width: 0; flex: 1; }
+diff --git a/src/viewports.js b/src/viewports.js
+index 8cb7045fc3b60633284b762bad4d83d055dd583f..d7a1ab7516997f87e3965b59da45dec942da54db 100644
+--- a/src/viewports.js
++++ b/src/viewports.js
+@@ -50,7 +50,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate) {
+   grid.append(panel);
+   const [initial, preferred, finish] = defaults[index];
+   const view = {
+-    canvas, panel, type: initial, direction: preferred, detail: finish,
++    number: index + 1, canvas, panel, type: initial, direction: preferred, detail: finish,
+     shows: wall => shownWall(view, wall)
+   };
+   options(type, Object.entries(types), initial);
+diff --git a/tests/dimensions.test.mjs b/tests/dimensions.test.mjs
+index f98443abb4746b9ae0727dd914ef769803373fb4..e3bd495db3de579fb88e395d124ae2de4e59ca98 100644
+--- a/tests/dimensions.test.mjs
++++ b/tests/dimensions.test.mjs
+@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { unzipSync } from 'fflate';
+ import * as THREE from 'three';
+-import { dimensionDefaults, dimensionLabel, validStyle, validDimension } from '../src/dimension-data.mjs';
++import { dimensionDefaults, dimensionLabel, validStyle, validDimension, initialStyles, dimensionInView, makeDimension } from '../src/dimension-data.mjs';
+ import { pickDimension, projectPoint } from '../src/dimension-pick.js';
+ import { validateProject } from '../src/project-data.mjs';
+ import { defaultCountertop } from '../src/scene-object-data.mjs';
+@@ -106,3 +106,43 @@ test('a hidden corner is available only in the dashed elevation', () => {
+   view.detail = 'dashed';
+   assert.equal(pickDimension(view, [front, back], cursor).snapped, true);
+ });
++
++test('named styles keep a snapshot per measurement and respect pane number', () => {
++  const styles = initialStyles({...dimensionDefaults, font:23});
++  assert.equal(styles.length, 3);
++  assert.equal(styles[0].font, 23);
++  const local = makeDimension(measurement.a, measurement.b, styles[0], 2);
++  const global = makeDimension(measurement.a, measurement.b, styles[1], null);
++  styles[0].font = 12;
++  assert.equal(local.style.font, 23);
++  for (const n of [1,2,3,4]) {
++    assert.equal(dimensionInView(local, n), n === 2);
++    assert.ok(dimensionInView(global, n));
++    assert.ok(dimensionInView(measurement, n));
++  }
++});
++
++test('reject invalid scopes, styles and new attributes in legacy projects', () => {
++  const item = makeDimension(measurement.a, measurement.b, initialStyles()[2], 4);
++  const check = (d, version = 18) => validateProject({ format:'cubicraft', version, objects:[d] });
++  assert.throws(() => check(item,17));
++  for (const view of [-1,0,1.5,5,'1',undefined]) assert.throws(() => check({...item,view}));
++  for (const invalid of [{name:''}, {name:'a'.repeat(49)}, {extra:true}, {font:0}, {tip:'bad'}]) {
++    assert.throws(() => check({...item,style:{...item.style,...invalid}}));
++  }
++});
++
++test('CUBI 18 stores both local and global dimensions with independent styles', async t => {
++  const dir = await mkdtemp(join(tmpdir(), 'cubi-styles-'));
++  t.after(() => rm(dir, {recursive:true, force:true}));
++  const file = join(dir, 'styles.cubi');
++  const top = defaultCountertop();
++  top.materials = { board:'solid-white' };
++  const styles = initialStyles();
++  const objects = [top, makeDimension(measurement.a, measurement.b, styles[1], 3),
++    makeDimension(measurement.a, measurement.b, styles[2], null)];
++  await files.writeProject(file, objects);
++  const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
++  assert.equal(JSON.parse(json).version, 18);
++  assert.deepEqual(await files.readProject(file), objects);
++});

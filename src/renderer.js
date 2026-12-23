@@ -1,41 +1,41 @@
 import * as THREE from 'three';
 import { collectCutList } from './cut-list.mjs';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { setupDimensions } from './dimension-tool.js';
+import { dimensionDisplayLabel } from './dimension-data.mjs';
+import { setupViews } from './viewports.js';
 import { createCountertop, disposeCountertop } from './countertop.js';
 import { setupCountertopDialog } from './countertop-dialog.js';
+import { createBasicBoard } from './basic-board.js';
+import { setupBasicBoardDialog } from './basic-board-dialog.js';
+import { createPlinth } from './plinth.js';
+import { planPlinth } from './plinth-layout.mjs';
+import { setupPlinthDialog } from './plinth-dialog.js';
 import { setupEdgeBanding } from './edge-banding.js';
 import { setupRotationTool } from './rotation-tool.js';
 import { createCabinet, disposeCabinet } from './cabinet.js';
 import { setupCabinetDialog } from './cabinet-dialog.js';
 import { cabinetMeasures, cabinetPositionLimit, equipmentAt, withEquipment } from './project-data.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
+import { assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
 import { setupObjectTree } from './object-tree.js';
-import { applyHiddenSceneParts, hiddenSceneParts, visibleInScene } from './scene-nodes.js';
+import { applyHiddenSceneParts, disposeSceneObject, hiddenSceneParts, visibleInScene } from './scene-nodes.js';
 import { createRoom, disposeRoom, highlightWall } from './room.js';
-
-const viewport = document.getElementById('viewport');
+import { setupRoomDialog } from './room-dialog.js';
+import { matchOutlineWalls, outlineBounds } from './room-outline.mjs';
 
 try {
-  initialize(new THREE.WebGLRenderer({ antialias: true }));
+  initialize();
 } catch (error) {
   document.getElementById('viewportError').classList.remove('hidden');
   console.error(error);
 }
 
-function initialize(renderer) {
+function initialize() {
   const byId = (id) => document.getElementById(id);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x111827);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 30000);
-
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  viewport.appendChild(renderer.domElement);
-  const canvas = renderer.domElement;
-  const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI / 2 - 0.01;
-  controls.minDistance = 1;
-  controls.maxDistance = 18000;
+  const annotations = new THREE.Scene();
+  const gizmos = new THREE.Scene();
 
   scene.add(new THREE.HemisphereLight(0xd9e6ff, 0x556278, 2));
   const keyLight = new THREE.DirectionalLight(0xffffff, 2);
@@ -55,21 +55,49 @@ function initialize(renderer) {
   selectionBox.visible = false;
   selectionBox.material.depthTest = false;
   selectionBox.renderOrder = 10;
-  scene.add(selectionBox);
-  const form = byId('roomForm');
+  annotations.add(selectionBox);
   const dialog = byId('roomModal');
+  const openRoomDialog = setupRoomDialog(dialog, saveRoom);
   const cabinetDialog = byId('cabinetModal');
   const shelfDialog = byId('cabinetShelfModal');
   const countertopDialog = byId('countertopModal');
   const showCountertopDialog = setupCountertopDialog(countertopDialog);
-  const divisionDialogs = () => [...document.querySelectorAll('dialog[data-division-editor]')];
+  const basicBoardDialog = byId('basicBoardModal');
+  const showBasicBoardDialog = setupBasicBoardDialog(basicBoardDialog);
+  const plinthDialog = byId('plinthModal');
+  const showPlinthDialog = setupPlinthDialog(plinthDialog);
+  const plinthPickHint = byId('plinthPickHint');
+  const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
   const editEquipment = setupEquipmentDialogs(shelfDialog);
   const objectTree = setupObjectTree(byId('objectTree'), {
-    select: inspectObject,
+    assign(object, id) {
+      if (fileActionPending || editorsOpen()) return;
+      assignMaterial(object, id);
+      views.refresh();
+      renderInspector();
+    },
+    select(object) {
+      if (!isPickingPlinth()) {
+        inspectObject(object);
+        return;
+      }
+      const cabinet = cabinets.find(({ group }) => group === sceneRoot(object));
+      if (cabinet?.data.legHeight > 0) promptForPlinth(cabinet);
+    },
     edit: editSceneObject,
     toggle: toggleObject,
-    canEdit: (object) => Boolean(editTarget(object))
+    canEdit: (object) => object.type === 'dimension' || Boolean(editTarget(object))
   });
+  const inspector = document.querySelector('.sidebar');
+  const toggle = byId('inspectorToggle');
+  toggle.onclick = () => {
+    const collapsed = inspector.classList.toggle('collapsed');
+    byId('inspectorContent').hidden = inspector.querySelector('h2').hidden = collapsed;
+    inspector.querySelector('.material-library-vertical').hidden = !collapsed;
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.title = collapsed ? 'Rozwiń inspektor' : 'Zwiń inspektor';
+    toggle.setAttribute('aria-label', toggle.title);
+  };
   const workspace = document.querySelector('.workspace');
   const fileActions = window.cubicraft;
   const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 });
@@ -83,101 +111,71 @@ function initialize(renderer) {
   let room = null;
   const cabinets = [];
   const countertops = [];
-  const sceneItems = () => [...cabinets, ...countertops];
+  const basicBoards = [];
+  const plinths = [];
+  let cabinetNumber = 0;
+  let countertopNumber = 0;
+  let basicBoardNumber = 0;
+  let plinthNumber = 0;
+  const sceneItems = () => [...cabinets, ...countertops, ...basicBoards, ...plinths];
   let selectedWall = null;
   let selectedCabinet = null;
   let selectedCountertop = null;
-  const selectedMovable = () => selectedCabinet ?? selectedCountertop;
+  let selectedBasicBoard = null;
+  let selectedPlinth = null;
+  const selectedMovable = () => selectedCabinet ?? selectedCountertop ?? selectedBasicBoard ?? selectedPlinth;
   let selectedObject = null;
-  let press = null;
+  let rotationTool;
   let projectName = '';
   let savedScene = '[]';
   let fileActionPending = false;
-  const rotationTool = setupRotationTool({
-    scene, camera, canvas, controls,
-    selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
-    hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
-    layer: byId('cornerLayer'), getItems: sceneItems,
-    canSwitch: () => !fileActionPending && !editorsOpen(),
-    onChange: () => {
-      if (selectionBox.visible) selectionBox.update();
-      renderMovablePosition();
-      updateProjectTitle();
-    }
+  const settingsDialog = byId('settingsModal');
+  const dimensions = setupDimensions({
+    scene, getRoom: () => room,
+    changed(item) {
+      rebuildTree();
+      inspectObject(item);
+    },
+    canUse: () => !fileActionPending && !editorsOpen()
   });
-
-  function resize() {
-    const width = Math.max(1, viewport.clientWidth);
-    const height = Math.max(1, viewport.clientHeight);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height);
-  }
-
-  resize();
-  new ResizeObserver(resize).observe(viewport);
-
-  function resetView() {
-    controls.target.set(0, 40, 0);
-    camera.position.set(530, 405, 620);
-    controls.update();
-  }
-
-  function frameScene() {
+  function sceneBounds() {
     const bounds = new THREE.Box3();
     if (room) bounds.expandByObject(room.group);
     for (const item of sceneItems()) bounds.expandByObject(item.group);
-    if (bounds.isEmpty()) {
-      resetView();
-      return;
-    }
-    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-    const halfVerticalFov = THREE.MathUtils.degToRad(camera.fov / 2);
-    const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * camera.aspect);
-    const distance = Math.min(controls.maxDistance,
-      sphere.radius / Math.sin(Math.min(halfVerticalFov, halfHorizontalFov)) * 1.1);
-
-    controls.target.copy(sphere.center);
-    camera.position.copy(sphere.center).addScaledVector(
-      new THREE.Vector3(1, 0.85, 1.2).normalize(),
-      distance
-    );
-    controls.update();
+    return bounds;
   }
 
   function showRoomDialog() {
     if (editorsOpen() || fileActionPending) return;
-    form.reset();
-    if (room) {
-      for (const [name] of dimensionFields) {
-        form.elements.namedItem(name).value = room.dimensions[name];
-      }
-    }
-    byId('roomModalTitle').textContent = room ? 'Edytuj pomieszczenie' : 'Nowe pomieszczenie';
-    byId('saveRoomButton').textContent = room ? 'Zapisz wymiary' : 'Utwórz pomieszczenie';
-    dialog.showModal();
+    openRoomDialog(room);
   }
 
-  const edgeBanding = setupEdgeBanding({ scene, items: sceneItems,
-    panel: byId('edgeBandingPanel'), onChange: updateProjectTitle });
+  const edgeBanding = setupEdgeBanding({ scene: annotations, items: sceneItems,
+    panel: byId('edgeBandingPanel'), onChange: () => { updateProjectTitle(); views.redraw(); } });
 
   function renderInspector() {
     const movable = selectedMovable();
-    byId('emptyPanel').classList.toggle('hidden', Boolean(room || sceneItems().length));
-    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || movable));
+    const dimension = selectedObject?.type === 'dimension' ? selectedObject : null;
+    const hasObjects = room || sceneItems().length || dimensions.objects.length;
+    byId('emptyPanel').classList.toggle('hidden', Boolean(hasObjects));
+    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || movable || dimension));
     byId('wallPanel').classList.toggle('hidden', selectedWall === null);
     byId('hideWallButton').disabled = Boolean(selectedWall && !selectedWall.mesh.visible);
     byId('cabinetPanel').classList.toggle('hidden', selectedCabinet === null);
     byId('countertopPanel').classList.toggle('hidden', selectedCountertop === null);
-    byId('panelTitle').textContent = movable?.group.name ?? selectedWall?.name ?? (room ? 'Pomieszczenie' : 'Scena');
+    byId('basicBoardPanel').classList.toggle('hidden', selectedBasicBoard === null);
+    byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
+    byId('panelTitle').textContent = dimension ? 'Wymiar' :
+      movable?.group.name ?? selectedWall?.name ?? (room ? 'Pomieszczenie' : 'Scena');
     byId('sceneStatus').textContent = sceneItems().length
       ? 'Szafki: ' + cabinets.length + ' · Blaty: ' + countertops.length
-      : room ? 'Pomieszczenie utworzone' : 'Pusta scena';
+        + (basicBoards.length ? ' · Płyty: ' + basicBoards.length : '') + (plinths.length ? ' · Cokoły: ' + plinths.length : '')
+      : room ? 'Pomieszczenie utworzone' : dimensions.objects.length ? 'Wymiary: ' + dimensions.objects.length : 'Pusta scena';
     updateProjectTitle();
 
     const badge = byId('selectionBadge');
     badge.classList.toggle('hidden', !selectedObject);
-    badge.textContent = selectedObject?.name ?? '';
+    badge.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(dimension) : selectedObject?.name ?? '';
     if (selectedCabinet) {
       const { width, height, depth } = selectedCabinet.data.dimensions;
       const size = [width, height, depth].map((value) => numberFormat.format(value));
@@ -188,24 +186,41 @@ function initialize(renderer) {
       interiorButton.classList.toggle('hidden', !selectedCabinet.data.interior.items.length);
       interiorButton.setAttribute('aria-pressed', !selectedCabinet.frontGroup.visible);
     } else if (selectedCountertop) {
-      const { length, depth, thickness, frontRadius } = selectedCountertop.data.dimensions;
+      const { length, depth, thickness, topRadius, bottomRadius } = selectedCountertop.data.dimensions;
       byId('countertopSize').textContent = [length, depth].map(v => numberFormat.format(v)).join(' × ') + ' cm';
       byId('countertopThickness').textContent = numberFormat.format(thickness * 10) + ' mm';
-      byId('countertopRadius').textContent = numberFormat.format(frontRadius * 10) + ' mm';
+      byId('countertopTopRadius').textContent = numberFormat.format(topRadius * 10) + ' mm';
+      byId('countertopBottomRadius').textContent = numberFormat.format(bottomRadius * 10) + ' mm';
+      renderMovablePosition();
+    } else if (selectedBasicBoard) {
+      const { length, width, thickness } = selectedBasicBoard.data.dimensions;
+      byId('basicBoardLength').textContent = cm(length);
+      byId('basicBoardWidth').textContent = cm(width);
+      byId('basicBoardThickness').textContent = numberFormat.format(thickness * 10) + ' mm';
+      renderMovablePosition();
+    } else if (selectedPlinth) {
+      const { dimensions: { length, height }, segments } = selectedPlinth.data;
+      byId('plinthLength').textContent = numberFormat.format(length * 10) + ' mm';
+      byId('plinthHeight').textContent = numberFormat.format(height * 10) + ' mm';
+      byId('plinthSegments').textContent = segments.length;
       renderMovablePosition();
     } else if (selectedWall) {
       const { height, wallThickness } = room.dimensions;
       const size = [selectedWall.span, height, wallThickness].map((value) => numberFormat.format(value));
       byId('wallPanelSize').textContent = size.join(' × ') + ' cm';
     } else if (room) {
+      const bounds = room.outline ? outlineBounds(room.outline) : room.dimensions;
+      const displayedDimensions = { ...room.dimensions, length: bounds.length, width: bounds.width };
       for (const [name, id] of dimensionFields) {
-        byId(id).textContent = numberFormat.format(room.dimensions[name]) + ' cm';
+        byId(id).textContent = numberFormat.format(displayedDimensions[name]) + ' cm';
       }
     }
-    byId('objectTreePanel').classList.toggle('hidden', !room && !sceneItems().length);
+    byId('objectTreePanel').classList.toggle('hidden', !hasObjects);
+    byId('materialDropHint').hidden = !room && !sceneItems().length;
     objectTree.update(selectedObject);
+    dimensions.select(dimension);
     rotationTool.select(movable);
-    edgeBanding.select(movable, selectedObject);
+    edgeBanding.select(movable, dimension ? null : selectedObject);
   }
 
   function cm(value) {
@@ -238,10 +253,11 @@ function initialize(renderer) {
     if (selectionBox.visible) selectionBox.update();
     rotationTool.refreshFields();
     rotationTool.update();
+    views.move();
     updateProjectTitle();
   }
 
-  for (const prefix of ['cabinet', 'countertop']) {
+  for (const prefix of ['cabinet', 'countertop', 'basicBoard', 'plinth']) {
     for (const axis of positionAxes) {
       const input = positionField(prefix, axis);
       input.min = axis === 'y' ? 0 : -cabinetPositionLimit;
@@ -286,14 +302,17 @@ function initialize(renderer) {
     const root = sceneRoot(object);
     selectedCabinet = cabinets.find(({ group }) => group === root) ?? null;
     selectedCountertop = countertops.find(({ group }) => group === root) ?? null;
+    selectedBasicBoard = basicBoards.find(({ group }) => group === root) ?? null;
+    selectedPlinth = plinths.find(({ group }) => group === root) ?? null;
     refreshSelectionBox();
+    views.refresh();
     renderInspector();
   }
 
   function rebuildTree(reset = false) {
     const roots = [
-      ...cabinets.map(({ group }, index) => ({ object: group, key: 'cabinet-' + index })),
-      ...countertops.map(({ group }, index) => ({ object: group, key: 'countertop-' + index }))
+      ...sceneItems().map(({ group }) => ({ object: group, key: group.name })),
+      ...dimensions.objects.map((object, index) => ({ object, key: 'dimension-' + index }))
     ];
     if (room) roots.unshift({ object: room.group, key: 'room' });
     objectTree.rebuild(roots, reset);
@@ -302,7 +321,36 @@ function initialize(renderer) {
   function toggleObject(object) {
     object.visible = !object.visible;
     refreshSelectionBox();
+    views.refresh();
     renderInspector();
+  }
+
+  function deleteSelectedObject() {
+    if (!selectedObject) return false;
+    if (selectedObject.type === 'dimension') return dimensions.remove(selectedObject);
+    if (selectedWall?.mesh.visible) {
+      selectedWall.mesh.visible = false;
+      inspectObject(null);
+      return true;
+    }
+
+    const item = selectedMovable();
+    if (item?.group !== selectedObject) return false;
+    rotationTool.select(null);
+    if (item === selectedCabinet) {
+      cabinets.splice(cabinets.indexOf(item), 1);
+      disposeCabinet(item);
+    } else if (item === selectedCountertop) {
+      countertops.splice(countertops.indexOf(item), 1);
+      disposeCountertop(item);
+    } else {
+      const items = item === selectedBasicBoard ? basicBoards : plinths;
+      items.splice(items.indexOf(item), 1);
+      disposeSceneObject(item);
+    }
+    rebuildTree();
+    inspectObject(null);
+    return true;
   }
 
   function hiddenWalls() {
@@ -313,16 +361,17 @@ function initialize(renderer) {
     return room ? hiddenSceneParts(room.group, (key) => key.startsWith('walls/')) : [];
   }
 
-  function cabinetData(cabinet) {
-    return { ...cabinet.data, hiddenParts: hiddenSceneParts(cabinet.group) };
+  function sceneItemData(item) {
+    return { ...item.data, hiddenParts: hiddenSceneParts(item.group) };
   }
 
   function getSceneObjects() {
-    const objects = sceneItems().map(cabinetData);
+    const objects = sceneItems().map(item => ({ ...sceneItemData(item), ...assignments(item.group) }));
     if (room) objects.unshift({
-      type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts()
+      type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts(),
+      ...(room.outline && { outline: room.outline }), ...assignments(room.group)
     });
-    return objects;
+    return objects.concat(dimensions.objects);
   }
 
   function hasUnsavedChanges() {
@@ -335,19 +384,21 @@ function initialize(renderer) {
   }
 
   function setRoom(object) {
-    const nextRoom = object ? createRoom(object.dimensions, object.hiddenWalls) : null;
+    const nextRoom = object ? createRoom(object.dimensions, object.hiddenWalls, object.outline) : null;
     if (room) disposeRoom(room);
     room = nextRoom;
     selectedWall = null;
     if (room) {
       applyHiddenSceneParts(room.group, object.hiddenParts);
+      restoreMaterials(room.group, object.materials);
       scene.add(room.group);
     }
+    views.roomChanged();
   }
 
   function addCabinet(data) {
     const cabinet = createCabinet(data);
-    cabinet.group.name = 'Szafka ' + (cabinets.length + 1);
+    cabinet.group.name = 'Szafka ' + ++cabinetNumber;
     applyHiddenSceneParts(cabinet.group, data.hiddenParts);
     cabinets.push(cabinet);
     scene.add(cabinet.group);
@@ -356,19 +407,60 @@ function initialize(renderer) {
 
   function addCountertop(data) {
     const item = createCountertop(data);
-    item.group.name = 'Blat ' + (countertops.length + 1);
+    item.group.name = 'Blat ' + ++countertopNumber;
     applyHiddenSceneParts(item.group, data.hiddenParts);
     countertops.push(item);
     scene.add(item.group);
     return item;
   }
 
-  function replaceCountertop(item, data) {
-    const replacement = createCountertop(data);
+  function addPlinth(data) {
+    const item = createPlinth(data);
+    item.group.name = 'Cokół ' + ++plinthNumber;
+    applyHiddenSceneParts(item.group, data.hiddenParts);
+    plinths.push(item);
+    scene.add(item.group);
+    return item;
+  }
+
+  function addBasicBoard(data) {
+    const item = createBasicBoard(data);
+    item.group.name = 'Płyta podstawowa ' + ++basicBoardNumber;
+    applyHiddenSceneParts(item.group, data.hiddenParts);
+    basicBoards.push(item);
+    scene.add(item.group);
+    return item;
+  }
+
+  function promptForPlinth(cabinet) {
+    setPlinthPickHint();
+    inspectObject(cabinet.group);
+    showPlinthDialog(cabinet, settings => {
+      const { data, error } = planPlinth(cabinet.data, cabinets.map(item => item.data),
+        plinths.map(item => item.data), settings);
+      if (error) return error;
+      const item = addPlinth(data);
+      rebuildTree();
+      inspectObject(item.group);
+    });
+  }
+
+  function setPlinthPickHint(message = '') {
+    plinthPickHint.textContent = message;
+    plinthPickHint.classList.toggle('hidden', !message);
+  }
+
+  function isPickingPlinth() {
+    return !plinthPickHint.classList.contains('hidden');
+  }
+
+  function replacePanel(item, data, create) {
+    const replacement = create(data);
     replacement.group.name = item.group.name;
     applyHiddenSceneParts(replacement.group, data.hiddenParts);
     rotationTool.select(null);
-    disposeCountertop(item);
+    restoreMaterials(replacement.group, assignments(item.group).materials);
+    disposeSceneObject(item);
     Object.assign(item, replacement);
     scene.add(item.group);
     rebuildTree();
@@ -381,6 +473,7 @@ function initialize(renderer) {
     replacement.group.name = cabinet.group.name;
     applyHiddenSceneParts(replacement.group, data.hiddenParts);
     rotationTool.select(null);
+    restoreMaterials(replacement.group, assignments(cabinet.group).materials);
     disposeCabinet(cabinet);
     Object.assign(cabinet, replacement);
     scene.add(cabinet.group);
@@ -393,18 +486,21 @@ function initialize(renderer) {
   }
 
   function editorsOpen() {
-    return dialog.open || cabinetDialog.open || countertopDialog.open || shelfDialog.open
+    return settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
+      || basicBoardDialog.open || shelfDialog.open || plinthDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open]'))
-      || rotationTool.dragging || divisionDialogs().some((editor) => editor.open);
+      || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
   }
 
   function editCabinet(cabinet, section, object = cabinet.group) {
     if (editorsOpen() || fileActionPending) return;
     inspectObject(object);
-    showCabinetDialog((data) => replaceCabinet(cabinet, data), cabinetData(cabinet), section);
+    showCabinetDialog((data) => replaceCabinet(cabinet, data), sceneItemData(cabinet), section,
+      object.userData.sceneNode?.frontId);
   }
 
   function editTarget(object) {
+    if (plinths.some(({ group }) => group === sceneRoot(object))) return null;
     for (let node = object; node && node !== scene; node = node.parent) {
       const properties = node.userData.sceneNode;
       if (properties?.itemPath || properties?.section || properties?.wallId || properties?.key === 'root') {
@@ -416,6 +512,11 @@ function initialize(renderer) {
 
   function editSceneObject(object) {
     if (editorsOpen() || fileActionPending) return;
+    if (object.type === 'dimension') {
+      inspectObject(object);
+      dimensions.edit(object);
+      return;
+    }
     const target = editTarget(object);
     if (!target) return;
     const root = sceneRoot(object);
@@ -427,7 +528,13 @@ function initialize(renderer) {
     const countertop = countertops.find(({ group }) => group === root);
     if (countertop) {
       inspectObject(countertop.group);
-      showCountertopDialog((data) => replaceCountertop(countertop, data), cabinetData(countertop));
+      showCountertopDialog(data => replacePanel(countertop, data, createCountertop), sceneItemData(countertop));
+      return;
+    }
+    const basicBoard = basicBoards.find(({ group }) => group === root);
+    if (basicBoard) {
+      inspectObject(basicBoard.group);
+      showBasicBoardDialog(data => replacePanel(basicBoard, data, createBasicBoard), sceneItemData(basicBoard));
       return;
     }
     const cabinet = cabinets.find(({ group }) => group === root);
@@ -437,7 +544,7 @@ function initialize(renderer) {
       return;
     }
     inspectObject(object);
-    const data = cabinetData(cabinet);
+    const data = sceneItemData(cabinet);
     const { item, bounds } = equipmentAt(data, target.itemPath);
     editEquipment(item.type, item, bounds, data.boardThickness, (updated) => {
       replaceCabinet(cabinet, withEquipment(data, target.itemPath, updated));
@@ -468,7 +575,7 @@ function initialize(renderer) {
     const error = placeNewObject(data, width, height, depth);
     if (error) return error;
     const cabinet = addCabinet(data);
-    frameScene();
+    views.frame();
     rebuildTree();
     inspectObject(cabinet.group);
   }
@@ -478,7 +585,17 @@ function initialize(renderer) {
     const error = placeNewObject(data, length, thickness, depth);
     if (error) return error;
     const item = addCountertop(data);
-    frameScene();
+    views.frame();
+    rebuildTree();
+    inspectObject(item.group);
+  }
+
+  function insertBasicBoard(data) {
+    const { length, width, thickness } = data.dimensions;
+    const error = placeNewObject(data, length, thickness, width);
+    if (error) return error;
+    const item = addBasicBoard(data);
+    views.frame();
     rebuildTree();
     inspectObject(item.group);
   }
@@ -487,24 +604,37 @@ function initialize(renderer) {
     rotationTool.select(null);
     for (const cabinet of cabinets) disposeCabinet(cabinet);
     for (const item of countertops) disposeCountertop(item);
+    for (const item of basicBoards) disposeSceneObject(item);
+    for (const item of plinths) disposeSceneObject(item);
     cabinets.length = 0;
     countertops.length = 0;
+    basicBoards.length = 0;
+    plinths.length = 0;
+    cabinetNumber = countertopNumber = basicBoardNumber = plinthNumber = 0;
     selectedObject = null;
     selectedCabinet = null;
     selectedCountertop = null;
+    selectedBasicBoard = null;
+    selectedPlinth = null;
     selectionBox.visible = false;
     setRoom(objects.find(({ type }) => type === 'room'));
-    for (const object of objects) {
-      if (object.type === 'cabinet') addCabinet(object);
-      if (object.type === 'countertop') addCountertop(object);
+    const add = { cabinet: addCabinet, countertop: addCountertop, plinth: addPlinth, basicBoard: addBasicBoard };
+    for (const { materials, ...object } of objects) {
+      if (!Object.hasOwn(add, object.type)) continue;
+      const item = add[object.type](object);
+      restoreMaterials(item.group, materials);
     }
     dialog.close();
     shelfDialog.close();
-    for (const editor of divisionDialogs().reverse()) editor.close();
+    for (const editor of nestedCabinetDialogs().reverse()) editor.close();
     cabinetDialog.close();
     countertopDialog.close();
+    basicBoardDialog.close();
+    plinthDialog.close();
+    setPlinthPickHint();
+    dimensions.replace(objects);
     rebuildTree(true);
-    frameScene();
+    views.frame();
     renderInspector();
   }
 
@@ -516,14 +646,16 @@ function initialize(renderer) {
 
   function runFileAction(action) {
     return async () => {
-      if (fileActionPending || rotationTool.dragging || document.querySelector('dialog[data-material-editor][open]')) return;
+      if (settingsDialog.open || fileActionPending || rotationTool.dragging || document.querySelector('dialog[data-material-editor][open]')) return;
       fileActionPending = true;
       workspace.inert = true;
       dialog.inert = true;
       cabinetDialog.inert = true;
       countertopDialog.inert = true;
+      basicBoardDialog.inert = true;
+      plinthDialog.inert = true;
       shelfDialog.inert = true;
-      const editors = divisionDialogs();
+      const editors = nestedCabinetDialogs();
       for (const editor of editors) editor.inert = true;
       try {
         await action();
@@ -532,6 +664,8 @@ function initialize(renderer) {
         shelfDialog.inert = false;
         cabinetDialog.inert = false;
         countertopDialog.inert = false;
+        basicBoardDialog.inert = false;
+        plinthDialog.inert = false;
         dialog.inert = false;
         workspace.inert = false;
         fileActionPending = false;
@@ -559,24 +693,28 @@ function initialize(renderer) {
     if (name) setSavedScene(name);
   }
 
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (fileActionPending) return;
-    const dimensions = Object.fromEntries(dimensionFields.map(([name]) => [
-      name, form.elements.namedItem(name).valueAsNumber
-    ]));
-    setRoom({ dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts() });
-    dialog.close();
-    frameScene();
+  function saveRoom(settings) {
+    let hidden = hiddenWalls();
+    let { materials } = assignments(room?.group);
+    if (room?.outline || settings.outline) {
+      const walls = matchOutlineWalls(room?.outline, settings.outline);
+      hidden = (hidden ?? []).map(id => walls.get(id)).filter(Boolean);
+      if (materials) {
+        materials = Object.fromEntries(Object.entries(materials).flatMap(([key, id]) => {
+          if (!key.startsWith('walls/')) return [[key, id]];
+          const wall = walls.get(key.slice('walls/'.length));
+          return wall ? [['walls/' + wall, id]] : [];
+        }));
+      }
+    }
+    setRoom({ ...settings, hiddenWalls: hidden, hiddenParts: hiddenRoomParts(), materials });
+    views.frame();
     rebuildTree();
     inspectObject(room.group);
-  });
+  }
 
   for (const id of ['emptyRoomButton', 'editRoomButton']) {
     byId(id).addEventListener('click', showRoomDialog);
-  }
-  for (const id of ['closeModalButton', 'cancelModalButton']) {
-    byId(id).addEventListener('click', () => dialog.close());
   }
   byId('hideWallButton').addEventListener('click', () => {
     if (selectedWall?.mesh.visible) toggleObject(selectedWall.mesh);
@@ -597,12 +735,18 @@ function initialize(renderer) {
   byId('editCountertopButton').addEventListener('click', () => {
     if (selectedCountertop) editSceneObject(selectedCountertop.group);
   });
+  byId('editBasicBoardButton').addEventListener('click', () => {
+    if (selectedBasicBoard) editSceneObject(selectedBasicBoard.group);
+  });
   byId('leaveCountertopButton').addEventListener('click', () => {
     const item = selectedCountertop;
     inspectObject(null);
     if (item) objectTree.focus(item.group);
   });
   const showCabinetDialog = setupCabinetDialog(cabinetDialog, editEquipment);
+  fileActions.onMenu('menu:settings', () => {
+    if (!editorsOpen() && !fileActionPending) dimensions.openSettings();
+  });
   fileActions.onMenu('menu:new', runFileAction(newProject));
   fileActions.onMenu('menu:open', runFileAction(openProject));
   fileActions.onMenu('menu:save', runFileAction(() => saveProject(false)));
@@ -616,87 +760,158 @@ function initialize(renderer) {
     }
   }));
   fileActions.onMenu('menu:room', showRoomDialog);
-  fileActions.onMenu('menu:unbanded', value => edgeBanding.setEnabled(value));
+  fileActions.onMenu('menu:unbanded', value => { edgeBanding.setEnabled(value); views.redraw(); });
+  fileActions.onMenu('menu:walls-xray', value => views.setWallsXray(value));
   fileActions.onMenu('menu:cabinet', () => {
     if (!editorsOpen() && !fileActionPending) showCabinetDialog(insertCabinet);
   });
   fileActions.onMenu('menu:countertop', () => {
     if (!editorsOpen() && !fileActionPending) showCountertopDialog(insertCountertop);
   });
+  fileActions.onMenu('menu:basic-board', () => {
+    if (!editorsOpen() && !fileActionPending) showBasicBoardDialog(insertBasicBoard);
+  });
+  fileActions.onMenu('menu:plinth', () => {
+    if (editorsOpen() || fileActionPending) return;
+    if (!cabinets.some(({ data }) => data.legHeight > 0)) {
+      window.alert('Aby wstawić cokół, dodaj szafkę z nóżkami.');
+      return;
+    }
+    byId('selectTool').click();
+    if (selectedCabinet?.data.legHeight > 0) promptForPlinth(selectedCabinet);
+    else setPlinthPickHint('Wskaż szafkę z nóżkami · Esc anuluje');
+  });
+  document.querySelector('.tool-palette').addEventListener('click', () => setPlinthPickHint());
 
-  function pointRayAt(event) {
-    const rect = canvas.getBoundingClientRect();
+  function pointRayAt(event, view) {
+    const rect = view.canvas.getBoundingClientRect();
     pointer.set(
       (event.clientX - rect.left) / rect.width * 2 - 1,
       1 - (event.clientY - rect.top) / rect.height * 2
     );
-    raycaster.setFromCamera(pointer, camera);
+    raycaster.setFromCamera(pointer, view.camera);
   }
 
-  function pickCabinet(event) {
-    pointRayAt(event);
+  function pickSceneItem(event, view, items = sceneItems()) {
+    pointRayAt(event, view);
     const meshes = [];
-    for (const { group } of sceneItems()) {
+    for (const { group } of items) {
       group.traverseVisible((object) => { if (object.isMesh) meshes.push(object); });
     }
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return null;
-    return {
-      cabinet: sceneItems().find(({ group }) => sceneRoot(hit.object) === group),
-      point: hit.point
-    };
+    const root = sceneRoot(hit.object);
+    return items.find(({ group }) => root === group);
   }
 
-  canvas.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
-    if (rotationTool.pickHandle(event)) {
-      event.stopImmediatePropagation();
+  function bindCanvas(view) {
+    const { canvas } = view;
+    let press = null;
+    if (!rotationTool) {
+      rotationTool = setupRotationTool({
+        scene: gizmos, camera: view.camera, canvas: view.canvas, controls: view.controls,
+        dimensions, dimensionButton: byId('dimensionTool'),
+        selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
+        hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
+        layer: byId('cornerLayer'), getItems: sceneItems,
+        canSwitch: () => !fileActionPending && !editorsOpen(),
+        onRedraw: () => views?.redraw(),
+        onChange: () => {
+          if (selectionBox.visible) selectionBox.update();
+          views.move();
+          renderMovablePosition();
+          updateProjectTitle();
+        }
+      });
+    }
+    dimensions.bind(view);
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
+      if (isPickingPlinth()) {
+        const cabinet = pickSceneItem(event, view, cabinets);
+        if (cabinet?.data.legHeight > 0) promptForPlinth(cabinet);
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (!rotationTool.active) {
+        canvas.focus({ preventScroll: true });
+        const dimension = dimensions.pickSaved(view, event);
+        if (dimension) {
+          inspectObject(dimension);
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
+      if (rotationTool.pickHandle(event)) {
+        event.stopImmediatePropagation();
+        return;
+      }
+      const hit = pickSceneItem(event, view);
+      if (hit) {
+        inspectObject(hit.group);
+        event.stopImmediatePropagation();
+      } else {
+        press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    }, { capture: true });
+
+    canvas.addEventListener('dblclick', (event) => {
+      if (event.button !== 0 || fileActionPending || editorsOpen()) return;
+      const dimension = dimensions.pickSaved(view, event);
+      if (dimension) {
+        editSceneObject(dimension);
+        return;
+      }
+      if (rotationTool.active) return;
+      const hit = pickSceneItem(event, view);
+      if (hit) editSceneObject(hit.group);
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (rotationTool.move(event)) return;
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
+        press = null;
+      }
+    });
+
+    canvas.addEventListener('pointerup', (event) => {
+      if (rotationTool.finishPointer(event)) return;
+      if (press?.id !== event.pointerId) return;
+      press = null;
+      pointRayAt(event, view);
+      const visibleWalls = room?.walls.filter(wall => view.shows(wall) && visibleInScene(wall.mesh)) ?? [];
+      const hit = raycaster.intersectObjects(visibleWalls.map(({ mesh }) => mesh), false)[0];
+      inspectObject(hit?.object ?? null);
+    });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      canvas.addEventListener(type, (event) => {
+        rotationTool.finishPointer(event);
+        if (press?.id === event.pointerId) press = null;
+      });
+    }
+
+  }
+
+  let views;
+  views = setupViews(scene, () => room, sceneBounds, bindCanvas, {
+    annotations, gizmos, dimensions,
+    dragging: () => Boolean(rotationTool?.dragging),
+    activate: view => rotationTool.useView(view),
+    update() {
+      rotationTool.update();
+      if (edgeBanding.update()) views.redraw();
+    }
+  });
+  window.addEventListener('keydown', (event) => {
+    if (isPickingPlinth()) {
+      if (event.key === 'Escape' || rotationTool.active) setPlinthPickHint();
       return;
     }
-    const hit = pickCabinet(event);
-    if (hit) {
-      inspectObject(hit.cabinet.group);
-      event.stopImmediatePropagation();
-    } else {
-      press = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    }
-  }, { capture: true });
-
-  canvas.addEventListener('dblclick', (event) => {
-    if (rotationTool.active) return;
-    const hit = pickCabinet(event);
-    if (hit) editSceneObject(hit.cabinet.group);
+    if (event.key !== 'Delete' || event.defaultPrevented || event.repeat
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+      || event.target?.closest?.('input, textarea, select, [contenteditable]')
+      || rotationTool.active || fileActionPending || editorsOpen()) return;
+    if (deleteSelectedObject()) event.preventDefault();
   });
-
-  canvas.addEventListener('pointermove', (event) => {
-    if (rotationTool.move(event)) return;
-    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
-      press = null;
-    }
-  });
-
-  canvas.addEventListener('pointerup', (event) => {
-    if (rotationTool.finishPointer(event)) return;
-    if (press?.id !== event.pointerId) return;
-    press = null;
-    pointRayAt(event);
-    const visibleWalls = room?.walls.filter(({ mesh }) => visibleInScene(mesh)) ?? [];
-    const hit = raycaster.intersectObjects(visibleWalls.map(({ mesh }) => mesh), false)[0];
-    inspectObject(hit?.object ?? null);
-  });
-  for (const type of ['pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(type, (event) => {
-      rotationTool.finishPointer(event);
-      if (press?.id === event.pointerId) press = null;
-    });
-  }
-
-  resetView();
   updateProjectTitle();
-  renderer.setAnimationLoop(() => {
-    if (!rotationTool.dragging) controls.update();
-    rotationTool.update();
-    edgeBanding.update();
-    renderer.render(scene, camera);
-  });
 }

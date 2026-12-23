@@ -53,3 +53,11 @@
 .material-preview { display: grid; justify-items: center; gap: 7px; margin-top: 10px; }
 .material-preview canvas { display: block; width: min(100%, 240px); height: auto; border: 1px solid #43536b; border-radius: 5px; }
 .material-preview span { color: var(--muted); font-size: 11px; text-align: center; }
+
+.view-finishes { font-size: 12px; color: var(--muted); }
+.view-finishes summary { cursor: pointer; color: #b8dbff; font-weight: 600; }
+.view-finishes p { font-size: 11px; }
+.view-finishes label { display: grid; grid-template-columns: 58px minmax(0,1fr); align-items: center; gap: 5px; margin: 4px 0; }
+.view-finishes select { min-width: 0; background: #111827; color: #e5e7eb; border: 1px solid #3a4b64; border-radius: 4px; padding: 4px; font-size: 11px; }
+.material-row[draggable] { cursor: grab; user-select: none; }
+.material-row[draggable]:active { cursor: grabbing; }

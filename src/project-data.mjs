@@ -1,8 +1,12 @@
+import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
-import { countertopError, identityRotation, scenePositionLimit, validScenePosition, validRotation } from './scene-object-data.mjs';
+import { basicBoardError, countertopError, identityRotation, plinthError, scenePositionLimit, validScenePosition, validRotation } from './scene-object-data.mjs';
+
+import { materialIdPattern } from './material-data.mjs';
+import { outlineWallId, validRoomOutline } from './room-outline.mjs';
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const dimensionRanges = {
@@ -23,7 +27,30 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(project.version)) {
+  if ([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26].includes(project.version)) {
+    if (!Array.isArray(project.objects)) throw new Error('Nieprawidłowa lista obiektów.');
+    // Keep the existing strict geometry schema and validate the optional
+    // per-object references separately. Missing local assets remain portable.
+    const geometry = project.objects.map(object => {
+      if (!object || !Object.hasOwn(object, 'materials')) return object;
+      if (object.type === 'dimension') throw new Error('Wymiar nie może mieć materiałów.');
+      const { materials, ...rest } = object;
+      if (!materials || typeof materials !== 'object' || Array.isArray(materials)
+        || !validHiddenParts(Object.keys(materials))
+        || !Object.values(materials).every(id => typeof id === 'string' && materialIdPattern.test(id))) {
+        throw new Error('Nieprawidłowe przypisania materiałów.');
+      }
+      return rest;
+    });
+    const objects = validateGeometry({ ...project, objects: geometry });
+    return objects.map((object, i) => project.objects[i].materials
+      ? { ...object, materials: project.objects[i].materials } : object);
+  }
+  return validateGeometry(project);
+}
+
+function validateGeometry(project) {
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26].includes(project.version)) {
     throw new Error('Ta wersja formatu CUBI nie jest obsługiwana.');
   }
   if (!hasFields(project, ['format', 'version', 'objects'])
@@ -33,7 +60,35 @@ export function validateProject(project) {
   const objects = [];
   let hasRoom = false;
   for (const object of project.objects) {
+    if (project.version >= 26 && object?.type === 'basicBoard') {
+      const error = basicBoardError(object);
+      if (error) throw new Error(error);
+      objects.push(object);
+      continue;
+    }
+    if (project.version >= 23 && object?.type === 'plinth') {
+      const error = plinthError(object);
+      if (error) throw new Error(error);
+      objects.push(object);
+      continue;
+    }
+    if (project.version >= 17 && object?.type === 'dimension') {
+      if (!validDimension(object) || (project.version < 18 && Object.hasOwn(object, 'style'))
+        || (project.version < 19 && (Object.hasOwn(object, 'offsetCm') || object.style?.extension))
+        || (project.version < 20 && object.style && Object.hasOwn(object.style, 'showUnit'))
+        || (project.version < 21 && Object.hasOwn(object, 'labelOverride'))) {
+        throw new Error('Nieprawidłowe dane wymiaru.');
+      }
+      objects.push(object);
+      continue;
+    }
     if (project.version >= 2 && object?.type === 'cabinet') {
+      if (project.version < 24 && Object.hasOwn(object, 'legInsets')) {
+        throw new Error('Odsunięcia nóżek wymagają formatu CUBI 24.');
+      }
+      if (project.version < 22 && object.front && Object.hasOwn(object.front, 'division')) {
+        throw new Error('Podział frontu wymaga formatu CUBI 22.');
+      }
       let cabinet = object;
       if (project.version === 2) cabinet = upgradeCabinet(object);
       if (project.version >= 3 && project.version <= 5) {
@@ -92,7 +147,14 @@ export function validateProject(project) {
       continue;
     }
     if (project.version >= 12 && object?.type === 'countertop') {
-      const countertop = project.version < 13 ? { ...object, edgeBanding: {} } : object;
+      let countertop = project.version < 13 ? { ...object, edgeBanding: {} } : object;
+      if (project.version < 16) {
+        if (!hasFields(countertop.dimensions, ['length', 'depth', 'thickness', 'frontRadius'])) {
+          throw new Error('Nieprawidłowe wymiary blatu w starszym projekcie.');
+        }
+        const { frontRadius, ...dimensions } = countertop.dimensions;
+        countertop = { ...countertop, dimensions: { ...dimensions, topRadius: frontRadius, bottomRadius: frontRadius } };
+      }
       const error = countertopError(countertop);
       if (error) throw new Error(error);
       objects.push({ ...countertop, edgeBanding: { ...countertop.edgeBanding,
@@ -103,20 +165,28 @@ export function validateProject(project) {
     hasRoom = true;
     const roomFields = ['type', 'dimensions', 'hiddenWalls'];
     if (project.version >= 10) roomFields.push('hiddenParts');
+    const polygon = object && Object.hasOwn(object, 'outline');
+    if (polygon && project.version >= 25) roomFields.push('outline');
     if (!hasFields(object, roomFields) || object.type !== 'room') {
       throw new Error('Projekt zawiera nieobsługiwany obiekt.');
     }
-    const { dimensions, hiddenWalls } = object;
-    if (!hasFields(dimensions, Object.keys(dimensionRanges))) {
+    const { dimensions, hiddenWalls, outline } = object;
+    if (polygon && !validRoomOutline(outline)) {
+      throw new Error('Nieprawidłowy obrys pomieszczenia.');
+    }
+    const dimensionNames = polygon ? ['height', 'wallThickness', 'floorThickness'] : Object.keys(dimensionRanges);
+    if (!hasFields(dimensions, dimensionNames)) {
       throw new Error('Brakuje wymaganych wymiarów pomieszczenia lub podano nieznane pola.');
     }
-    for (const [name, [min, max]] of Object.entries(dimensionRanges)) {
+    for (const name of dimensionNames) {
+      const [min, max] = dimensionRanges[name];
       if (!Number.isFinite(dimensions[name]) || dimensions[name] < min || dimensions[name] > max) {
         throw new Error('Wymiar pomieszczenia jest poza dozwolonym zakresem.');
       }
     }
-    if (!Array.isArray(hiddenWalls) || hiddenWalls.length > wallIds.size
-      || !Array.from(hiddenWalls).every((id) => wallIds.has(id))
+    const allowedWalls = polygon ? new Set(outline.map((_, index) => outlineWallId(index))) : wallIds;
+    if (!Array.isArray(hiddenWalls) || hiddenWalls.length > allowedWalls.size
+      || !Array.from(hiddenWalls).every((id) => allowedWalls.has(id))
       || new Set(hiddenWalls).size !== hiddenWalls.length) {
       throw new Error('Projekt ma nieprawidłową listę ukrytych ścian.');
     }
@@ -225,6 +295,19 @@ export function cabinetMeasures({ dimensions, legHeight, front, boardThickness, 
   };
 }
 
+export function cabinetLegLayout(cabinet, measures = cabinetMeasures(cabinet)) {
+  const { bodyDepth, innerWidth, rear, frontZ } = measures;
+  const radius = Math.min(2.5, innerWidth / 10, bodyDepth / 10);
+  // Earlier projects placed the center two radii from either edge.
+  const edgeInset = cabinet.legHeight > 0 ? radius : 5;
+  const insets = cabinet.legInsets ?? { front: edgeInset, rear: edgeInset };
+  return {
+    radius, insets, bodyDepth, sideX: innerWidth / 2 - 2 * radius,
+    rearZ: rear + insets.rear + radius,
+    frontZ: frontZ - insets.front - radius
+  };
+}
+
 export function overlayBackBounds(height, legHeight, back) {
   return {
     bottom: back.toFloor ? 0 : legHeight + back.margins.bottom,
@@ -233,9 +316,10 @@ export function overlayBackBounds(height, legHeight, back) {
 }
 
 export function frontBounds(height, legHeight, front) {
+  const margins = front.division?.margins ?? front.margins;
   return {
-    bottom: (front.toFloor ? 0 : legHeight) + front.margins.bottom,
-    top: height - front.margins.top
+    bottom: (front.toFloor ? 0 : legHeight) + margins.bottom,
+    top: height - margins.top
   };
 }
 
@@ -283,29 +367,64 @@ export function parseMillimeterList(value, previous = []) {
   });
 }
 
-export function frontPanels({ dimensions, legHeight, front }) {
-  const { top, bottom } = frontBounds(dimensions.height, legHeight, front);
-  const width = dimensions.width - front.margins.left - front.margins.right;
-  const height = top - bottom;
-  if (width <= 0 || top <= Math.max(legHeight, bottom)) return null;
+export function frontDivision(front) {
+  return front.division ?? {
+    type: 'frontDivision', id: 'root', direction: front.direction,
+    sizes: front.sizes, gap: front.innerGap, margins: front.margins,
+    cells: front.sizes.map((_, index) => ({ type: 'front', id: String(index) }))
+  };
+}
 
-  const { direction, sizes, innerGap } = front;
-  const horizontal = direction === 'horizontal';
-  const available = (horizontal ? width : height) - innerGap * (sizes.length - 1);
-  const spans = fitSpans(sizes, available, false);
-  if (!spans) return null;
+export function frontLayout({ dimensions, legHeight, front }) {
+  const ids = new Set();
+  function claim(id) {
+    if (typeof id !== 'string' || !/^[a-z0-9]{1,32}$/.test(id) || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  }
 
-  const left = -dimensions.width / 2 + front.margins.left;
-  let offset = 0;
-  return spans.map((size) => {
-    const center = offset + size / 2;
-    offset += size + innerGap;
-    return {
-      width: horizontal ? size : width,
-      height: horizontal ? height : size,
-      x: left + (horizontal ? center : width / 2),
-      y: horizontal ? bottom + height / 2 : top - center
-    };
+  function layout(division, bounds) {
+    if (!hasFields(division, ['type', 'id', 'direction', 'sizes', 'gap', 'margins', 'cells'])
+      || division.type !== 'frontDivision' || !claim(division.id)
+      || !['horizontal', 'vertical'].includes(division.direction)
+      || !inRange(division.gap, 0, 2000) || !validMargins(division.margins, -2000)
+      || !Array.isArray(division.sizes) || !division.sizes.length
+      || !Array.from(division.sizes).every(span => span === '*' || (Number.isFinite(span) && span >= 0.001))
+      || !Array.isArray(division.cells) || division.cells.length !== division.sizes.length) return null;
+    const left = bounds.left + division.margins.left;
+    const right = bounds.right - division.margins.right;
+    const top = bounds.top - division.margins.top;
+    const bottom = bounds.bottom + division.margins.bottom;
+    if (right <= left || top <= bottom) return null;
+    const horizontal = division.direction === 'horizontal';
+    const length = horizontal ? right - left : top - bottom;
+    const spans = fitSpans(division.sizes, length - division.gap * (division.sizes.length - 1), false);
+    if (!spans) return null;
+    let offset = horizontal ? left : top;
+    const cells = [];
+    for (const [index, span] of spans.entries()) {
+      const cell = division.cells[index];
+      const space = horizontal ? { left: offset, right: offset + span, top, bottom }
+        : { left, right, top: offset, bottom: offset - span };
+      offset += (horizontal ? 1 : -1) * (span + division.gap);
+      if (cell === null) {
+        cells.push(null);
+      } else if (hasFields(cell, ['type', 'id']) && cell.type === 'front') {
+        if (!claim(cell.id)) return null;
+        cells.push({ ...cell, width: space.right - space.left, height: space.top - space.bottom,
+          x: (space.left + space.right) / 2, y: (space.top + space.bottom) / 2 });
+      } else {
+        const nested = layout(cell, space);
+        if (!nested) return null;
+        cells.push(nested);
+      }
+    }
+    return { type: division.type, id: division.id, cells };
+  }
+
+  return layout(frontDivision(front), {
+    left: -dimensions.width / 2, right: dimensions.width / 2,
+    top: dimensions.height, bottom: front.toFloor ? 0 : legHeight
   });
 }
 
@@ -473,8 +592,8 @@ export function interiorItemsError(items, space) {
   return '';
 }
 
-function validMargins(value) {
-  return hasFields(value, marginEdges) && Object.values(value).every((margin) => inRange(margin, 0, 2000));
+function validMargins(value, min = 0) {
+  return hasFields(value, marginEdges) && Object.values(value).every((margin) => inRange(margin, min, 2000));
 }
 
 function validPanel(panel) {
@@ -487,7 +606,10 @@ function validPanel(panel) {
 
 export function cabinetIssue(cabinet) {
   const issue = (section, message) => ({ section, message });
-  if (!hasFields(cabinet, Object.keys(defaultCabinet())) || cabinet.type !== 'cabinet') {
+  const fields = Object.keys(defaultCabinet());
+  const hasLegInsets = cabinet != null && Object.hasOwn(cabinet, 'legInsets');
+  if (hasLegInsets) fields.push('legInsets');
+  if (!hasFields(cabinet, fields) || cabinet.type !== 'cabinet') {
     return issue('dimensions', 'Szafka zawiera nieprawidłowe dane.');
   }
 
@@ -501,6 +623,10 @@ export function cabinetIssue(cabinet) {
   if (!inRange(legHeight, 0, 2000) || (legHeight > 0 && legHeight < 0.1)) {
     return issue('legs', 'Podaj poprawną wysokość nóżek.');
   }
+  if (hasLegInsets && (!hasFields(cabinet.legInsets, ['front', 'rear'])
+    || !Object.values(cabinet.legInsets).every(inset => inRange(inset, 0, 2000)))) {
+    return issue('legs', 'Podaj poprawne odległości nóżek od krawędzi korpusu.');
+  }
   if (!validEdgeBanding(cabinet.edgeBanding)) return issue('dimensions', 'Nieprawidłowe oklejanie płyt.');
   if (!validScenePosition(position) || !validRotation(cabinet.rotation)) {
     return issue('dimensions', 'Położenie szafki jest poza zakresem sceny.');
@@ -513,12 +639,15 @@ export function cabinetIssue(cabinet) {
     || (floorSides[side] && (legHeight === 0 || joints[side === 'left' ? 'bottomLeft' : 'bottomRight'] !== 'side')))) {
     return issue('legs', 'Bok może sięgać podłogi, gdy są nóżki i bok zasłania dolny wieniec.');
   }
-  if (!hasFields(front, ['thickness', 'margins', 'innerGap', 'bodyGap', 'direction', 'sizes', 'toFloor'])
+  const dividedFront = front && Object.hasOwn(front, 'division');
+  const frontFields = ['thickness', 'bodyGap', 'toFloor'];
+  const layoutFields = dividedFront ? ['division'] : ['margins', 'innerGap', 'direction', 'sizes'];
+  if (!hasFields(front, [...frontFields, ...layoutFields])
     || typeof front.toFloor !== 'boolean' || !inRange(front.thickness, 0.1, 200)
-    || !validMargins(front.margins) || !inRange(front.innerGap, 0, 2000)
-    || !inRange(front.bodyGap, 0, 2000) || !['horizontal', 'vertical'].includes(front.direction)
-    || !Array.isArray(front.sizes) || !front.sizes.length
-    || !Array.from(front.sizes).every((span) => span === '*' || inRange(span, 0.001, 2000))) {
+    || !inRange(front.bodyGap, 0, 2000)
+    || (dividedFront ? !front.division
+      : !validMargins(front.margins) || !Array.isArray(front.sizes)
+        || !Array.from(front.sizes).every(span => span === '*' || inRange(span, 0.001, 2000)))) {
     return issue('front', 'Podaj poprawną grubość, marginesy i wymiary części frontu.');
   }
   if (front.toFloor && legHeight === 0) {
@@ -546,9 +675,14 @@ export function cabinetIssue(cabinet) {
   if (bodyDepth <= 0 || (back.type === 'inset' && back.thickness >= bodyDepth)) {
     return issue('back', 'Plecy i front muszą pozostawić miejsce wewnątrz korpusu.');
   }
-  if (!frontPanels(cabinet)) {
-    const spans = front.direction === 'horizontal' ? 'Szerokości' : 'Wysokości';
-    return issue('front', spans + ' części i odstępy muszą wypełniać dostępne miejsce po odjęciu marginesów.');
+  if (legHeight > 0 && hasLegInsets) {
+    const legs = cabinetLegLayout(cabinet, measures);
+    if (legs.frontZ - legs.rearZ < 2 * legs.radius - 1e-8) {
+      return issue('legs', 'Zmniejsz odległości nóżek od przodu lub tyłu, aby oba rzędy zmieściły się pod korpusem.');
+    }
+  }
+  if ((!dividedFront && dimensions.height - front.margins.top <= legHeight) || !frontLayout(cabinet)) {
+    return issue('front', 'Części każdego podziału i odstępy muszą wypełniać obszar po uwzględnieniu marginesów.');
   }
   if (back.type === 'overlay') {
     const bounds = overlayBackBounds(dimensions.height, legHeight, back);

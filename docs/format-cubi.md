@@ -72,7 +72,7 @@ CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekomp
 | Pole | Typ | Znaczenie |
 |---|---|---|
 | `format` | string | Identyfikator formatu o wartości `"cubicraft"`. |
-| `version` | integer | Numer wersji formatu. CubiCraft zapisuje wersję `9` i odczytuje wersje od `1` do `9`. |
+| `version` | integer | Numer wersji formatu od `1` do `26`. Zapisywana wersja zależy od danych projektu. |
 | `objects` | array | Lista obiektów. W wersji 1 zawiera co najwyżej jeden obiekt `"room"`. Wersje 2–9 dopuszczają dodatkowo dowolną liczbę obiektów `"cabinet"` mieszczącą się w limicie rozmiaru pliku. Pomieszczenie jest opcjonalne. |
 
 Wszystkie pola w schemacie właściwym dla danego typu obiektu, wieńca lub pleców są wymagane. Czytnik odrzuca nieznane pola i typy obiektów oraz nieobsługiwane wersje formatu. Pusty projekt zapisuje się jako `"objects": []`.
@@ -81,20 +81,27 @@ Wszystkie pola w schemacie właściwym dla danego typu obiektu, wieńca lub plec
 
 Wymiary są liczbami w centymetrach i mogą zawierać część ułamkową. Wartości graniczne w tabeli są włącznie.
 
+Pomieszczenie dowolne w CUBI 25 zawiera `outline`, listę kolejnych narożników `[x, z]` wewnętrznego obrysu w cm. Ostatni narożnik łączy się z pierwszym. Można zapisać obrys wypukły lub wklęsły, w obu kierunkach, z prostymi i skośnymi ścianami. `dimensions` zawiera wtedy `height`, `wallThickness` i `floorThickness`. Ściany mają identyfikatory `edge1`, `edge2` itd. w kolejności obrysu. Identyfikatory są używane w `hiddenWalls` i w kluczach materiałów `walls/edge1` itd.
+
 | Pole | Zakres | Znaczenie |
 |---|---:|---|
 | `dimensions.length` | 1–2000 | Wewnętrzna długość pomieszczenia wzdłuż osi X. |
 | `dimensions.width`, `height`, `depth` | Wymiary brutto w osiach X, Y i Z, od 1 do 2000 cm każdy. Obejmują całą konstrukcję, wraz z frontem, plecami i nóżkami. |
 | `boardThickness` | Grubość płyty korpusu, od 0,1 do 200 cm. |
 | `legHeight` | Od 0,1 do 2000 cm dla czterech nóżek. Wartość `0` oznacza szafkę bez nóżek. Dolny wieniec zaczyna się na tym poziomie. |
+| `legInsets` | Opcjonalne pole od CUBI 24. Wartości `front` i `rear` podają w cm odległości od płaszczyzn korpusu do najbliższych krawędzi nóżek. Nowo włączone nóżki domyślnie mają po 5 cm z przodu i z tyłu. Starsze zapisane szafki z nóżkami zachowują dotychczasowe odsunięcia. |
 | `floorSides.left`, `floorSides.right` | Wartości logiczne. Przy włączonych nóżkach i dolnym połączeniu typu `"side"` dany bok może sięgać podłogi. |
 | `joints.topLeft`, `topRight`, `bottomLeft`, `bottomRight` | Konstrukcja każdego narożnika widzianego od przodu. `"side"` oznacza bok zasłaniający wieniec, `"panel"` oznacza wieniec zasłaniający bok, `"miter"` oznacza połączenie pod kątem 45°. |
 | `front`, `top`, `bottom`, `back`, `interior` | Konstrukcja frontów, wieńca górnego, wieńca dolnego i pleców oraz wyposażenie wnętrza. |
 | `position.x`, `position.z` | Środek rzutu szafki, od −10 000 do 10 000 cm. Szafka stoi na Y = 0, z frontem skierowanym ku dodatniej osi Z. |
 
-**Fronty.** `front.thickness` to ich wspólna grubość od 0,1 do 200 cm. `front.bodyGap` to luz w osi Z między tylną powierzchnią frontu a korpusem. Jego wartość odejmuje się od głębokości korpusu, zachowując położenie zewnętrznej powierzchni frontu i głębokość brutto. `front.margins` zawiera marginesy zewnętrzne `top`, `bottom`, `left` i `right` liczone od obrysu korpusu powyżej nóżek. W szafce z nóżkami `front.toFloor: true` przenosi punkt odniesienia dolnego marginesu na Y = 0. `front.innerGap` to margines wewnętrzny między każdą parą sąsiednich części frontu. Dla jednego frontu ten parametr nie wpływa na geometrię. Marginesy i oba odstępy są nieujemne.
+**Fronty.** `front.thickness` to ich wspólna grubość od 0,1 do 200 cm. `front.bodyGap` to nieujemny luz w osi Z między tylną powierzchnią frontu a korpusem. Jego wartość odejmuje się od głębokości korpusu, zachowując położenie zewnętrznej powierzchni frontu i głębokość brutto. W szafce z nóżkami `front.toFloor: true` przenosi dolną krawędź obszaru podziału na Y = 0.
 
-`front.direction` ma wartość `"horizontal"` dla części obok siebie lub `"vertical"` dla części jedna nad drugą. W pierwszym przypadku `front.sizes` zawiera szerokości od lewej do prawej, w drugim wysokości od góry do dołu. Lista zawiera co najmniej jeden wymiar w cm. Wszystkie `"*"` dzielą po równo pozostałe miejsce w osi podziału po odjęciu wymiarów pozostałych części, marginesów i odstępów. Zapis `100,*,*` w kreatorze oznacza `[10, "*", "*"]` w JSON.
+W CUBI 22 `front.division` przechowuje nadrzędny obiekt **Podział Frontu**. Każdy podział ma `type: "frontDivision"`, identyfikator `id`, kierunek `direction`, wymiary pól `sizes`, odstęp `gap`, cztery marginesy `margins` i listę pól `cells`. Pole może zawierać front `{ "type": "front", "id": "0" }`, kolejny podział lub `null`. Identyfikatory podziałów i frontów są unikalne w szafce.
+
+Kierunek `"horizontal"` dzieli obszar od lewej do prawej, a `"vertical"` od góry do dołu. Wymiary pól zapisuje się w cm. Wszystkie `"*"` dzielą po równo miejsce pozostałe po uwzględnieniu stałych wymiarów i odstępów. Zapis `100,*,*` w edytorze oznacza `[10, "*", "*"]` w JSON. Ujemne marginesy rozszerzają obszar podziału poza przydzielony prostokąt, w tym poza obrys szafki.
+
+Starsze pliki zapisują podział bezpośrednio w polach `front.direction`, `front.sizes`, `front.innerGap` i `front.margins`. Każde dotychczasowe pole otwiera się jako osobny front w nadrzędnym podziale.
 
 **Wieńce.** Pełny wieniec ma postać `{ "type": "full" }`. Wieniec `"rail"` zawiera `front` i `rear`. Każda trawersa ma dodatnią `width` oraz `orientation` równą `"horizontal"` albo `"vertical"`. Szerokość trawersy biegnie wzdłuż Z przy ułożeniu poziomym, a wzdłuż Y przy pionowym. Grubość drugiego przekroju odpowiada `boardThickness`.
 
@@ -122,3 +129,13 @@ Podział `"division"` pomniejsza przydzieloną przestrzeń o sześć `margins` i
 **Projekty w wersji 2.** Przy odczycie `frontThickness` staje się grubością jednego frontu bez marginesów. Jeden parametr szerokości wieńca typu `"rail"` staje się szerokością obu poziomych trawers. Plecy `"full"` i `"hdf"` stają się nakładane, odpowiednio o grubości płyty i 0,3 cm. Plecy `"none"` pozostają pominięte. Wszystkie narożniki przyjmują dotychczasowe połączenie `"side"`.
 
 CubiCraft odtwarza geometrię z danych projektu. Zaznaczenie obiektu i ustawienie kamery należą do bieżącej sesji i są ustawiane od nowa przy odczycie.
+
+### Obiekt `plinth`
+
+CUBI 23 zapisuje cokół jako osobny obiekt. `dimensions.length` jest całkowitą długością, `dimensions.height` szerokością płyty w pionie, a `dimensions.depth` jej grubością. Tablica `segments` zawiera długości kolejnych odcinków od lewej do prawej w osi lokalnej. Wszystkie wymiary są w cm. Długość odcinka może wynosić najwyżej 280 cm, a suma odcinków odpowiada całkowitej długości cokołu.
+
+`position` określa środek dolnej powierzchni cokołu w scenie, a `rotation` jego obrót. Poszczególne płyty mają stabilne klucze `segments/0`, `segments/1` itd. dla widoczności, materiałów i oklejania. Każdy odcinek trafia do rozkroju jako osobna formatka.
+
+### Obiekt `basicBoard`
+
+CUBI 26 zapisuje płytę podstawową jako osobny obiekt. `dimensions.length`, `width` i `thickness` są podane w cm w osiach lokalnych X, Z i Y. `position` określa środek dolnej powierzchni, a `rotation` jest kwaternionem. Płyta trafia do rozkroju jako jedna formatka. Klucz `panel` służy do przypisywania materiału, widoczności i oklejania.

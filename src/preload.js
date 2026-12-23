@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('cubicraft', {
   onMenu: (channel, callback) => {
-    const allowed = ['menu:new', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:open', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:cut-list'];
+    const allowed = ['menu:new', 'menu:settings', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:basic-board', 'menu:plinth', 'menu:open', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:walls-xray', 'menu:cut-list'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_event, value) => callback(value));
   },
   openProject: () => ipcRenderer.invoke('project:open'),

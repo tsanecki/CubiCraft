@@ -10,9 +10,14 @@
     "buffer-crc32": "^0.2.13",
     "fflate": "^0.8.4",
     "three": "^0.172.0",
+    "three-gpu-pathtracer": "0.0.23",
+    "three-mesh-bvh": "0.8.3",
     "yauzl": "^2.10.0"
   },
   "devDependencies": {
     "electron": "^33.2.1"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
   }
 }
