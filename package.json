@@ -3,8 +3,12 @@
   "version": "0.2.0",
   "description": "Cabinet design made easy",
   "main": "src/main.js",
+  "desktopName": "cubicraft.desktop",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist:win": "bash scripts/build-win.sh",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
+    "dist:all": "npm run dist:win && npm run dist:linux"
   },
   "dependencies": {
     "buffer-crc32": "^0.2.13",
@@ -17,9 +21,11 @@
     "yauzl": "^2.10.0"
   },
   "devDependencies": {
-    "electron": "^33.2.1"
+    "electron": "^33.2.1",
+    "electron-builder": "26.18.0"
   },
   "allowScripts": {
-    "electron@33.4.11": true
+    "electron@33.4.11": true,
+    "electron-winstaller@5.4.0": true
   }
 }

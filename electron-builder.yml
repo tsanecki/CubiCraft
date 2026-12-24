@@ -1,0 +1,41 @@
+appId: io.github.tsanecki.cubicraft
+productName: CubiCraft
+copyright: Copyright (c) CubiCraft contributors
+# Keep the renderer's file:// imports and WASM loading on real files.
+asar: false
+# Runtime dependencies are installed for the target OS/architecture before packing.
+# sharp (a transitive dependency of manifold-3d) ships Node-API binaries.
+npmRebuild: false
+directories:
+  output: dist
+files:
+  - src/**/*
+  - package.json
+  - LICENSE
+# electron-builder normally excludes dependency examples directories. Three.js
+# actually ships its addons (controls, loaders, etc.) in this directory.
+extraResources:
+  - from: node_modules/three/examples/jsm
+    to: app/node_modules/three/examples/jsm
+    filter:
+      - '**/*'
+afterPack: ./scripts/verify-package.cjs
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: '${productName}-${version}-Windows-${arch}-Setup.${ext}'
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Graphics
+  syncDesktopName: true
+  artifactName: '${productName}-${version}-Linux-${arch}.${ext}'
