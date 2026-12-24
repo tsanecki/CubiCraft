@@ -16,7 +16,7 @@ function validateRows(rows) {
   }
 }
 
-function contentXml(rows) {
+function contentXml(rows, unit = 'mm') {
   validateRows(rows);
   const cell = (value, header = false) => typeof value === 'number'
     ? `<table:table-cell office:value-type="float" office:value="${value}"><text:p>${value}</text:p></table:table-cell>`
@@ -27,22 +27,27 @@ function contentXml(rows) {
 <office:automatic-styles>
 <style:style style:name="Header" style:family="table-cell"><style:table-cell-properties fo:background-color="#E4EAF1"/><style:text-properties fo:font-weight="bold"/></style:style>
 ${[4,5,2.4,2.4,2.4,4.7,4.9,3].map((w,i)=>`<style:style style:name="C${i}" style:family="table-column"><style:table-column-properties style:column-width="${w}cm"/></style:style>`).join('')}
-</office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Rozkrój płyt (mm)">
+</office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Rozkrój płyt (${xml(unit)})">
 ${headers.map((_,i)=>`<table:table-column table:style-name="C${i}"/>`).join('')}
 <table:table-header-rows>${row(headers,true)}</table:table-header-rows>${rows.map(r=>row(r)).join('')}
 </table:table></office:spreadsheet></office:body></office:document-content>`;
 }
 
-function archiveEntries(rows) {
+function archiveEntries(rows, unit) {
   const manifest = `<?xml version="1.0" encoding="UTF-8"?>
 <manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${MIME}" manifest:version="1.2"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
-  return { mimetype: [Buffer.from(MIME), { level: 0 }], 'content.xml': Buffer.from(contentXml(rows)),
+  return { mimetype: [Buffer.from(MIME), { level: 0 }], 'content.xml': Buffer.from(contentXml(rows, unit)),
     'META-INF/manifest.xml': Buffer.from(manifest) };
 }
 
-async function writeCutList(filePath, rows) {
+async function writeCutList(filePath, rows, unit = 'mm') {
+  const { convertLength, isLengthUnit } = await import('./length-units.mjs');
+  if (!isLengthUnit(unit)) throw new Error('Nieprawidłowa jednostka rozkroju.');
+  validateRows(rows);
+  const converted = unit === 'mm' ? rows
+    : rows.map(row => row.map((value, i) => i >= 2 && i <= 4 ? convertLength(value, 'mm', unit) : value));
   // ODF requires mimetype to be the first entry and stored uncompressed.
   const { zipSync } = require('fflate');
-  await writeFile(filePath, zipSync(archiveEntries(rows)));
+  await writeFile(filePath, zipSync(archiveEntries(converted, unit)));
 }
 module.exports = { writeCutList, contentXml, archiveEntries, validateRows };

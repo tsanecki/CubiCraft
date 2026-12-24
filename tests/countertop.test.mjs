@@ -85,7 +85,7 @@ test('old front radius is restored on both sides without mutating input', () => 
   }
 });
 
-test('CUBI uses version 16 for unequal arcs and retains assignments and symmetric profiles', async t => {
+test('current CUBI preserves unequal and symmetric arcs and material assignments', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-radii-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'test.cubi');
@@ -93,15 +93,15 @@ test('CUBI uses version 16 for unequal arcs and retains assignments and symmetri
   const item = defaultCountertop();
   item.dimensions.topRadius = item.dimensions.bottomRadius = 0.7;
   await files.writeProject(file, [item]);
-  assert.equal(await version(), 14);
+  assert.equal(await version(), 30);
   assert.deepEqual(await files.readProject(file), [item]);
   item.materials = { board: 'solid-white' };
   await files.writeProject(file, [item]);
-  assert.equal(await version(), 15);
+  assert.equal(await version(), 30);
   assert.deepEqual(await files.readProject(file), [item]);
   item.dimensions.topRadius = 2.8;
   const objects = [item, defaultCountertop()];
   await files.writeProject(file, objects);
-  assert.equal(await version(), 16);
+  assert.equal(await version(), 30);
   assert.deepEqual(await files.readProject(file), objects);
 });

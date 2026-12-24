@@ -1,3 +1,4 @@
+import { lengthUnit } from './display-units.js';
 import { dimensionInView, dimensionLabel, makeDimension, validDimension } from './dimension-data.mjs';
 import { dimensionAt, drawDimension, svgNode } from './dimension-drawing.js';
 import { dimensionProjection, offsetAt, pickDimension, projectPoint } from './dimension-pick.js';
@@ -80,7 +81,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse }) {
     selected = item;
     inspector.classList.toggle('hidden', !item);
     if (item) {
-      measuredValue.textContent = dimensionLabel(item, item.style.unit);
+      measuredValue.textContent = dimensionLabel(item, lengthUnit());
       styleName.textContent = item.style.name;
       scope.textContent = item.view ? 'Widok ' + item.view : 'Wszystkie widoki';
     }

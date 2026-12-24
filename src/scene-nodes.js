@@ -26,12 +26,39 @@ export function applyHiddenSceneParts(root, hiddenParts = []) {
   });
 }
 
-export function disposeSceneObject({ group }) {
-  group.removeFromParent();
-  const resources = new Set();
+function sceneResources(group, resources = new Set()) {
   group.traverse(({ geometry, material }) => {
     if (geometry) resources.add(geometry);
-    if (material) resources.add(material);
+    if (Array.isArray(material)) material.forEach(entry => resources.add(entry));
+    else if (material) resources.add(material);
   });
-  for (const resource of resources) resource.dispose();
+  return resources;
+}
+
+export function disposeSceneObject({ group }) {
+  group.removeFromParent();
+  for (const resource of sceneResources(group)) resource.dispose();
+}
+
+export function removeSceneParts(root, keys) {
+  if (!keys?.length) return;
+  const removed = new Set(keys);
+  const branches = [];
+  root.traverse(object => {
+    if (object !== root && removed.has(object.userData.sceneNode?.key)) branches.push(object);
+  });
+  detachSceneParts(root, branches);
+}
+
+export function detachSceneParts(root, branches) {
+  if (!branches.length) return;
+  const detached = new Set();
+  for (const branch of branches) {
+    branch.removeFromParent();
+    sceneResources(branch, detached);
+  }
+  const retained = sceneResources(root);
+  for (const resource of detached) {
+    if (!retained.has(resource)) resource.dispose();
+  }
 }

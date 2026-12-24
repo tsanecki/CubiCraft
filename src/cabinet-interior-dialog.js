@@ -1,12 +1,13 @@
-import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, parseMillimeterList } from './project-data.mjs';
+import { displayLength, formatLength, formatSize, readLength, readLengthList, writeLengthList } from './display-units.js';
+import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError } from './project-data.mjs';
 import { showDivisionDialog } from './cabinet-division-dialog.js';
 import { showAntaroDialog } from './antaro-dialog.js';
 import { showTandemDialog } from './tandem-dialog.js';
 import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
 export function describeItem(item) {
-    if (item.type === 'tandem') return `TANDEM · ${item.height} × ${item.nominalLength} mm · płyta ${item.thickness} mm`;
-    if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${item.nominalLength} mm`;
+    if (item.type === 'tandem') return `TANDEM · ${formatSize([item.height, item.nominalLength], 'mm')} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${formatLength(item.nominalLength, 'mm')}`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
   }
@@ -15,12 +16,11 @@ export function setupEquipmentDialogs(shelfDialog) {
   const shelfForm = shelfDialog.querySelector('form');
   const shelfError = shelfDialog.querySelector('#shelfError');
   const field = (name) => shelfForm.elements.namedItem(name);
-  const formatter = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
   let shelfEditor;
 
   function describeSpace(bounds) {
     const sizes = [bounds.right - bounds.left, bounds.top - bounds.bottom, bounds.front - bounds.rear];
-    return 'Dostępna przestrzeń (szer. × wys. × gł.) ' + sizes.map((size) => formatter.format(size * 10)).join(' × ') + ' mm';
+    return 'Dostępna przestrzeń (szer. × wys. × gł.) ' + formatSize(sizes);
   }
 
   function updateShelfFields() {
@@ -37,16 +37,16 @@ export function setupEquipmentDialogs(shelfDialog) {
     const initialThickness = item?.thickness ?? boardThickness;
     const initialClearance = item ? (item.sideClearance ?? 0)
       : Math.min(defaultShelfSideClearance, Math.max(0, (bounds.right - bounds.left) / 4));
-    shelfEditor = { item, bounds, initialThickness, initialClearance, onSave };
+    shelfEditor = { item, bounds, onSave };
     shelfDialog.querySelector('#cabinetShelfTitle').textContent = item ? 'Edytuj półki' : 'Dodaj półki';
     shelfForm.reset();
-    field('thickness').value = initialThickness * 10;
-    field('sideClearance').max = String(Math.max(0, Math.min(20000, (bounds.right - bounds.left) * 5)));
-    field('sideClearance').value = initialClearance * 10;
+    field('thickness').value = displayLength(initialThickness);
+    field('sideClearance').max = displayLength(Math.max(0, Math.min(2000, (bounds.right - bounds.left) / 2)));
+    field('sideClearance').value = displayLength(initialClearance);
     if (item) {
       field('mode').value = item.mode;
       if (item.mode === 'equal') field('count').value = item.count;
-      else field('gaps').value = item.gaps.map((gap) => gap === '*' ? gap : gap * 10).join(',');
+      else field('gaps').value = writeLengthList(item.gaps);
     }
     shelfDialog.querySelector('#shelfNetSize').textContent = describeSpace(bounds);
     updateShelfFields();
@@ -62,14 +62,12 @@ export function setupEquipmentDialogs(shelfDialog) {
   shelfForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!shelfDialog.open || shelfDialog.inert) return;
-    const { item: existing, bounds, initialThickness, initialClearance, onSave } = shelfEditor;
-    const millimeters = field('thickness').valueAsNumber;
-    const thickness = millimeters === initialThickness * 10 ? initialThickness : millimeters / 10;
-    const sideMM = field('sideClearance').valueAsNumber;
-    const sideClearance = sideMM === initialClearance * 10 ? initialClearance : sideMM / 10;
+    const { item: existing, bounds, onSave } = shelfEditor;
+    const thickness = readLength(field('thickness'));
+    const sideClearance = readLength(field('sideClearance'));
     const mode = field('mode').value;
     const item = mode === 'manual'
-      ? { type: 'shelves', mode, thickness, sideClearance, gaps: parseMillimeterList(field('gaps').value, existing?.gaps) }
+      ? { type: 'shelves', mode, thickness, sideClearance, gaps: readLengthList(field('gaps').value, existing?.gaps) }
       : { type: 'shelves', mode, thickness, sideClearance, count: field('count').valueAsNumber };
     const error = interiorItemsError([item], bounds);
     if (error) {
@@ -102,16 +100,11 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
   const editButton = dialog.querySelector('#editInteriorItem');
   const list = dialog.querySelector('#interiorItemList');
   const marginField = (edge) => parentForm.elements.namedItem('interiorMargin' + edge[0].toUpperCase() + edge.slice(1));
-  let original;
   let items = [];
 
   function read() {
     return {
-      margins: Object.fromEntries(interiorEdges.map((edge) => {
-        const input = marginField(edge);
-        const previous = original.margins[edge];
-        return [edge, input.valueAsNumber === previous * 10 ? previous : input.valueAsNumber / 10];
-      })),
+      margins: Object.fromEntries(interiorEdges.map(edge => [edge, readLength(marginField(edge))])),
       items
     };
   }
@@ -124,8 +117,7 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
   }
 
   function load(interior) {
-    original = interior;
-    for (const edge of interiorEdges) marginField(edge).value = interior.margins[edge] * 10;
+    for (const edge of interiorEdges) marginField(edge).value = displayLength(interior.margins[edge]);
     items = interior.items.slice();
     renderItems();
   }

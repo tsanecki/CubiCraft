@@ -74,13 +74,13 @@ test('boards sharing the same Three.js material can have different colors and te
   map.dispose();
 });
 
-test('CUBI retains material references for individual objects and keeps unassigned files at v14', async t => {
+test('current CUBI preserves material references for individual objects', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-materials-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'test.cubi');
   const version = async () => JSON.parse(new TextDecoder().decode(unzipSync(await readFile(file))['project.json'])).version;
   await files.writeProject(file, [defaultCabinet()]);
-  assert.equal(await version(), 14);
+  assert.equal(await version(), 30);
   const objects = [
     { ...defaultCabinet(), materials: { body: 'boards-h1180', 'body/left': 'solid-red' } },
     defaultCabinet(),
@@ -89,7 +89,7 @@ test('CUBI retains material references for individual objects and keeps unassign
       hiddenWalls:[], hiddenParts:[], materials:{'walls/north':'solid-green'} }
   ];
   await files.writeProject(file, objects);
-  assert.equal(await version(), 15);
+  assert.equal(await version(), 30);
   assert.deepEqual((await files.readProject(file)).map(o => o.materials), objects.map(o => o.materials));
 });
 

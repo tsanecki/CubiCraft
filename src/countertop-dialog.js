@@ -1,3 +1,4 @@
+import { displayLength, readLength, formatLength, lengthNumber } from './display-units.js';
 import { countertopProfile } from './countertop-profile.mjs';
 import { defaultCountertop, countertopError, radiusError } from './scene-object-data.mjs';
 
@@ -10,12 +11,7 @@ export function setupCountertopDialog(dialog) {
   let original, onSave;
 
   function readDimensions() {
-    return Object.fromEntries(['length', 'depth', 'thickness', 'topRadius', 'bottomRadius'].map(name => {
-      const scale = ['thickness', 'topRadius', 'bottomRadius'].includes(name) ? 10 : 1;
-      const value = field(name).valueAsNumber;
-      const previous = original.dimensions[name];
-      return [name, value === previous * scale ? previous : value / scale];
-    }));
+    return Object.fromEntries(Object.keys(original.dimensions).map(name => [name, readLength(field(name))]));
   }
 
   function showError(text = '') {
@@ -36,8 +32,7 @@ export function setupCountertopDialog(dialog) {
       path.removeAttribute('d');
       return;
     }
-    const mm = value => new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 }).format(value * 10);
-    limit.textContent = 'Suma promieni: ' + mm(d.topRadius + d.bottomRadius) + ' z ' + mm(thickness) + ' mm.';
+    limit.textContent = 'Suma promieni: ' + lengthNumber(d.topRadius + d.bottomRadius) + ' z ' + formatLength(thickness) + '.';
     // Show the front portion at uniform scale, using the same profile as the mesh.
     const width = Math.min(depth, thickness * 3);
     const scale = 54 / thickness;
@@ -67,7 +62,7 @@ export function setupCountertopDialog(dialog) {
     dialog.querySelector('h2').textContent = data ? 'Edytuj blat' : 'Nowy blat';
     submit.textContent = data ? 'Zapisz zmiany' : 'Wstaw blat';
     for (const [name, value] of Object.entries(original.dimensions)) {
-      field(name).value = value * (['thickness', 'topRadius', 'bottomRadius'].includes(name) ? 10 : 1);
+      field(name).value = displayLength(value);
     }
     updateRadius();
     dialog.showModal();

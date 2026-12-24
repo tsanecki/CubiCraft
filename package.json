@@ -1,6 +1,6 @@
 {
   "name": "CubiCraft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cabinet design made easy",
   "main": "src/main.js",
   "scripts": {
@@ -9,6 +9,8 @@
   "dependencies": {
     "buffer-crc32": "^0.2.13",
     "fflate": "^0.8.4",
+    "manifold-3d": "3.5.4",
+    "polygon-clipping": "^0.15.7",
     "three": "^0.172.0",
     "three-gpu-pathtracer": "0.0.23",
     "three-mesh-bvh": "0.8.3",

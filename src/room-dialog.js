@@ -1,3 +1,4 @@
+import { displayLength, readLength } from './display-units.js';
 import { appendRoomWall, closeRoomOutline, outlineBounds } from './room-outline.mjs';
 
 const directions = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -73,14 +74,15 @@ export function setupRoomDialog(dialog, onSave) {
   }
 
   function addWall(direction) {
-    const length = field('wallLength');
-    if (!length.reportValidity() || !Number.isFinite(length.valueAsNumber)) {
+    const input = field('wallLength');
+    const length = readLength(input);
+    if (!input.reportValidity() || !Number.isFinite(length)) {
       report('Podaj długość ściany.');
-      length.focus();
+      input.focus();
       return;
     }
     const last = draft.points.at(-1);
-    const end = last.map((value, i) => Math.round((value + direction[i] * length.valueAsNumber) * 1e8) / 1e8);
+    const end = last.map((value, i) => Math.round((value + direction[i] * length) * 1e8) / 1e8);
     apply(appendRoomWall(draft.points, end));
   }
 
@@ -107,7 +109,7 @@ export function setupRoomDialog(dialog, onSave) {
     event.preventDefault();
     if (!dialog.open || dialog.inert || (isOutline() && !draft.closed)) return;
     const names = isOutline() ? dimensionNames : ['length', 'width', ...dimensionNames];
-    const dimensions = Object.fromEntries(names.map(name => [name, field(name).valueAsNumber]));
+    const dimensions = Object.fromEntries(names.map(name => [name, readLength(field(name))]));
     onSave({ dimensions, ...(isOutline() && { outline: draft.points }) });
     dialog.close();
   });
@@ -120,7 +122,7 @@ export function setupRoomDialog(dialog, onSave) {
     field('shape').value = room?.outline ? 'outline' : 'rectangle';
     history = [];
     draft = { points: room?.outline ?? [[0, 0]], closed: Boolean(room?.outline) };
-    for (const [name, value] of Object.entries(room?.dimensions ?? {})) field(name).value = value;
+    for (const [name, value] of Object.entries(room?.dimensions ?? {})) field(name).value = displayLength(value);
     dialog.querySelector('h2').textContent = room ? 'Edytuj pomieszczenie' : 'Nowe pomieszczenie';
     save.textContent = room ? 'Zapisz wymiary' : 'Utwórz pomieszczenie';
     report();

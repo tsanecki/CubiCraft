@@ -2,11 +2,28 @@
 
 ## Archiwum
 
-Plik `.cubi` jest standardowym archiwum ZIP z jednym wpisem `project.json` w katalogu głównym. JSON jest zakodowany w UTF-8. Wpis może być zapisany bez kompresji (Store) albo skompresowany metodą Deflate. Archiwum jest nieszyfrowane. CubiCraft przy odczycie sprawdza sumę CRC-32 wpisu.
+Plik `.cubi` jest standardowym archiwum ZIP z wpisem `project.json` w katalogu głównym. JSON jest zakodowany w UTF-8. Wpisy mogą być zapisane bez kompresji (Store) albo skompresowane metodą Deflate. Archiwum jest nieszyfrowane. CubiCraft przy odczycie sprawdza sumę CRC-32 każdego wpisu.
 
-CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekompresji (limity włącznie).
+CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekompresji. Wersja 31 obsługuje dodatkowe wpisy z siatkami do 64 MiB łącznie po dekompresji oraz archiwa do 65 MiB.
 
 ## Dane projektu
+
+CubiCraft zapisuje projekty w formacie 30 lub 31, zależnie od obecności importowanych obiektów. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
+
+```json
+{
+  "format": "cubicraft",
+  "version": 30,
+  "unit": "mm",
+  "objects": [
+    { "type": "dimension", "a": [0, 0, 0], "b": [600, 0, 0] }
+  ]
+}
+```
+
+W CUBI 30 odsunięcie linii wymiarowej zapisuje się w polu `offset` w jednostce pliku. Wielkości stylu podane w pikselach, kwaterniony, liczniki i symbole katalogowe zachowują swoje znaczenie. Wersje 1–29 są odczytywane według ich pierwotnych schematów, których dotyczy poniższy opis zakresów w cm i mm.
+
+Przykład archiwalny w wersji 9.
 
 ```json
 {
@@ -72,7 +89,8 @@ CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekomp
 | Pole | Typ | Znaczenie |
 |---|---|---|
 | `format` | string | Identyfikator formatu o wartości `"cubicraft"`. |
-| `version` | integer | Numer wersji formatu od `1` do `26`. Zapisywana wersja zależy od danych projektu. |
+| `version` | integer | Obsługiwane są wersje od `1` do `31`. |
+| `unit` | string | Wymagana od wersji 30. Dopuszczalne wartości to `mm`, `cm` i `m`. |
 | `objects` | array | Lista obiektów. W wersji 1 zawiera co najwyżej jeden obiekt `"room"`. Wersje 2–9 dopuszczają dodatkowo dowolną liczbę obiektów `"cabinet"` mieszczącą się w limicie rozmiaru pliku. Pomieszczenie jest opcjonalne. |
 
 Wszystkie pola w schemacie właściwym dla danego typu obiektu, wieńca lub pleców są wymagane. Czytnik odrzuca nieznane pola i typy obiektów oraz nieobsługiwane wersje formatu. Pusty projekt zapisuje się jako `"objects": []`.
@@ -139,3 +157,44 @@ CUBI 23 zapisuje cokół jako osobny obiekt. `dimensions.length` jest całkowit�
 ### Obiekt `basicBoard`
 
 CUBI 26 zapisuje płytę podstawową jako osobny obiekt. `dimensions.length`, `width` i `thickness` są podane w cm w osiach lokalnych X, Z i Y. `position` określa środek dolnej powierzchni, a `rotation` jest kwaternionem. Płyta trafia do rozkroju jako jedna formatka. Klucz `panel` służy do przypisywania materiału, widoczności i oklejania.
+
+CUBI 27 dodaje opcjonalną tablicę `machining`. Każda operacja ma pola `type`, `face` (`A` od góry, `B` od spodu) i `depth` (głębokość w cm albo `null` dla obróbki na wylot). Pary współrzędnych `[x, z]` są liczone od narożnika formatki w tej samej lokalnej osi na obu stronach. Wymiary operacji są podane w cm.
+
+| `type` | Dodatkowe pola |
+| --- | --- |
+| `circle` | `center`, `diameter` |
+| `rectangle` | `corner`, `width` w osi X, `height` w osi Z |
+| `polygon` | `points` w kolejności dookoła obrysu, bez powtórzenia pierwszego punktu na końcu |
+| `groove` | `start`, `end`, `width`, `count`, `spacing`. Powtórzenia są przesunięte od pierwszego rowka w kierunku prostopadłym `[-Δz, Δx]`. Dla jednego rowka `spacing` wynosi `0`. |
+
+Obróbka może wychodzić poza krawędź formatki. Geometria uwzględnia część operacji wspólną z płytą. Wynik musi pozostać jedną częścią. Rozkrój używa wymiarów formatki sprzed obróbki.
+
+CUBI 28 dodaje opcjonalną tablicę `booleanMachining`. Operacje są wykonywane w kolejności zapisu, po wykonaniu wszystkich operacji z `machining`. Każdy wpis zawiera:
+
+- `mode` o wartości `subtract` (odjęcie) lub `intersect` (część wspólna).
+- `label` z nazwą narzędzia wyświetlaną w edytorze.
+- `position` i `rotation` narzędzia względem lokalnego układu płyty. Współrzędne są w cm, a obrót jest zapisany jako kwaternion.
+- `tool` z kopią geometrii narzędzia. Dla `basicShape` zawiera `type`, `shape` i `dimensions`. Dla `basicBoard` zawiera `type`, `dimensions` oraz istniejące tablice `machining` i `booleanMachining`.
+
+Kopia pozwala odtworzyć wynik po zmianie położenia, edycji lub usunięciu narzędzia ze sceny. Operacja wymaga wspólnej objętości obu brył. Wynik płyty musi pozostać jedną częścią, a cała definicja płyty może zawierać do 100 operacji boolowskich wraz z obróbkami zagnieżdżonych narzędzi.
+
+### Obiekt `basicShape`
+
+CUBI 28 zapisuje kształt podstawowy z polami `type` o wartości `basicShape`, `shape`, `dimensions`, `position`, `rotation` i `hiddenParts`. Wymiary są podane w cm. Punkt lokalny `[0, 0, 0]` leży pośrodku podstawy, a dla kuli w jej najniższym punkcie. Klucze sceny `root` i `shape` służą do przypisywania materiałów i widoczności. Kształty podstawowe nie są formatkami rozkroju.
+
+| `shape` | `dimensions` |
+| --- | --- |
+| `box` | `length` w osi X, `width` w osi Z, `height` w osi Y |
+| `sphere` | `diameter` |
+| `cylinder` | `diameter`, `height` w osi Y |
+| `cone` | `diameter` podstawy, `height` w osi Y |
+
+### Usunięte części
+
+CUBI 29 dodaje opcjonalne pole `removedParts` do obiektów `room`, `cabinet` i `plinth`. Zawiera unikalne klucze usuniętych części sceny, np. `walls/north`, `body/left` lub `segments/0`. Usunięcie grupy usuwa całą jej zawartość. Części z tej listy znikają z drzewa, widoków i rozkroju po odtworzeniu projektu.
+
+### Obiekt `externalObject`
+
+CUBI 31 zapisuje importowane modele DAE i OBJ jako statyczne siatki. Rekord zawiera `type`, `name`, `assetId`, `size`, `position`, `rotation` i `hiddenParts`. `size` to największy wymiar siatki w jednostce `unit`. Punktem odniesienia pozycji jest środek podstawy modelu. Materiały sceny można przypisać do klucza `root` lub `mesh`.
+
+Siatka znajduje się w osobnym wpisie `models/<assetId>.bin`. Identyfikator składa się z 32 małych znaków szesnastkowych. Wpis zawiera trzy równej długości bloki liczb Float32 w porządku little-endian. Są to kolejno znormalizowane pozycje XYZ, normalne XYZ i kolory RGB w liniowej przestrzeni barw. Każde trzy kolejne wierzchołki tworzą trójkąt. Pozycje używają zakresów X i Z od −0,5 do 0,5 oraz Y od 0 do 1. Ich przemnożenie przez `size` daje lokalne współrzędne w jednostce projektu. Odtworzenie projektu korzysta z osadzonej siatki, także po przeniesieniu archiwum.

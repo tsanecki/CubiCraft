@@ -95,7 +95,7 @@ test('CUBI roundtrip with dimensions preserves materials and both countertop rad
   const objects = [top, defaultCountertop(), measurement];
   await files.writeProject(file, objects);
   const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
-  assert.equal(JSON.parse(json).version, 17);
+  assert.equal(JSON.parse(json).version, 30);
   assert.deepEqual(await files.readProject(file), objects);
 });
 
@@ -136,7 +136,7 @@ test('reject invalid scopes, styles and new attributes in legacy projects', () =
   }
 });
 
-test('CUBI 18 stores both local and global dimensions with independent styles', async t => {
+test('CUBI stores both local and global dimensions with independent styles', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-styles-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'styles.cubi');
@@ -148,7 +148,7 @@ test('CUBI 18 stores both local and global dimensions with independent styles', 
     makeDimension(measurement.a, measurement.b, styles[2], null)];
   await files.writeProject(file, objects);
   const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
-  assert.equal(JSON.parse(json).version, 18);
+  assert.equal(JSON.parse(json).version, 30);
   assert.deepEqual(await files.readProject(file), objects);
 });
 
@@ -182,7 +182,7 @@ test('orthographic and perspective offsets scale with zoom, keeping the measured
   }
 });
 
-test('CUBI 19 stores extension patterns and signed offsets, including previous measurements', async t => {
+test('CUBI stores extension patterns and signed offsets, including previous measurements', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-offset-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'offset.cubi');
@@ -195,7 +195,7 @@ test('CUBI 19 stores extension patterns and signed offsets, including previous m
   objects.push(makeDimension(measurement.a, measurement.b, legacy, null));
   await files.writeProject(file, objects);
   const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
-  assert.equal(JSON.parse(json).version, 19);
+  assert.equal(JSON.parse(json).version, 30);
   assert.deepEqual(await files.readProject(file), objects);
   assert.throws(() => validateProject({format:'cubicraft',version:18,objects}));
   for (const offsetCm of [NaN, Infinity, '0', 100001, null]) {
@@ -206,7 +206,7 @@ test('CUBI 19 stores extension patterns and signed offsets, including previous m
   assert.equal(initialStyles(legacy)[0].extension, 'solid');
 });
 
-test('CUBI 20 persists hidden units alongside older styles and materials', async t => {
+test('CUBI persists hidden units alongside older styles and materials', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-units-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'units.cubi');
@@ -218,7 +218,7 @@ test('CUBI 20 persists hidden units alongside older styles and materials', async
   const objects = [top, hidden, visible];
   await files.writeProject(file, objects);
   const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
-  assert.equal(JSON.parse(json).version, 20);
+  assert.equal(JSON.parse(json).version, 30);
   const reloaded = await files.readProject(file);
   assert.deepEqual(reloaded, objects);
   assert.equal(dimensionLabel(reloaded[1], reloaded[1].style.unit, reloaded[1].style.showUnit), '0,6');
@@ -229,7 +229,7 @@ test('CUBI 20 persists hidden units alongside older styles and materials', async
   }
 });
 
-test('CUBI 21 preserves numeric and free-text overrides with their independent styles', async t => {
+test('CUBI preserves numeric and free-text overrides with their independent styles', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-labels-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = join(dir, 'labels.cubi');
@@ -244,7 +244,7 @@ test('CUBI 21 preserves numeric and free-text overrides with their independent s
   const objects = [numeric, custom, automatic];
   await files.writeProject(file, objects);
   const json = new TextDecoder().decode(unzipSync(await readFile(file))['project.json']);
-  assert.equal(JSON.parse(json).version, 21);
+  assert.equal(JSON.parse(json).version, 30);
   const loaded = await files.readProject(file);
   assert.deepEqual(loaded, objects);
   assert.deepEqual(loaded.map(item => dimensionDisplayLabel(item)), ['0', 'Do sprawdzenia', '600 mm']);

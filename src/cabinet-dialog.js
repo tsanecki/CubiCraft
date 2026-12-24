@@ -1,3 +1,4 @@
+import { displayLength, readLength } from './display-units.js';
 import { cabinetIssue, cabinetLegLayout, defaultCabinet, jointTypes, marginEdges, railEnds } from './project-data.mjs';
 import { setupCabinetFront } from './cabinet-front-dialog.js';
 import { setupCabinetDiagrams } from './cabinet-diagram.js';
@@ -13,7 +14,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
   const sidePreview = dialog.querySelector('#cabinetSidePreview');
   const tabs = Array.from(dialog.querySelectorAll('[role="tab"]'));
   const field = (name) => form.elements.namedItem(name);
-  const number = (name) => field(name).valueAsNumber;
+  const number = name => readLength(field(name));
   const value = (name) => field(name).value;
   let onSave;
   let original;
@@ -97,7 +98,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
     const back = backPanel();
     const legLayout = cabinetLegLayout({
       dimensions: { width: number('width'), height, depth },
-      boardThickness: cm('boardThickness', original.boardThickness),
+      boardThickness: number('boardThickness'),
       front, back, legHeight, legInsets: readLegInsets()
     });
     redraw({
@@ -114,13 +115,8 @@ export function setupCabinetDialog(dialog, editEquipment) {
     });
   }
 
-  function cm(name, stored) {
-    const millimeters = number(name);
-    return stored !== undefined && millimeters === stored * 10 ? stored : millimeters / 10;
-  }
-
-  function readMargins(prefix, previous) {
-    return Object.fromEntries(marginEdges.map((edge) => [edge, cm(prefix + capital(edge), previous?.[edge])]));
+  function readMargins(prefix) {
+    return Object.fromEntries(marginEdges.map(edge => [edge, number(prefix + capital(edge))]));
   }
 
   function panel(name) {
@@ -137,9 +133,9 @@ export function setupCabinetDialog(dialog, editEquipment) {
   function backPanel() {
     const type = value('back');
     if (type === 'none') return { type };
-    const back = { type, thickness: cm('backThickness', original.back.thickness) };
+    const back = { type, thickness: number('backThickness') };
     if (type === 'overlay') {
-      back.margins = readMargins('backMargin', original.back.margins);
+      back.margins = readMargins('backMargin');
       back.toFloor = !field('floorBack').disabled && field('floorBack').checked;
     }
     return back;
@@ -147,8 +143,8 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function frontPanel() {
     return {
-      thickness: cm('frontThickness', original.front.thickness),
-      bodyGap: cm('frontBodyGap', original.front.bodyGap),
+      thickness: number('frontThickness'),
+      bodyGap: number('frontBodyGap'),
       division: frontEditor.read(),
       toFloor: !field('floorFront').disabled && field('floorFront').checked
     };
@@ -156,8 +152,8 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function readLegInsets() {
     if (value('legs') !== 'with') return original.legInsets;
-    const front = cm('legInsetFront', initialLegInsets.front);
-    const rear = cm('legInsetRear', initialLegInsets.rear);
+    const front = number('legInsetFront');
+    const rear = number('legInsetRear');
     if (original.legHeight > 0 && !original.legInsets
       && front === initialLegInsets.front && rear === initialLegInsets.rear) return undefined;
     return { front, rear };
@@ -168,7 +164,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
     return {
       type: 'cabinet',
       dimensions: { width: number('width'), height: number('height'), depth: number('depth') },
-      boardThickness: cm('boardThickness', original.boardThickness),
+      boardThickness: number('boardThickness'),
       legHeight: value('legs') === 'with' ? number('legHeight') : 0,
       ...(legInsets && { legInsets }),
       floorSides: floorSides(),
@@ -219,7 +215,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function writeMargins(prefix, margins) {
     if (!margins) return;
-    for (const edge of marginEdges) field(prefix + capital(edge)).value = margins[edge] * 10;
+    for (const edge of marginEdges) field(prefix + capital(edge)).value = displayLength(margins[edge]);
   }
 
   return (save, data, section = 'dimensions', frontId) => {
@@ -232,17 +228,17 @@ export function setupCabinetDialog(dialog, editEquipment) {
     frontEditor.load(original.front);
     title.textContent = data ? 'Edytuj szafkę' : 'Nowa szafka';
     submitButton.textContent = data ? 'Zapisz zmiany' : 'Wstaw szafkę';
-    for (const [name, dimension] of Object.entries(original.dimensions)) field(name).value = dimension;
-    field('boardThickness').value = original.boardThickness * 10;
-    field('frontThickness').value = original.front.thickness * 10;
-    field('frontBodyGap').value = original.front.bodyGap * 10;
+    for (const [name, dimension] of Object.entries(original.dimensions)) field(name).value = displayLength(dimension);
+    field('boardThickness').value = displayLength(original.boardThickness);
+    field('frontThickness').value = displayLength(original.front.thickness);
+    field('frontBodyGap').value = displayLength(original.front.bodyGap);
     field('back').value = original.back.type;
-    if (original.back.type !== 'none') field('backThickness').value = original.back.thickness * 10;
+    if (original.back.type !== 'none') field('backThickness').value = displayLength(original.back.thickness);
     writeMargins('backMargin', original.back.margins);
     field('legs').value = original.legHeight > 0 ? 'with' : 'none';
-    if (original.legHeight > 0) field('legHeight').value = original.legHeight;
-    field('legInsetFront').value = initialLegInsets.front * 10;
-    field('legInsetRear').value = initialLegInsets.rear * 10;
+    if (original.legHeight > 0) field('legHeight').value = displayLength(original.legHeight);
+    field('legInsetFront').value = displayLength(initialLegInsets.front);
+    field('legInsetRear').value = displayLength(initialLegInsets.rear);
     field('floorLeft').checked = original.floorSides.left;
     field('floorRight').checked = original.floorSides.right;
     field('floorFront').checked = original.front.toFloor;
@@ -252,7 +248,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       if (original[name].type !== 'rail') continue;
       for (const end of railEnds) {
         field(name + capital(end) + 'Orientation').value = original[name][end].orientation;
-        field(name + capital(end) + 'Width').value = original[name][end].width;
+        field(name + capital(end) + 'Width').value = displayLength(original[name][end].width);
       }
     }
     selectSection(section);

@@ -8,7 +8,7 @@ import { planPlinth } from '../src/plinth-layout.mjs';
 import { defaultCabinet, validateProject } from '../src/project-data.mjs';
 import { collectCutList } from '../src/cut-list.mjs';
 import { identityRotation, plinthError } from '../src/scene-object-data.mjs';
-import { disposeSceneObject } from '../src/scene-nodes.js';
+import { disposeSceneObject, removeSceneParts } from '../src/scene-nodes.js';
 import files from '../src/project-file.js';
 
 const settings = { height: 9.5, setback: 7 };
@@ -98,4 +98,31 @@ test('plinth segments survive project save and appear separately in the cut list
   const item = createPlinth(data);
   t.after(() => disposeSceneObject(item));
   assert.deepEqual(collectCutList([item]).map(row => row.slice(2, 5)), [[18, 2400, 95], [18, 600, 95]]);
+});
+
+test('deleted segments persist, release only unused resources and leave space for a new plinth', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cubi-deleted-parts-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const row = [cabinet(0), cabinet(60)];
+  const plinth = obstacle(30, 22.1, 0);
+  plinth.dimensions.length = 120;
+  plinth.segments = [60, 60];
+  const objects = [...row, { ...plinth, removedParts: ['segments/0'] }];
+  const file = join(dir, 'removed.cubi');
+  await files.writeProject(file, objects);
+  assert.deepEqual(await files.readProject(file), objects);
+  assert.throws(() => validateProject({ format: 'cubicraft', version: 28, objects }), /usuniętych części/);
+
+  const item = createPlinth(plinth);
+  t.after(() => disposeSceneObject(item));
+  const [first, second] = item.group.children;
+  let freedGeometry = false, freedSharedMaterial = false;
+  first.geometry.addEventListener('dispose', () => { freedGeometry = true; });
+  second.material.addEventListener('dispose', () => { freedSharedMaterial = true; });
+  removeSceneParts(item.group, ['segments/0']);
+  assert.deepEqual(item.group.children, [second]);
+  assert.equal(freedGeometry, true);
+  assert.equal(freedSharedMaterial, false);
+  assert.equal(collectCutList([item]).length, 1);
+  assert.deepEqual(planPlinth(row[0], row, [objects[2]], settings).data.segments, [60]);
 });

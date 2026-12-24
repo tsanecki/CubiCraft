@@ -77,6 +77,11 @@ function finish(mesh, textured, surface, opaque, wallsXray) {
     material.map = map;
     material.needsUpdate = true;
   }
+  const vertexColors = !surface && mesh.material.vertexColors;
+  if (material.vertexColors !== vertexColors) {
+    material.vertexColors = vertexColors;
+    material.needsUpdate = true;
+  }
   material.color.copy(surface?.color ?? mesh.material.color);
   material.opacity = surface?.opacity ?? (wall || opaque ? 1 : mesh.material.opacity);
   if (xray) material.opacity = Math.min(material.opacity, mesh.material.opacity);

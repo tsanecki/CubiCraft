@@ -23,6 +23,20 @@ function plinthBox(data) {
     center: originOf(data).addScaledVector(axes[1], height / 2) };
 }
 
+function plinthObstacles(data) {
+  if (!data.removedParts?.length) return [plinthBox(data)];
+  const removed = new Set(data.removedParts);
+  const box = plinthBox(data);
+  let start = -box.half[0];
+  return data.segments.flatMap((length, index) => {
+    const offset = start + length / 2;
+    start += length;
+    if (removed.has('segments/' + index)) return [];
+    return [{ axes: box.axes, half: [length / 2, box.half[1], box.half[2]],
+      center: box.center.clone().addScaledVector(box.axes[0], offset) }];
+  });
+}
+
 // Find the forbidden interval along the new board using the separating axes
 // of both boxes. A zero-length cross section represents the new board's sweep.
 function intersectionInterval(section, obstacle) {
@@ -88,7 +102,7 @@ function freeSpan(left, right, initial, collisions) {
   return best;
 }
 
-export function planPlinth(seed, cabinets, plinths, { height, setback }) {
+export function planPlinth(seed, cabinets, plinths, { height, setback, limitLabel = '2800 mm' }) {
   const axes = axesOf(seed);
   const [along, up, forward] = axes;
   const thickness = seed.boardThickness;
@@ -103,7 +117,7 @@ export function planPlinth(seed, cabinets, plinths, { height, setback }) {
   const origin = originOf(seed);
   const front = seed.dimensions.depth / 2;
   const middleZ = front - setback - thickness / 2;
-  const obstacles = plinths.map(plinthBox);
+  const obstacles = plinths.flatMap(plinthObstacles);
   const section = {
     axes, half: [0, height / 2, thickness / 2],
     center: origin.clone().addScaledVector(up, height / 2).addScaledVector(forward, middleZ)
@@ -167,7 +181,7 @@ export function planPlinth(seed, cabinets, plinths, { height, setback }) {
   if (!span) return { error: 'Brak miejsca na cokół pod wybraną szafką.' };
   const { start: left, end: right } = span;
   const segments = segmentLengths(left, right, seams.sort((a, b) => a - b));
-  if (!segments) return { error: 'Nie ma styku szafek, który pozwala podzielić cokół na odcinki do 2800 mm.' };
+  if (!segments) return { error: 'Nie ma styku szafek, który pozwala podzielić cokół na odcinki do ' + limitLabel + '.' };
 
   const position = origin.addScaledVector(along, (left + right) / 2).addScaledVector(forward, middleZ);
   const data = {

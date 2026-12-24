@@ -1,3 +1,4 @@
+import { lengthUnit, setLengthUnit } from './display-units.js';
 import { dimensionDefaults, dimensionLabel, dimensionLabelLimit, initialStyles,
   validDimensionOverride, validNamedStyle } from './dimension-data.mjs';
 import { drawDimension } from './dimension-drawing.js';
@@ -18,6 +19,7 @@ export function setupStyles(dialog, select, apply) {
   const sample = dialog.querySelector('svg');
   const title = dialog.querySelector('h2');
   const chooser = dialog.querySelector('[data-styles]');
+  const unitPicker = dialog.querySelector('[data-project-unit]');
   const remove = dialog.querySelector('[data-delete]');
   const globalControls = dialog.querySelectorAll('[data-global-style]');
   const overrideLabel = dialog.querySelector('[data-dimension-label]');
@@ -50,6 +52,7 @@ export function setupStyles(dialog, select, apply) {
   function read() {
     const draft = Object.fromEntries(new FormData(form));
     draft.name = draft.name.trim();
+    draft.unit = target?.item.style.unit ?? drafts[editing].unit;
     draft.width = Number(draft.width);
     draft.font = Number(draft.font);
     draft.showUnit = showUnitField.checked;
@@ -66,7 +69,7 @@ export function setupStyles(dialog, select, apply) {
       const { a, b } = target.item;
       const text = override.value.trim();
       override.setCustomValidity(!text || validDimensionOverride(text) ? '' : 'Wpisz opis w jednym wierszu.');
-      override.placeholder = dimensionLabel({ a, b }, draft.unit, draft.showUnit);
+      override.placeholder = dimensionLabel({ a, b }, lengthUnit(), draft.showUnit);
       item = { a, b, labelOverride: text || undefined };
     } else {
       chooser.options[editing].text = draft.name;
@@ -75,7 +78,7 @@ export function setupStyles(dialog, select, apply) {
     sample.replaceChildren();
     const above = draft.side === 'above';
     const y = above ? 105 : 11;
-    drawDimension(sample, {x: 24, y}, {x: 366, y}, item, draft, { shift: above ? -46 : 46 });
+    drawDimension(sample, {x: 24, y}, {x: 366, y}, item, draft, { shift: above ? -46 : 46, unit: target ? lengthUnit() : unitPicker.value });
   }
 
   function show(index) {
@@ -85,7 +88,7 @@ export function setupStyles(dialog, select, apply) {
     write(drafts[index]);
   }
 
-  function write({ showUnit = dimensionDefaults.showUnit, extension = dimensionDefaults.extension, ...values }) {
+  function write({ showUnit = dimensionDefaults.showUnit, extension = dimensionDefaults.extension, unit, ...values }) {
     showUnitField.checked = showUnit;
     field('extension').value = extension;
     for (const [key, value] of Object.entries(values)) field(key).value = value;
@@ -140,6 +143,7 @@ export function setupStyles(dialog, select, apply) {
     styles = drafts;
     current = editing;
     dialog.close();
+    setLengthUnit(unitPicker.value);
     commit();
   };
 
@@ -157,6 +161,7 @@ export function setupStyles(dialog, select, apply) {
     legacy: defaults[0],
     open() {
       target = null;
+      unitPicker.value = lengthUnit();
       showMode(false);
       drafts = styles.map(style => ({ ...style }));
       show(current);

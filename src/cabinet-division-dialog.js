@@ -1,8 +1,10 @@
-import { divisionCount, divisionParts, interiorEdges, interiorItemsError, parseMillimeterList, zeroInteriorMargins } from './project-data.mjs';
+import { displayLength, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
+import { divisionCount, divisionParts, interiorEdges, interiorItemsError, zeroInteriorMargins } from './project-data.mjs';
 
 export function showDivisionDialog(item, bounds, { editEquipment, describeItem, describeSpace, onSave }) {
   const template = document.getElementById('cabinetDivisionTemplate');
   const dialog = template.content.firstElementChild.cloneNode(true);
+  syncLengthFields(dialog);
   const form = dialog.querySelector('form');
   const field = (name) => form.elements.namedItem(name);
   const find = (key) => dialog.querySelector('[data-' + key + ']');
@@ -18,7 +20,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
   }
 
   function readSizes() {
-    return parseMillimeterList(field('sizes').value, initial.sizes);
+    return readLengthList(field('sizes').value, initial.sizes);
   }
 
   function readSettings() {
@@ -28,8 +30,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
       axis: field('axis').value,
       mode,
       margins: Object.fromEntries(interiorEdges.map((edge) => {
-        const value = field(edge).valueAsNumber;
-        return [edge, value === initial.margins[edge] * 10 ? initial.margins[edge] : value / 10];
+        return [edge, readLength(field(edge))];
       })),
       ...(mode === 'equal' ? { count: field('count').valueAsNumber } : { sizes: readSizes() })
     };
@@ -131,8 +132,8 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
   field('axis').value = initial.axis;
   field('mode').value = initial.mode;
   if (initial.mode === 'equal') field('count').value = initial.count;
-  else field('sizes').value = initial.sizes.map((size) => size === '*' ? size : size * 10).join(',');
-  for (const edge of interiorEdges) field(edge).value = initial.margins[edge] * 10;
+  else field('sizes').value = writeLengthList(initial.sizes);
+  for (const edge of interiorEdges) field(edge).value = displayLength(initial.margins[edge]);
   find('net-size').textContent = describeSpace(bounds);
   render();
   document.body.append(dialog);

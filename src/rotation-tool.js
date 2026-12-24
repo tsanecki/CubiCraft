@@ -1,3 +1,4 @@
+import { displayLength, readLength } from './display-units.js';
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
@@ -5,8 +6,8 @@ import { nearestSnap } from './corner-snap.mjs';
 
 // Nominal oriented envelope: corners remain attached to the object after rotation.
 function cornersOf(item) {
-  const d = item.data.dimensions;
-  const w = d.length ?? d.width, h = d.height ?? d.thickness, depth = d.depth ?? d.width;
+  const d = item.dimensions ?? item.data.dimensions;
+  const w = d.length ?? d.width ?? d.diameter, h = d.height ?? d.thickness ?? d.diameter, depth = d.depth ?? d.width ?? d.diameter;
   item.group.updateMatrixWorld(true);
   return Array.from({length:8},(_,i)=>new THREE.Vector3(
     (i&1 ? 1 : -1)*w/2, i&2 ? h : 0, (i&4 ? 1 : -1)*depth/2
@@ -64,7 +65,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if (!selected) return;
     const e = new THREE.Euler().setFromQuaternion(selected.group.quaternion,'XYZ');
     const values = [...axes.map(a=>selected.data.position[a]),...axes.map(a=>THREE.MathUtils.radToDeg(e[a]))];
-    baseline = values.map(v=>String(Number(v.toFixed(5))));
+    baseline = values.map((value, i) => String(i < 3 ? displayLength(value) : Number(value.toFixed(5))));
     fields.forEach((field,i)=>field.value=baseline[i]);
   }
   function sync() {
@@ -111,7 +112,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   panel.addEventListener('submit',event=>{
     event.preventDefault();
     if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select' || mode==='dimension') return;
-    const values=fields.map(f=>f.valueAsNumber);
+    const values=fields.map((field, i)=>i < 3 ? readLength(field) : field.valueAsNumber);
     const p=Object.fromEntries(axes.map((a,i)=>[a,values[i]]));
     if (!values.every(Number.isFinite)||!validScenePosition(p)) return;
     const changed=i=>fields[i].value!==baseline[i];

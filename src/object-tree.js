@@ -1,3 +1,4 @@
+import { lengthUnit } from './display-units.js';
 import { acceptsMaterial, inheritedMaterial, materialType } from './material-assignments.js';
 import { libraryRecord, retainFinishes } from './view-library.js';
 import { visibleInScene } from './scene-nodes.js';
@@ -66,12 +67,13 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'object-tree-name';
-    name.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(object) : object.name;
-    name.title = name.textContent;
+    name.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(object, { ...object.style, unit: lengthUnit() }) : object.name;
+    name.title = name.textContent + ' · Delete, aby usunąć';
+    name.setAttribute('aria-keyshortcuts', 'Delete');
     name.addEventListener('click', () => select(object));
     if (canEdit(object)) {
       name.title += ' · Dwuklik lub F2, aby edytować';
-      name.setAttribute('aria-keyshortcuts', 'F2');
+      name.setAttribute('aria-keyshortcuts', 'Delete F2');
       name.addEventListener('dblclick', () => edit(object));
       name.addEventListener('keydown', (event) => {
         if (event.key === 'F2') {

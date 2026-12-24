@@ -17,7 +17,7 @@ export function boardDimensions(size, axis, flags) {
 
 // Local bounds, independent of the scene position/orientation. Multiple
 // profile slices of a single side panel share a board key and form one blank.
-function localBounds(mesh, root) {
+export function localBounds(mesh, root) {
   mesh.geometry.computeBoundingBox();
   const bounds = mesh.geometry.boundingBox.clone();
   mesh.updateMatrix();
@@ -46,7 +46,7 @@ export function collectCutList(items) {
     let first = true;
     for (const board of boards.values()) {
       const { min, max } = board.bounds;
-      const size = { x: max.x-min.x, y: max.y-min.y, z: max.z-min.z };
+      const size = board.stockSize ?? { x: max.x-min.x, y: max.y-min.y, z: max.z-min.z };
       const dimensions = boardDimensions(size, board.axis, bandingFor(data, board.key));
       if (dimensions.slice(0, 3).some(value => !Number.isFinite(value) || value <= 0)) {
         throw new Error('Nieprawidłowe wymiary formatki: ' + board.name);

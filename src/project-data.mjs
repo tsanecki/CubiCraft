@@ -3,10 +3,12 @@ import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
-import { basicBoardError, countertopError, identityRotation, plinthError, scenePositionLimit, validScenePosition, validRotation } from './scene-object-data.mjs';
+import { basicBoardError, basicShapeError, countertopError, externalObjectError, identityRotation, plinthError, scenePositionLimit, validFittedCuts, validScenePosition, validRotation } from './scene-object-data.mjs';
 
 import { materialIdPattern } from './material-data.mjs';
 import { outlineWallId, validRoomOutline } from './room-outline.mjs';
+import { isLengthUnit } from './length-units.mjs';
+import { decodeProjectLengths } from './project-units.mjs';
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const dimensionRanges = {
@@ -27,30 +29,55 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26].includes(project.version)) {
+  if ([30, 31, 32].includes(project.version)) {
+    if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
+      || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
+    const objects = decodeProjectLengths(project.objects, project.unit);
+    return validateSceneData({ format: project.format, version: 29, objects }, project.version);
+  }
+  return validateSceneData(project);
+}
+
+function validateSceneData(project, archiveVersion = 0) {
+  if (Number.isInteger(project.version) && project.version >= 15 && project.version <= 29) {
     if (!Array.isArray(project.objects)) throw new Error('Nieprawidłowa lista obiektów.');
-    // Keep the existing strict geometry schema and validate the optional
-    // per-object references separately. Missing local assets remain portable.
+    // Validate scene metadata separately from the geometry schemas.
+    const metadata = [];
     const geometry = project.objects.map(object => {
-      if (!object || !Object.hasOwn(object, 'materials')) return object;
-      if (object.type === 'dimension') throw new Error('Wymiar nie może mieć materiałów.');
-      const { materials, ...rest } = object;
-      if (!materials || typeof materials !== 'object' || Array.isArray(materials)
-        || !validHiddenParts(Object.keys(materials))
-        || !Object.values(materials).every(id => typeof id === 'string' && materialIdPattern.test(id))) {
-        throw new Error('Nieprawidłowe przypisania materiałów.');
+      const { materials, removedParts, fittedCuts, ...rest } = object ?? {};
+      const fields = {};
+      if (object && Object.hasOwn(object, 'materials')) {
+        if (object.type === 'dimension') throw new Error('Wymiar nie może mieć materiałów.');
+        if (!materials || typeof materials !== 'object' || Array.isArray(materials)
+          || !validHiddenParts(Object.keys(materials))
+          || !Object.values(materials).every(id => typeof id === 'string' && materialIdPattern.test(id))) {
+          throw new Error('Nieprawidłowe przypisania materiałów.');
+        }
+        fields.materials = materials;
       }
-      return rest;
+      if (object && Object.hasOwn(object, 'removedParts')) {
+        if (project.version < 29 || !['room', 'cabinet', 'plinth'].includes(object.type)
+          || !validHiddenParts(removedParts) || removedParts.includes('root')) {
+          throw new Error('Nieprawidłowa lista usuniętych części w formacie CUBI.');
+        }
+        fields.removedParts = removedParts;
+      }
+      if (object && Object.hasOwn(object, 'fittedCuts')) {
+        if (archiveVersion < 32 || !['cabinet', 'countertop', 'basicBoard', 'plinth'].includes(object.type)
+          || !validFittedCuts(fittedCuts)) throw new Error('Nieprawidłowa obróbka po osadzeniu obiektu.');
+        fields.fittedCuts = fittedCuts;
+      }
+      metadata.push(fields);
+      return Object.keys(fields).length ? rest : object;
     });
-    const objects = validateGeometry({ ...project, objects: geometry });
-    return objects.map((object, i) => project.objects[i].materials
-      ? { ...object, materials: project.objects[i].materials } : object);
+    const objects = validateGeometry({ ...project, objects: geometry }, archiveVersion >= 31);
+    return objects.map((object, i) => ({ ...object, ...metadata[i] }));
   }
   return validateGeometry(project);
 }
 
-function validateGeometry(project) {
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26].includes(project.version)) {
+function validateGeometry(project, allowExternalObjects) {
+  if (!Number.isInteger(project.version) || project.version < 1 || project.version > 29) {
     throw new Error('Ta wersja formatu CUBI nie jest obsługiwana.');
   }
   if (!hasFields(project, ['format', 'version', 'objects'])
@@ -58,9 +85,26 @@ function validateGeometry(project) {
     throw new Error('Projekt ma nieprawidłową listę obiektów.');
   }
   const objects = [];
+  const externalIds = new Set();
   let hasRoom = false;
   for (const object of project.objects) {
+    if (allowExternalObjects && object?.type === 'externalObject') {
+      const error = externalObjectError(object);
+      if (error) throw new Error(error);
+      if (externalIds.has(object.assetId)) throw new Error('Projekt zawiera powtórzony identyfikator siatki.');
+      externalIds.add(object.assetId);
+      objects.push(object);
+      continue;
+    }
+    if (project.version >= 28 && object?.type === 'basicShape') {
+      const error = basicShapeError(object);
+      if (error) throw new Error(error);
+      objects.push(object);
+      continue;
+    }
     if (project.version >= 26 && object?.type === 'basicBoard') {
+      if (project.version < 27 && Object.hasOwn(object, 'machining')) throw new Error('Obróbka płyty wymaga formatu CUBI 27.');
+      if (project.version < 28 && Object.hasOwn(object, 'booleanMachining')) throw new Error('Obróbka boolowska wymaga formatu CUBI 28.');
       const error = basicBoardError(object);
       if (error) throw new Error(error);
       objects.push(object);
@@ -354,17 +398,6 @@ function fitSpans(sizes, available, allowEmpty) {
   const share = remaining / flexible;
   if (allowEmpty ? remaining < -1e-8 : share <= 1e-8) return null;
   return sizes.map((size) => size === '*' ? Math.max(0, share) : size);
-}
-
-export function parseMillimeterList(value, previous = []) {
-  return value.split(',').map((part, index) => {
-    const token = part.trim();
-    if (token === '*') return token;
-    if (!/^\d+(?:\.\d+)?$/.test(token)) return NaN;
-    const millimeters = Number(token);
-    const stored = previous[index];
-    return millimeters === stored * 10 ? stored : millimeters / 10;
-  });
 }
 
 export function frontDivision(front) {

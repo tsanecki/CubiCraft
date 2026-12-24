@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { createReadStream } = require('node:fs');
 const { lstat } = require('node:fs/promises');
 const path = require('node:path');
 const { readProject, writeProject } = require('./project-file');
@@ -59,6 +60,33 @@ async function showFileError(window, message, error) {
   await dialog.showMessageBox(window, { type: 'error', message, detail: error.message });
 }
 
+handleProjectCommand('object:open', async window => {
+  try {
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Wybierz model 3D',
+      properties: ['openFile'],
+      filters: [{ name: 'Modele 3D (DAE, OBJ)', extensions: ['dae', 'obj'] }]
+    });
+    if (result.canceled || window.isDestroyed()) return null;
+    const [file] = result.filePaths;
+    const extension = path.extname(file);
+    const format = extension.slice(1).toLowerCase();
+    if (format !== 'obj' && format !== 'dae') throw new Error('Wybierz plik DAE lub OBJ.');
+    const limit = 32 * 1024 * 1024;
+    const chunks = [];
+    for await (const chunk of createReadStream(file, { end: limit })) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    if (bytes.length > limit) throw new Error('Plik modelu przekracza limit 32 MiB.');
+    const utf16 = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le'
+      : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : null;
+    const text = new TextDecoder(utf16 ?? 'utf-8', { fatal: true }).decode(bytes);
+    return { name: path.basename(file, extension), format, text };
+  } catch (error) {
+    await showFileError(window, 'Nie udało się odczytać modelu.', error);
+    return null;
+  }
+});
+
 async function chooseSavePath(window, previousPath) {
   const result = await dialog.showSaveDialog(window, {
     title: 'Zapisz projekt',
@@ -86,6 +114,7 @@ async function chooseSavePath(window, previousPath) {
 }
 
 handleProjectCommand('project:open', async (window, session) => {
+  delete session.pendingPath;
   try {
     const result = await dialog.showOpenDialog(window, {
       title: 'Otwórz projekt',
@@ -97,7 +126,7 @@ handleProjectCommand('project:open', async (window, session) => {
     const [filePath] = result.filePaths;
     const objects = await readProject(filePath);
     if (window.isDestroyed()) return null;
-    session.filePath = filePath;
+    session.pendingPath = filePath;
     return { name: path.basename(filePath), objects };
   } catch (error) {
     await showFileError(window, 'Nie udało się otworzyć projektu.', error);
@@ -105,13 +134,18 @@ handleProjectCommand('project:open', async (window, session) => {
   }
 });
 
-handleProjectCommand('project:save', async (window, session, objects, saveAs) => {
+handleProjectCommand('project:finish-open', (_window, session, opened) => {
+  if (opened === true && session.pendingPath) session.filePath = session.pendingPath;
+  delete session.pendingPath;
+});
+
+handleProjectCommand('project:save', async (window, session, objects, saveAs, unit) => {
   try {
     const filePath = !session.filePath || saveAs
       ? await chooseSavePath(window, session.filePath)
       : session.filePath;
     if (!filePath || window.isDestroyed()) return null;
-    await writeProject(filePath, objects);
+    await writeProject(filePath, objects, unit);
     if (window.isDestroyed()) return null;
     session.filePath = filePath;
     return path.basename(filePath);
@@ -135,7 +169,7 @@ handleProjectCommand('project:confirm-discard', async (window) => {
   return response === 1;
 });
 
-handleProjectCommand('export:cut-list', async (window, _session, rows) => {
+handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => {
   try {
     const { validateRows, writeCutList } = require('./cut-list-ods.cjs');
     validateRows(rows);
@@ -160,7 +194,7 @@ handleProjectCommand('export:cut-list', async (window, _session, rows) => {
         if (response !== 1) return false;
       }
     }
-    await writeCutList(target, rows);
+    await writeCutList(target, rows, unit);
     return true;
   } catch (error) {
     await showFileError(window, 'Nie udało się wyeksportować rozkroju płyt.', error);
@@ -195,9 +229,14 @@ function buildMenu() {
         { label: 'Szafka…', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendToRenderer('menu:cabinet') },
         { label: 'Blat…', click: () => sendToRenderer('menu:countertop') },
         { label: 'Płyta podstawowa…', click: () => sendToRenderer('menu:basic-board') },
+        { label: 'Kształt podstawowy…', click: () => sendToRenderer('menu:basic-shape') },
+        { label: 'Obiekt…', click: () => sendToRenderer('menu:external-object') },
         { label: 'Cokół', click: () => sendToRenderer('menu:plinth') }
       ]
     },
+    { label: 'Narzędzia', submenu: [
+      { label: 'Wsadź obiekt', click: () => sendToRenderer('menu:fit-object') }
+    ] },
     { label: 'Widok', submenu: [
       { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: false,
         click: item => {

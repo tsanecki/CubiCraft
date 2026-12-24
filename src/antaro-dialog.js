@@ -1,3 +1,4 @@
+import { formatLength, formatSize } from './display-units.js';
 import { antaroHeights, antaroOptions } from './antaro.mjs';
 
 export function showAntaroDialog(item, bounds, describeSpace, onSave) {
@@ -28,17 +29,17 @@ export function showAntaroDialog(item, bounds, describeSpace, onSave) {
     if (values.map(String).includes(String(preferred))) select.value = String(preferred);
   }
   function updateLengths(preferred) {
-    fill(length, options.filter(o => o.height === height.value).map(o => o.nominalLength), preferred, n => n+' mm');
+    fill(length, options.filter(o => o.height === height.value).map(o => o.nominalLength), preferred, n => formatLength(n, 'mm'));
     updateInfo();
   }
   function updateInfo() {
     const s = antaroHeights[height.value];
     const n = Number(length.value);
     const w = (bounds.right-bounds.left)*10;
-    info.textContent = s && n ? `Zabudowa: ${s.clearance} × ${n+3} mm; dno: ${(w-75).toFixed(1)} × ${n-24} mm; tył: ${(w-87).toFixed(1)} × ${s.back} mm. Płyta 16 mm.` : '';
+    info.textContent = s && n ? `Zabudowa: ${formatSize([s.clearance,n+3], 'mm')}; dno: ${formatSize([w-75,n-24], 'mm')}; tył: ${formatSize([w-87,s.back], 'mm')}. Płyta ${formatLength(16, 'mm')}.` : '';
     submit.disabled = !s || !n;
   }
-  fill(height, [...new Set(options.map(o => o.height))], item?.height, h => `${h} (min. ${antaroHeights[h].clearance} mm)`);
+  fill(height, [...new Set(options.map(o => o.height))], item?.height, h => `${h} (min. ${formatLength(antaroHeights[h].clearance, 'mm')})`);
   updateLengths(item?.nominalLength);
   if (!options.length) { error.hidden = false; error.textContent = 'Brak pasującego wariantu w tej przestrzeni.'; }
   height.addEventListener('change', () => updateLengths(length.value));

@@ -1,4 +1,5 @@
-import { frontDivision, marginEdges, parseMillimeterList } from './project-data.mjs';
+import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
+import { frontDivision, marginEdges } from './project-data.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu' };
@@ -8,11 +9,6 @@ function newDivision(firstCell) {
     type: 'frontDivision', id: newId(), direction: 'horizontal', sizes: ['*', '*'], gap: 0,
     margins: { top: 0, bottom: 0, left: 0, right: 0 }, cells: [firstCell, null]
   };
-}
-
-function centimeters(input, stored) {
-  const value = input.valueAsNumber;
-  return value === stored * 10 ? stored : value / 10;
 }
 
 function contains(item, id) {
@@ -114,6 +110,7 @@ export function setupCabinetFront(dialog) {
 
   function createDivision(data) {
     const element = template.content.firstElementChild.cloneNode(true);
+    syncLengthFields(element);
     const field = name => element.querySelector('[data-' + name + ']');
     const direction = field('direction');
     const sizes = field('sizes');
@@ -124,9 +121,9 @@ export function setupCabinetFront(dialog) {
     const cells = data.cells.map(createCell);
 
     direction.value = data.direction;
-    sizes.value = data.sizes.map(span => span === '*' ? span : span * 10).join(',');
-    gap.value = data.gap * 10;
-    for (const edge of marginEdges) margins[edge].value = data.margins[edge] * 10;
+    sizes.value = writeLengthList(data.sizes);
+    gap.value = displayLength(data.gap);
+    for (const edge of marginEdges) margins[edge].value = displayLength(data.margins[edge]);
 
     function updateDirection() {
       const horizontal = direction.value === 'horizontal';
@@ -134,9 +131,9 @@ export function setupCabinetFront(dialog) {
     }
 
     function updateCells() {
-      const spans = parseMillimeterList(sizes.value, data.sizes);
+      const spans = readLengthList(sizes.value, data.sizes);
       const valid = spans.every(span => span === '*' || (Number.isFinite(span) && span >= 0.001));
-      sizes.setCustomValidity(valid ? '' : 'Podaj dodatnie wymiary pól w milimetrach lub gwiazdki, oddzielone przecinkami.');
+      sizes.setCustomValidity(valid ? '' : 'Podaj dodatnie wymiary pól w ' + lengthUnit() + ' lub gwiazdki, oddzielone przecinkami.');
       if (!valid) return;
       if (list.children.length === spans.length) return;
       while (cells.length < spans.length) cells.push(createCell(null, cells.length));
@@ -157,11 +154,11 @@ export function setupCabinetFront(dialog) {
         }
       },
       read() {
-        const spans = parseMillimeterList(sizes.value, data.sizes);
+        const spans = readLengthList(sizes.value, data.sizes);
         return {
           type: 'frontDivision', id: data.id, direction: direction.value, sizes: spans,
-          gap: centimeters(gap, data.gap),
-          margins: Object.fromEntries(marginEdges.map(edge => [edge, centimeters(margins[edge], data.margins[edge])])),
+          gap: readLength(gap),
+          margins: Object.fromEntries(marginEdges.map(edge => [edge, readLength(margins[edge])])),
           cells: cells.slice(0, spans.length).map(cell => cell.read())
         };
       }

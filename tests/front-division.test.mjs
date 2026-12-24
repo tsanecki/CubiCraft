@@ -71,7 +71,7 @@ test('CUBI 22 round-trips empty fields, nested divisions and stable material key
   const materials = { 'fronts/0': 'solid-white', 'fronts/division/right': 'solid-red' };
   const objects = [{ ...data, materials }, defaultCabinet()];
   await files.writeProject(file, objects);
-  assert.equal(JSON.parse(new TextDecoder().decode(unzipSync(await readFile(file))['project.json'])).version, 22);
+  assert.equal(JSON.parse(new TextDecoder().decode(unzipSync(await readFile(file))['project.json'])).version, 30);
   assert.deepEqual(await files.readProject(file), objects);
   assert.throws(() => validateProject({format: 'cubicraft', version: 21, objects}), /CUBI 22/);
   const root = data.front.division;

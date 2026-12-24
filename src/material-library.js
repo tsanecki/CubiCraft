@@ -1,3 +1,4 @@
+import { displayLength, formatLength, formatSize, readLength, syncLengthFields } from './display-units.js';
 import { materialType } from './material-assignments.js';
 import { setupViewLibrary } from './view-library.js';
 import { materialGroups, catalogAssets, wallTextures, defaultTextureScale, filterMaterials, imageDataInfo,
@@ -84,15 +85,15 @@ function initializeMaterialLibrary(workspace,api) {
       </div>
       <p data-image-status class="modal-intro material-note" role="status"></p>
       <div class="cabinet-fields material-fields">
-        <label>Szerokość tekstury <span>mm</span><input name="widthMm" type="number" min="0.001" max="100000" step="any"></label>
-        <label>Wysokość tekstury <span>mm</span><input name="heightMm" type="number" min="0.001" max="100000" step="any"></label>
+        <label>Szerokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="widthMm" type="number" min="0.001" max="100000" step="any"></label>
+        <label>Wysokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="heightMm" type="number" min="0.001" max="100000" step="any"></label>
       </div>
       <button type="button" data-reset-scale class="outline-button">Przywróć skalę domyślną</button>
-      <p class="modal-intro material-note">Prostokąt: dłuższy bok 2800 mm, krótszy proporcjonalnie. Kwadrat: 1 px = 1 mm.</p>
+      <p class="modal-intro material-note" data-scale-note></p>
     </fieldset>
     <div class="material-preview">
-      <canvas width="360" height="240" aria-label="Podgląd materiału na powierzchni 600 na 400 milimetrów"></canvas>
-      <span>Podgląd 600 × 400 mm · szachownica pokazuje przezroczystość</span>
+      <canvas width="360" height="240"></canvas>
+      <span data-preview-note></span>
     </div>
     </div>
     <p class="form-error" data-error role="alert" hidden></p>
@@ -102,6 +103,7 @@ function initializeMaterialLibrary(workspace,api) {
     </div>
   </form>`;
   document.body.append(editor);
+  syncLengthFields(editor);
   const form=editor.querySelector('form'), field=name=>form.elements.namedItem(name);
   for(const [id,label] of Object.entries(materialGroups)) field('category').add(new Option(label,id));
   const toggle=panel.querySelector('.material-library-toggle'), heading=panel.querySelector('h2');
@@ -227,14 +229,15 @@ function initializeMaterialLibrary(workspace,api) {
   add.addEventListener('click',()=>openEditor(null));
 
   function showError(message) { error.textContent=message||''; error.hidden=!message; }
-  const numberOrNull=name=>field(name).value===''?null:field(name).valueAsNumber;
+  const numberOrNull=name=>field(name).value===''?null:readLength(field(name), 'mm');
   function draft() {
     const texture=state.texture?{...state.texture,widthMm:numberOrNull('widthMm'),heightMm:numberOrNull('heightMm')}:null;
     return { id:state.id,name:field('name').value.trim(),category:field('category').value,
       color:field('color').value.toLowerCase(),transparency:field('transparency').valueAsNumber,texture };
   }
   function setScale(scale) {
-    field('widthMm').value=scale?.widthMm??''; field('heightMm').value=scale?.heightMm??'';
+    field('widthMm').value=displayLength(scale?.widthMm??'', 'mm');
+    field('heightMm').value=displayLength(scale?.heightMm??'', 'mm');
   }
   function refreshEditor() {
     if(!state||!editor.open) return;
@@ -275,6 +278,11 @@ function initializeMaterialLibrary(workspace,api) {
     const initial=record??newMaterial(newId());
     state={id:initial.id,texture:initial.texture,image:null,imageLoading:false,imageError:'',uploading:false,saving:false,request:0};
     form.reset(); showError('');
+    const previewLabel = 'Podgląd ' + formatSize([600, 400], 'mm');
+    preview.setAttribute('aria-label', previewLabel);
+    editor.querySelector('[data-preview-note]').textContent = previewLabel + ' · szachownica pokazuje przezroczystość';
+    editor.querySelector('[data-scale-note]').textContent =
+      'Prostokąt: dłuższy bok ' + formatLength(2800, 'mm') + ', krótszy proporcjonalnie. Kwadrat: 1 px = ' + formatLength(1, 'mm') + '.';
     editor.querySelector('h2').textContent=record?'Edytuj materiał':'Nowy materiał';
     field('name').value=initial.name; field('category').value=initial.category;
     field('color').value=initial.color; field('transparency').value=initial.transparency;

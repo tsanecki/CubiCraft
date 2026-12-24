@@ -1,3 +1,4 @@
+import { lengthUnit } from './display-units.js';
 import { dimensionDisplayLabel } from './dimension-data.mjs';
 
 export function svgNode(tag, attrs = {}) {
@@ -8,7 +9,7 @@ export function svgNode(tag, attrs = {}) {
 
 const dash = { solid: 'none', dash: '9 6', dot: '0.1 6', chain: '12 5 1 5' };
 
-export function drawDimension(layer, a, b, item, style, { highlight = false, shift = 0, zoom = 1 } = {}) {
+export function drawDimension(layer, a, b, item, style, { highlight = false, shift = 0, zoom = 1, unit = lengthUnit() } = {}) {
   if (!a || !b) return;
   const distance = Math.hypot(b.x - a.x, b.y - a.y);
   if (distance < 0.5) return;
@@ -66,7 +67,7 @@ export function drawDimension(layer, a, b, item, style, { highlight = false, shi
     }
     group.append(tip);
   }
-  const text = dimensionDisplayLabel(item, style);
+  const text = dimensionDisplayLabel(item, { ...style, unit });
   const fontSize = style.font * zoom;
   let offset = (style.side === 'above' ? -1 : 1) * (fontSize * 0.65 + style.width + 3);
   // A small pane may leave less than a line of text between the edge and

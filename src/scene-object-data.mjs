@@ -1,7 +1,10 @@
 import { defaultBanding, validEdgeBanding } from './edge-banding-data.mjs';
+import { boardMachining } from './board-machining.mjs';
+import { externalAssetId } from './external-mesh-data.mjs';
 
 // Scene units are centimetres; rotations are unit quaternions.
 export const scenePositionLimit = 10000;
+export const minExternalObjectSize = 0.001;
 export const maxPlinthSegment = 280;
 export const identityRotation = () => ({ x: 0, y: 0, z: 0, w: 1 });
 
@@ -47,17 +50,121 @@ export function defaultBasicBoard() {
   };
 }
 
+export const basicShapeNames = {
+  box: 'Prostopadłościan', sphere: 'Kula', cylinder: 'Walec', cone: 'Stożek'
+};
+
+export const basicShapeDimensions = {
+  box: { length: 30, width: 30, height: 30 },
+  sphere: { diameter: 30 },
+  cylinder: { diameter: 30, height: 30 },
+  cone: { diameter: 30, height: 30 }
+};
+
+export function defaultBasicShape() {
+  return {
+    type: 'basicShape', shape: 'box', dimensions: { ...basicShapeDimensions.box },
+    position: { x: 0, y: 0, z: 0 }, rotation: identityRotation(), hiddenParts: []
+  };
+}
+
+function validShapeDimensions(shape, dimensions) {
+  return Object.hasOwn(basicShapeDimensions, shape)
+    && hasFields(dimensions, Object.keys(basicShapeDimensions[shape]))
+    && Object.values(dimensions).every(value => inRange(value, 0.1, 2000));
+}
+
+export function basicShapeError(data) {
+  if (!hasFields(data, Object.keys(defaultBasicShape())) || data.type !== 'basicShape'
+    || !validShapeDimensions(data.shape, data.dimensions)
+    || !validScenePosition(data.position) || !validRotation(data.rotation) || !validHiddenParts(data.hiddenParts)) {
+    return 'Nieprawidłowe wymiary, położenie lub obrót kształtu podstawowego.';
+  }
+  return '';
+}
+
+export function externalObjectError(data) {
+  if (!hasFields(data, ['type', 'assetId', 'name', 'size', 'position', 'rotation', 'hiddenParts'])
+    || data.type !== 'externalObject' || typeof data.assetId !== 'string' || !externalAssetId.test(data.assetId)
+    || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 255 || /[\x00-\x1f\x7f]/.test(data.name)
+    || !inRange(data.size, minExternalObjectSize, scenePositionLimit)
+    || !validScenePosition(data.position) || !validRotation(data.rotation) || !validHiddenParts(data.hiddenParts)) {
+    return 'Nieprawidłowa nazwa, skala lub położenie importowanego obiektu.';
+  }
+  return '';
+}
+
+export function validFittedCuts(operations) {
+  return Array.isArray(operations) && Array.from(operations).every(operation => {
+    if (!hasFields(operation, ['label', 'position', 'rotation', 'tool'])
+      || typeof operation.label !== 'string' || !operation.label.trim() || operation.label.length > 255
+      || !hasFields(operation.position, ['x', 'y', 'z'])
+      || !Object.values(operation.position).every(value => inRange(value, -3 * scenePositionLimit, 3 * scenePositionLimit))
+      || !validRotation(operation.rotation)) return false;
+    const { tool } = operation;
+    if (tool?.type === 'basicShape') {
+      return hasFields(tool, ['type', 'shape', 'dimensions']) && validShapeDimensions(tool.shape, tool.dimensions);
+    }
+    return tool?.type === 'externalObject' && hasFields(tool, ['type', 'assetId', 'size'])
+      && typeof tool.assetId === 'string' && externalAssetId.test(tool.assetId)
+      && inRange(tool.size, minExternalObjectSize, scenePositionLimit);
+  });
+}
+
+function validBasicBoardDimensions(d) {
+  return hasFields(d, ['length', 'width', 'thickness']) && inRange(d.length, 1, 2000)
+    && inRange(d.width, 1, 2000) && inRange(d.thickness, 0.1, 200);
+}
+
+function machiningError(dimensions, machining) {
+  try { return boardMachining(dimensions, machining).error ?? ''; }
+  catch { return 'Nie udało się obliczyć obróbek. Sprawdź kształt i położenie wycięć.'; }
+}
+
+function validBooleanMachining(operations, budget) {
+  return Array.isArray(operations) && Array.from(operations).every(operation => {
+    if (--budget.remaining < 0 || !hasFields(operation, ['mode', 'label', 'position', 'rotation', 'tool'])
+      || !['subtract', 'intersect'].includes(operation.mode)
+      || typeof operation.label !== 'string' || !operation.label.trim() || operation.label.length > 100
+      || !hasFields(operation.position, ['x', 'y', 'z'])
+      || !Object.values(operation.position).every(value => inRange(value, -3 * scenePositionLimit, 3 * scenePositionLimit))
+      || !validRotation(operation.rotation)) return false;
+    const { tool } = operation;
+    if (tool?.type === 'basicShape') {
+      return hasFields(tool, ['type', 'shape', 'dimensions']) && validShapeDimensions(tool.shape, tool.dimensions);
+    }
+    if (tool?.type !== 'basicBoard' || !validBasicBoardDimensions(tool.dimensions)) return false;
+    const fields = ['type', 'dimensions'];
+    if (Object.hasOwn(tool, 'machining')) fields.push('machining');
+    if (Object.hasOwn(tool, 'booleanMachining')) fields.push('booleanMachining');
+    return hasFields(tool, fields)
+      && (!Object.hasOwn(tool, 'machining') || !machiningError(tool.dimensions, tool.machining))
+      && (!Object.hasOwn(tool, 'booleanMachining') || validBooleanMachining(tool.booleanMachining, budget));
+  });
+}
+
 export function basicBoardError(data) {
-  if (!hasFields(data, Object.keys(defaultBasicBoard())) || data.type !== 'basicBoard') {
+  const fields = Object.keys(defaultBasicBoard());
+  const machined = data && Object.hasOwn(data, 'machining');
+  if (machined) fields.push('machining');
+  const boolean = data && Object.hasOwn(data, 'booleanMachining');
+  if (boolean) fields.push('booleanMachining');
+  if (!hasFields(data, fields) || data.type !== 'basicBoard') {
     return 'Nieprawidłowe dane płyty podstawowej.';
   }
   const { dimensions: d } = data;
-  if (!hasFields(d, ['length', 'width', 'thickness']) || !inRange(d.length, 1, 2000)
-    || !inRange(d.width, 1, 2000) || !inRange(d.thickness, 0.1, 200)) {
+  if (!validBasicBoardDimensions(d)) {
     return 'Podaj poprawne wymiary płyty.';
   }
   if (!validScenePosition(data.position) || !validRotation(data.rotation)) return 'Nieprawidłowe położenie lub obrót płyty.';
   if (!validEdgeBanding(data.edgeBanding) || !validHiddenParts(data.hiddenParts)) return 'Nieprawidłowe dane części płyty.';
+  if (machined) {
+    const error = machiningError(d, data.machining);
+    if (error) return error;
+  }
+  if (boolean && !validBooleanMachining(data.booleanMachining, { remaining: 100 })) {
+    return 'Nieprawidłowe dane obróbki boolowskiej lub przekroczony limit 100 operacji wraz z obróbkami narzędzi.';
+  }
   return '';
 }
 
