@@ -378,6 +378,8 @@ button:disabled { opacity: .6; cursor: default; }
 .cabinet-diagram .diagram-leg { fill: #8c9fb4; }
 .cabinet-diagram .diagram-floor { stroke: #667e9a; stroke-width: 1; }
 .cabinet-diagram .diagram-front { fill: #79b4ab; }
+.cabinet-diagram .diagram-front-body { fill: none; stroke: #667e9a; stroke-dasharray: 4 3; }
+.cabinet-diagram .diagram-front-leaf { stroke: #35414b; stroke-width: 1.5; }
 .cabinet-diagram .diagram-front-extension { fill: none; stroke: #79b4ab; stroke-dasharray: 4 3; }
 .cabinet-diagram .diagram-back { fill: #e4ad85; }
 .cabinet-diagram .diagram-back-extension { fill: none; stroke: #e4ad85; stroke-dasharray: 4 3; }

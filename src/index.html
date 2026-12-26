@@ -589,6 +589,7 @@
                 <label>Grubość frontów <span data-length-unit>mm</span><input data-length="mm" name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
                 <label>Odstęp frontów od korpusu <span data-length-unit>mm</span><input data-length="mm" name="frontBodyGap" type="number" min="0" max="20000" step="any" value="0" required></label>
               </div>
+              <svg id="cabinetFrontPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="img" aria-label="Podgląd układu frontów"></svg>
               <div data-front-editor></div>
               <template id="frontDivisionTemplate">
                 <fieldset class="front-division">
@@ -603,7 +604,7 @@
                     <label><strong data-sizes-label>Szerokości pól</strong> <span data-length-unit>mm</span><input data-sizes type="text" data-length-example="300,*" spellcheck="false" required></label>
                     <label>Odstęp między polami <span data-length-unit>mm</span><input data-length="mm" data-gap type="number" min="0" max="20000" step="any" required></label>
                   </div>
-                  <p class="panel-note">Oddziel wymiary pól przecinkami. Gwiazdki dzielą pozostałe miejsce po równo.</p>
+                  <p class="panel-note">Oddziel wymiary pól przecinkami. Gwiazdki dzielą pozostałe miejsce po równo. Puste pole nie tworzy frontu; przy odstępie 0 fronty stykają się.</p>
                   <fieldset>
                     <legend>Marginesy podziału</legend>
                     <div class="cabinet-fields">

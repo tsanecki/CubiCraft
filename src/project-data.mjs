@@ -266,6 +266,9 @@ export function zeroInteriorMargins() {
   return { ...zeroMargins(), front: 0, rear: 0 };
 }
 
+// Model lengths are stored in centimetres (0.2 cm = 2 mm).
+export const defaultFrontGap = 0.2;
+
 export function defaultCabinet() {
   return {
     type: 'cabinet',
@@ -275,7 +278,7 @@ export function defaultCabinet() {
     floorSides: { left: false, right: false },
     joints: { topLeft: 'side', topRight: 'side', bottomLeft: 'side', bottomRight: 'side' },
     front: {
-      thickness: 1.8, margins: zeroMargins(), innerGap: 0, bodyGap: 0,
+      thickness: 1.8, margins: zeroMargins(), innerGap: defaultFrontGap, bodyGap: 0,
       direction: 'horizontal', sizes: ['*'], toFloor: false
     },
     top: { type: 'full' },

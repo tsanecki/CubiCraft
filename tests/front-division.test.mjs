@@ -81,3 +81,18 @@ test('CUBI 22 round-trips empty fields, nested divisions and stable material key
   root.margins.right = 100;
   assert.equal(cabinetIssue(data).section, 'front');
 });
+
+test('new cabinets use a 2 mm front gap while explicit zero gaps remain unchanged', () => {
+  const data = defaultCabinet();
+  assert.equal(data.front.innerGap, 0.2);
+  assert.equal(frontLayout(data).cells[0].width, 60);
+  data.front.sizes = ['*', '*'];
+  const gap = () => {
+    const [left, right] = frontLayout(data).cells;
+    return right.x - right.width / 2 - (left.x + left.width / 2);
+  };
+  assert.ok(Math.abs(gap() - 0.2) < 1e-10);
+  data.front.innerGap = 0;
+  assert.ok(Math.abs(gap()) < 1e-10);
+  assert.equal(frontDivision(data.front).gap, 0);
+});

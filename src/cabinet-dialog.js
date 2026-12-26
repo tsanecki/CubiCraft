@@ -25,6 +25,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   const redraw = setupCabinetDiagrams({
     layout: dialog.querySelector('#cabinetLayoutPreview'),
+    fronts: dialog.querySelector('#cabinetFrontPreview'),
     legs: dialog.querySelector('#cabinetLegsPreview'),
     side: sidePreview
   }, (name) => {
@@ -106,6 +107,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       floorSides: floorSides(),
       legHeight,
       height,
+      width: number('width'),
       depth, front, back, legLayout,
       canExtendBack,
       verticalFrontRails: {

@@ -1,12 +1,12 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
-import { frontDivision, marginEdges } from './project-data.mjs';
+import { defaultFrontGap, frontDivision, marginEdges } from './project-data.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu' };
 
 function newDivision(firstCell) {
   return {
-    type: 'frontDivision', id: newId(), direction: 'horizontal', sizes: ['*', '*'], gap: 0,
+    type: 'frontDivision', id: newId(), direction: 'horizontal', sizes: ['*', '*'], gap: defaultFrontGap,
     margins: { top: 0, bottom: 0, left: 0, right: 0 }, cells: [firstCell, null]
   };
 }

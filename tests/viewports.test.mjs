@@ -160,3 +160,32 @@ test('preview respects library scale, opacity and offline catalog color', () => 
   assert.ok(offline.color.equals(new THREE.Color(catalogAssets[record.texture.catalogId].fallback)));
   finish.map.dispose();
 });
+
+test('textured 3D views outline each visible front even without a gap, but photo views do not', () => {
+  const data = defaultCabinet();
+  data.front.sizes = ['*', '*'];
+  data.front.innerGap = 0;
+  const cabinet = createCabinet(data);
+  const scene = new THREE.Scene();
+  scene.add(cabinet.group);
+  const lookup = () => null;
+  try {
+    for (const type of ['orbit', 'axon']) {
+      const view = { type, detail: 'texture' };
+      const display = displayScene(scene, view, null, lookup);
+      const fronts = display.objects.filter(item => surfaceSlot(item.object) === 'front');
+      assert.equal(fronts.length, 2);
+      assert.ok(fronts.every(item => item.edges?.isLineSegments));
+      assert.equal(display.lines.children.length, 2);
+      assert.ok(display.objects.filter(item => surfaceSlot(item.object) !== 'front').every(item => !item.edges));
+
+      const photo = displayScene(scene, { ...view, detail: 'photo' }, null, lookup);
+      assert.equal(photo.lines.children.length, 0);
+    }
+    cabinet.frontGroup.children[0].visible = false;
+    const display = displayScene(scene, { type: 'orbit', detail: 'texture' }, null, lookup);
+    assert.equal(display.lines.children.length, 1);
+  } finally {
+    disposeCabinet(cabinet);
+  }
+});

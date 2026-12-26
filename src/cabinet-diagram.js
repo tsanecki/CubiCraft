@@ -1,4 +1,4 @@
-import { cornerNames, jointTypes, frontBounds, overlayBackBounds } from './project-data.mjs';
+import { cornerNames, jointTypes, frontBounds, frontLayout, overlayBackBounds } from './project-data.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
@@ -93,7 +93,49 @@ function drawSide(svg, { height, depth, legHeight, legLayout, floorSides, front,
   }
 }
 
-export function setupCabinetDiagrams({ layout, legs, side }, onJoint) {
+// Render actual leaf rectangles (including negative margins and empty cells).
+function drawFronts(svg, { width, height, legHeight, front }) {
+  svg.replaceChildren();
+  const layout = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+    ? frontLayout({ dimensions: { width, height }, legHeight, front }) : null;
+  if (!layout) {
+    const message = element('text', { class: 'diagram-caption', x: 170, y: 113, 'text-anchor': 'middle' });
+    message.textContent = 'Nieprawidłowe wymiary lub podział frontów';
+    svg.append(message);
+    return;
+  }
+  const panels = [];
+  function collect(division) {
+    for (const cell of division.cells) {
+      if (!cell) continue;
+      if (cell.type === 'frontDivision') collect(cell);
+      else panels.push(cell);
+    }
+  }
+  collect(layout);
+  let left = -width / 2, right = width / 2, bottom = 0, top = height;
+  for (const panel of panels) {
+    left = Math.min(left, panel.x - panel.width / 2);
+    right = Math.max(right, panel.x + panel.width / 2);
+    bottom = Math.min(bottom, panel.y - panel.height / 2);
+    top = Math.max(top, panel.y + panel.height / 2);
+  }
+  const scale = Math.min(308 / (right - left), 194 / (top - bottom));
+  const x = value => 170 + (value - (left + right) / 2) * scale;
+  const y = value => 113 - (value - (bottom + top) / 2) * scale;
+  svg.append(element('rect', {
+    class: 'diagram-front-body', x: x(-width / 2), y: y(height),
+    width: width * scale, height: (height - legHeight) * scale
+  }));
+  for (const panel of panels) {
+    svg.append(element('rect', {
+      class: 'diagram-front diagram-front-leaf', x: x(panel.x - panel.width / 2),
+      y: y(panel.y + panel.height / 2), width: panel.width * scale, height: panel.height * scale
+    }));
+  }
+}
+
+export function setupCabinetDiagrams({ layout, fronts, legs, side }, onJoint) {
   const shapes = element('g', { 'aria-hidden': 'true' });
   layout.append(shapes);
   const controls = cornerNames.map((name, index) => {
@@ -115,7 +157,7 @@ export function setupCabinetDiagrams({ layout, legs, side }, onJoint) {
     return { control, label };
   });
 
-  return ({ joints, floorSides, legHeight, legLayout, verticalFrontRails, height, depth, front, back, canExtendBack }) => {
+  return ({ joints, floorSides, legHeight, legLayout, verticalFrontRails, width, height, depth, front, back, canExtendBack }) => {
     const heights = {
       top: verticalFrontRails.top ? 28 : thickness,
       bottom: verticalFrontRails.bottom ? 28 : thickness
@@ -130,6 +172,7 @@ export function setupCabinetDiagrams({ layout, legs, side }, onJoint) {
     });
     draw(legs, { joints, heights: { top: 0, bottom: heights.bottom }, floorSides },
       { top: 83, bottom: legHeight > 0 ? 39 : 0, origin: 108, showTop: false });
+    drawFronts(fronts, { width, height, legHeight, front });
     drawSide(side, { height, depth, legHeight, legLayout, floorSides, front, back, canExtendBack });
   };
 }

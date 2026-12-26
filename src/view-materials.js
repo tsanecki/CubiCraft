@@ -58,6 +58,7 @@ const depth = new THREE.MeshBasicMaterial({
   colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 3
 });
 const solid = new THREE.LineBasicMaterial({ color: 0xc9dff5, depthWrite: false });
+const frontOutline = new THREE.LineBasicMaterial({ color: 0x35414b, depthWrite: false });
 const masked = new THREE.LineDashedMaterial({
   color: 0x93afca, transparent: true, opacity: 0.45, depthWrite: false,
   depthFunc: THREE.GreaterDepth, dashSize: 4, gapSize: 4
@@ -153,13 +154,15 @@ export function displayScene(source, view, room, lookup = viewFinish) {
     mesh.matrix.copy(object.matrixWorld);
     scene.add(mesh);
     let edges;
-    if (plan) {
+    // Textured 3D views otherwise omit the source outlines entirely. Keep the
+    // front seams visible even when the real gap is zero, but not in photos.
+    if (plan || (view.detail === 'texture' && slot === 'front')) {
       const geometry = geometryFor(object.geometry, 'edges', () => {
         const result = new THREE.EdgesGeometry(object.geometry);
         new THREE.LineSegments(result, solid).computeLineDistances();
         return result;
       });
-      edges = new THREE.LineSegments(geometry, solid);
+      edges = new THREE.LineSegments(geometry, plan ? solid : frontOutline);
       edges.matrixAutoUpdate = false;
       edges.matrix.copy(mesh.matrix);
       lines.add(edges);
@@ -194,7 +197,7 @@ export function drawProjection(renderer, display, view) {
       display.lines.overrideMaterial = masked;
       renderer.render(display.lines, camera);
     }
-    display.lines.overrideMaterial = solid;
+    display.lines.overrideMaterial = view.type !== 'plan' && detail === 'texture' ? frontOutline : solid;
     renderer.render(display.lines, camera);
   } finally {
     renderer.autoClear = true;
