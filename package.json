@@ -1,8 +1,9 @@
 {
   "name": "CubiCraft",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cabinet design made easy",
   "main": "src/main.js",
+  "author": "Tomasz Sanecki",
   "desktopName": "cubicraft.desktop",
   "scripts": {
     "start": "electron .",
