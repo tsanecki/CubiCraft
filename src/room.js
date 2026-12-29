@@ -23,6 +23,9 @@ function rectangularRoom({ length, width, height, wallThickness, floorThickness 
   ].map(wall => ({
     ...wall,
     inward: new THREE.Vector3(-wall.x, 0, -wall.z).normalize(),
+    innerFace: wall.alongX
+      ? [[-length / 2, Math.sign(wall.z) * width / 2], [length / 2, Math.sign(wall.z) * width / 2]]
+      : [[Math.sign(wall.x) * length / 2, -width / 2], [Math.sign(wall.x) * length / 2, width / 2]],
     geometry: new THREE.BoxGeometry(wall.alongX ? wall.span : wallThickness, height,
       wall.alongX ? wallThickness : wall.span)
   }));
@@ -51,7 +54,7 @@ function polygonRoom({ height, wallThickness, floorThickness }, outline) {
       const x = (a[0] + b[0] + wallThickness * outward[0]) / 2;
       const z = (a[1] + b[1] + wallThickness * outward[1]) / 2;
       return {
-        id: outlineWallId(i), name: 'Ściana ' + (i + 1), span, x, z,
+        id: outlineWallId(i), name: 'Ściana ' + (i + 1), span, x, z, innerFace: [a, b],
         inward: new THREE.Vector3(-outward[0], 0, -outward[1]),
         geometry: extrudedFootprint(shape, height).translate(-x, -height / 2, -z)
       };
@@ -68,7 +71,7 @@ export function createRoom(dimensions, hiddenWalls = [], outline) {
   floor.name = 'Podłoga';
   group.add(sceneNode(floor, 'floor', { section: 'room' }));
 
-  const walls = data.walls.map(({ id, name, span, x, z, geometry, inward }) => {
+  const walls = data.walls.map(({ id, name, span, x, z, geometry, inward, innerFace }) => {
     const material = new THREE.MeshStandardMaterial({
       color: wallColor, roughness: 0.5, transparent: true, opacity: 0.5, depthWrite: false
     });
@@ -83,7 +86,7 @@ export function createRoom(dimensions, hiddenWalls = [], outline) {
     );
     mesh.add(edges);
     group.add(sceneNode(mesh, 'walls/' + id, { wallId: id, wallAlong: [-inward.z, inward.x] }));
-    return { id, name, span, mesh, inward, camera: wallCamera(mesh, inward) };
+    return { id, name, span, mesh, inward, innerFace, camera: wallCamera(mesh, inward) };
   });
 
   return { dimensions, outline, group, walls };

@@ -91,6 +91,34 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .scene-tool:hover { background: #203653; }
 .scene-tool[aria-pressed="true"] { border-color: #4f9cf9; background: #203653; color: #b8dbff; }
 .scene-tool svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.dimension-tool-group { position: relative; }
+#dimensionTool { position: relative; touch-action: manipulation; }
+#dimensionTool::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+#dimensionTool svg { display: none; }
+#dimensionTool:not([data-variant]) .dimension-axis-icon, #dimensionTool[data-variant="axis"] .dimension-axis-icon,
+#dimensionTool[data-variant="free"] .dimension-free-icon, #dimensionTool[data-variant="angle"] .dimension-angle-icon,
+#dimensionTool[data-variant="series"] .dimension-series-icon { display: block; }
+.dimension-tool-options {
+  position: absolute;
+  display: flex;
+  z-index: 5;
+  top: 0;
+  left: calc(100% + 5px);
+  padding: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #080f1b99;
+}
+.dimension-tool-options[hidden] { display: none; }
 #rotateHint, #moveHint { color: #b8dbff; }
 .edge-banding-panel { margin-top: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #1c2940; }
 .edge-banding-panel > label { display: grid; gap: 5px; margin-top: 12px; font-size: 12px; }
@@ -516,12 +544,13 @@ button:disabled { opacity: .6; cursor: default; }
 #dimensionInspector dd { overflow-wrap: anywhere; }
 .dimension-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .dimension-actions button { padding: 6px 8px; font-size: 12px; }
+.dimension-exterior:not([hidden]) { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font-size: 12px; }
 #settingsModal svg { background: #111827; border-radius: 6px; margin-bottom: 14px; }
 #settingsModal .modal-actions [data-reset] { margin-right: auto; }
 
 #dimensionPanel { align-items: center; gap: 8px 18px; padding: 8px 12px; }
 #dimensionPanel label { display: flex; align-items: center; color: #cfdaea; font-size: 12px; gap: 7px; min-width: 0; }
-#dimensionLocal { margin: 0; accent-color: var(--blue); }
+#dimensionLocal, #dimensionExterior, .dimension-exterior input { margin: 0; accent-color: var(--blue); }
 #dimensionStyle { min-width: 90px; max-width: 190px; width: 14vw; }
 #dimensionStyle, #dimensionPanel button, .style-actions button, .style-actions select {
   font: 12px system-ui; margin: 0; padding: 6px 9px; min-height: 30px;

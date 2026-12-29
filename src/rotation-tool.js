@@ -36,7 +36,8 @@ const visible = item => {
   return mesh;
 };
 
-export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton, dimensionButton, dimensions,
+export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
+  dimensionButton, freeDimensionButton, angleDimensionButton, seriesDimensionButton, dimensionOptions, dimensions,
   hint, moveHint, panel, layer, getItems, canSwitch, onChange, onRedraw }) {
   const transform = new TransformControls(camera, canvas);
   // Own pointer routing: orbit controls must never handle a gizmo gesture.
@@ -57,6 +58,11 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   const targetMarker = document.createElement('span');
   targetMarker.className = 'snap-target'; layer.append(targetMarker);
   let mode = 'select', selected = null, gesture = null, target = null, baseline = [];
+  let dimensionHold, openedOnHold = false;
+  const dimensionModes = { dimension: 'axis', 'dimension-free': 'free', 'dimension-angle': 'angle', 'dimension-series': 'series' };
+  const subtools = [[freeDimensionButton, 'dimension-free'], [angleDimensionButton, 'dimension-angle'],
+    [seriesDimensionButton, 'dimension-series']];
+  const measuring = () => Boolean(dimensionModes[mode]);
   const raycaster = new THREE.Raycaster();
   const snap = held => transform.setRotationSnap(held ? Math.PI/4 : null);
   const pointer = event => {
@@ -92,26 +98,87 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (transform.object !== selected.group) transform.attach(selected.group);
       transform.enabled = true;
     } else { transform.detach(); transform.enabled = false; }
-    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate'],[dimensionButton,'dimension']])
+    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate'],...subtools])
       button.setAttribute('aria-pressed',String(mode===value));
+    dimensionButton.setAttribute('aria-pressed', String(measuring()));
+    dimensionButton.dataset.variant = dimensionModes[mode] ?? 'axis';
+    const subtool = subtools.find(([, tool]) => tool === mode)?.[0].title;
+    dimensionButton.title = subtool ? subtool + ' · Kliknij, aby przełączyć na wymiar osiowy'
+      : 'Wymiar osiowy (D) · Przytrzymaj, aby wybrać narzędzie wymiarowania';
+    dimensionButton.setAttribute('aria-label', subtool ? subtool + ' · Przełącz na wymiar osiowy' : 'Wymiar osiowy');
     hint.classList.toggle('hidden',mode!=='rotate');
     moveHint.classList.toggle('hidden',mode!=='move');
-    panel.classList.toggle('hidden',mode==='select'||mode==='dimension'||!available);
+    panel.classList.toggle('hidden',mode==='select'||measuring()||!available);
     rotationLabel.textContent = selected?.members ? 'Obrót względem wyboru XYZ (°)' : 'Obrót XYZ (°)';
     if (available) refreshFields();
     update();
   }
-  function switchTool(next) { if (!gesture && canSwitch()) { mode=next; dimensions.setActive(next==='dimension'); sync(); onRedraw(); } }
+  function closeDimensionOptions() {
+    clearTimeout(dimensionHold);
+    dimensionOptions.hidden = true;
+    dimensionButton.setAttribute('aria-expanded', 'false');
+  }
+  function openDimensionOptions() {
+    if (gesture || !canSwitch()) return false;
+    dimensionOptions.hidden = false;
+    dimensionButton.setAttribute('aria-expanded', 'true');
+    return true;
+  }
+  function switchTool(next) {
+    if (gesture || !canSwitch()) return;
+    closeDimensionOptions();
+    mode = next;
+    dimensions.setMode(dimensionModes[mode] ?? null);
+    sync();
+    onRedraw();
+  }
   selectButton.addEventListener('click',()=>switchTool('select'));
   moveButton.addEventListener('click',()=>switchTool('move'));
-  dimensionButton.addEventListener('click',()=>switchTool(mode==='dimension'?'select':'dimension'));
+  dimensionButton.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    openedOnHold = false;
+    clearTimeout(dimensionHold);
+    dimensionHold = setTimeout(() => { openedOnHold = openDimensionOptions(); }, 450);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    dimensionButton.addEventListener(type, () => clearTimeout(dimensionHold));
+  }
+  dimensionButton.addEventListener('contextmenu', event => event.preventDefault());
+  dimensionButton.addEventListener('click', event => {
+    if (openedOnHold && event.detail) {
+      openedOnHold = false;
+      return;
+    }
+    switchTool(mode === 'dimension' ? 'select' : 'dimension');
+  });
+  dimensionButton.addEventListener('keydown', event => {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowRight') && openDimensionOptions()) {
+      event.preventDefault();
+      freeDimensionButton.focus();
+    }
+  });
+  for (const [button, tool] of subtools) {
+    button.addEventListener('click', () => {
+      switchTool(tool);
+      dimensionButton.focus();
+    });
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!dimensionButton.contains(event.target) && !dimensionOptions.contains(event.target)) closeDimensionOptions();
+  });
   rotateButton.addEventListener('click',()=>switchTool('rotate'));
   window.addEventListener('keydown',event=>{
     snap(event.shiftKey);
     if (event.key==='Escape' && gesture) { finish(true); return; }
+    if (event.key === 'Escape' && !dimensionOptions.hidden) {
+      event.preventDefault();
+      closeDimensionOptions();
+      dimensionButton.focus();
+      return;
+    }
     if (event.ctrlKey||event.metaKey||event.altKey||event.shiftKey
       || event.target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
-    if(event.key==='Escape' && mode==='dimension' && canSwitch()) {
+    if(event.key==='Escape' && measuring() && canSwitch()) {
       if (!dimensions.cancel()) switchTool('select');
       return;
     }
@@ -119,7 +186,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(next) switchTool(next);
   });
   window.addEventListener('keyup',event=>snap(event.shiftKey));
-  window.addEventListener('blur',()=>{snap(false);finish();});
+  window.addEventListener('blur',()=>{closeDimensionOptions();snap(false);finish();});
   function saveTransform() {
     if (selected.members) {
       const position = selected.group.position.clone();
@@ -137,7 +204,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   }
   panel.addEventListener('submit',event=>{
     event.preventDefault();
-    if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select' || mode==='dimension') return;
+    if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select' || measuring()) return;
     const values=fields.map((field, i)=>i < 3 ? readLength(field) : field.valueAsNumber);
     const p=Object.fromEntries(axes.map((a,i)=>[a,values[i]]));
     if (!values.every(Number.isFinite)||!validScenePosition(p)) return;
@@ -158,7 +225,10 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     saveTransform();
   });
   function acquire(event,kind,extra={}) {
-    gesture={kind,id:event.pointerId,position:selected.group.position.clone(),quaternion:selected.group.quaternion.clone(),...extra};
+    const members = selected.members?.map(item => ({
+      item, position: item.group.position.clone(), quaternion: item.group.quaternion.clone()
+    }));
+    gesture={kind,id:event.pointerId,position:selected.group.position.clone(),quaternion:selected.group.quaternion.clone(),members,...extra};
     controls.enabled=false;
     canvas.setPointerCapture(event.pointerId);
     canvas.classList.add('dragging');
@@ -225,7 +295,17 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(!gesture) return;
     const old=gesture; gesture=null; target=null;
     if(old.kind==='rotate') transform.pointerUp(null);
-    if(cancel&&selected) {selected.group.position.copy(old.position);selected.group.quaternion.copy(old.quaternion);saveTransform();}
+    if (cancel && selected) {
+      selected.group.position.copy(old.position);
+      selected.group.quaternion.copy(old.quaternion);
+      for (const { item, position, quaternion } of old.members ?? []) {
+        item.group.position.copy(position);
+        item.group.quaternion.copy(quaternion);
+        writeItemPose(item);
+      }
+      writeItemPose(selected);
+      refreshFields();
+    }
     controls.enabled=true;
     onChange();
     canvas.classList.remove('dragging');

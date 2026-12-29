@@ -20,7 +20,7 @@ import { planPlinth } from './plinth-layout.mjs';
 import { setupPlinthDialog } from './plinth-dialog.js';
 import { setupEdgeBanding } from './edge-banding.js';
 import { setupRotationTool } from './rotation-tool.js';
-import { createSelectionTransform } from './selection-transform.mjs';
+import { createSelectionTransform, writeItemPose } from './selection-transform.mjs';
 import { lowestSceneY } from './scene-height.mjs';
 import { createCabinet, disposeCabinet } from './cabinet.js';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
@@ -34,6 +34,18 @@ import { applyHiddenSceneParts, disposeSceneObject, hiddenSceneParts, removeScen
 import { createRoom, disposeRoom, highlightWall } from './room.js';
 import { setupRoomDialog } from './room-dialog.js';
 import { matchOutlineWalls, outlineBounds } from './room-outline.mjs';
+import { planWallPlacement } from './wall-placement.mjs';
+import { createProjectHistory, defaultHistoryDepth, validHistoryDepth } from './project-history.mjs';
+
+const historyDepthKey = 'cubicraft.history-depth';
+
+function loadHistoryDepth() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(historyDepthKey));
+    if (validHistoryDepth(stored)) return stored;
+  } catch { /* Use the default when preferences are unavailable. */ }
+  return defaultHistoryDepth;
+}
 
 try {
   initialize();
@@ -79,6 +91,7 @@ function initialize() {
   const showExternalObjectDialog = setupExternalObjectDialog(externalObjectDialog);
   const plinthDialog = byId('plinthModal');
   const showPlinthDialog = setupPlinthDialog(plinthDialog);
+  const wallPlacementDialog = byId('wallPlacementModal');
   const plinthPickHint = byId('plinthPickHint');
   const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
   const editEquipment = setupEquipmentDialogs(shelfDialog);
@@ -155,6 +168,9 @@ function initialize() {
   let rotationTool;
   let projectName = '';
   let savedScene = '[]';
+  const history = createProjectHistory({ key: savedScene }, loadHistoryDepth());
+  let historyMenuState;
+  let replacingScene = false;
   let fileActionPending = false;
   let closeAfterFileAction = false;
   const settingsDialog = byId('settingsModal');
@@ -168,6 +184,7 @@ function initialize() {
       rebuildTree();
       inspectObject(item);
     },
+    historyDepth: { get: () => history.depth, set: setHistoryDepth },
     canUse: () => !fileActionPending && !editorsOpen()
   });
   function sceneBounds() {
@@ -255,7 +272,8 @@ function initialize() {
     byId('externalObjectPanel').classList.toggle('hidden', selectedExternalObject === null);
     byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
-    byId('panelTitle').textContent = dimension ? 'Wymiar' :
+    const measureTitle = dimension?.angle ? 'Kąt' : 'Wymiar';
+    byId('panelTitle').textContent = dimension ? measureTitle :
       collective ? selectionLabel() : movable?.group.name ?? selectedWall?.name ?? room?.group.name ?? 'Scena';
     const nameTarget = selectedRenameTarget();
     renameButton.hidden = !nameTarget;
@@ -270,7 +288,7 @@ function initialize() {
 
     const badge = byId('selectionBadge');
     badge.classList.toggle('hidden', !selectedObject);
-    badge.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(dimension, { ...dimension.style, unit: lengthUnit() }) : selectionLabel();
+    badge.textContent = dimension ? measureTitle + ' · ' + dimensionDisplayLabel(dimension, { ...dimension.style, unit: lengthUnit() }) : selectionLabel();
     if (selectedCabinet) {
       const { width, height, depth } = selectedCabinet.data.dimensions;
       byId('cabinetSize').textContent = formatSize([width, height, depth]);
@@ -322,7 +340,8 @@ function initialize() {
     }
     byId('objectTreePanel').classList.toggle('hidden', !hasObjects);
     byId('materialDropHint').hidden = !room && !sceneItems().length;
-    fileActions.updateGroupingMenu(selectedUnits.length >= 2, selectedUnits.some(isObjectGroup));
+    fileActions.updateObjectMenu(selectedUnits.length >= 2, selectedUnits.some(isObjectGroup),
+      Boolean(room?.walls.length && (movable || collective)));
     objectTree.update(selectedUnits.length ? selectedUnits : selectedObject ? [selectedObject] : []);
     dimensions.select(dimension);
     rotationTool.select(collective ?? movable);
@@ -579,6 +598,54 @@ function initialize() {
     objectTree.focus(units.at(-1));
   }
 
+  const wallPlacementForm = wallPlacementDialog.querySelector('form');
+  const wallGap = wallPlacementForm.elements.namedItem('gap');
+  const wallPlacementError = wallPlacementForm.querySelector('[data-error]');
+  for (const button of wallPlacementDialog.querySelectorAll('[data-cancel]')) {
+    button.addEventListener('click', () => wallPlacementDialog.close());
+  }
+  wallGap.addEventListener('input', () => { wallPlacementError.hidden = true; });
+
+  function showWallPlacement() {
+    if (editorsOpen() || fileActionPending || !room?.walls.length || !(collective || selectedMovable())) return;
+    setPlinthPickHint();
+    setFitHint();
+    wallPlacementError.hidden = true;
+    wallPlacementDialog.showModal();
+    wallGap.select();
+  }
+
+  wallPlacementForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!wallPlacementDialog.open || fileActionPending) return;
+    const movable = selectedMovable();
+    const units = selectedUnits.length ? selectedUnits : movable ? [movable.group] : [];
+    if (!units.length || !room?.walls.length) return;
+    const byRoot = new Map(sceneItems().map(item => [item.group, item]));
+    const placements = [];
+    const gap = readLength(wallGap);
+    for (const unit of units) {
+      const members = [];
+      unit.traverse(node => {
+        const item = byRoot.get(node);
+        if (item) members.push(item);
+      });
+      const plan = planWallPlacement(members.map(item => item.group), room, gap);
+      if (plan.error) {
+        wallPlacementError.textContent = 'Nie można ustawić „' + unit.name + '”. ' + plan.error;
+        wallPlacementError.hidden = false;
+        return;
+      }
+      members.forEach((item, index) => placements.push({ item, position: plan.positions[index] }));
+    }
+    for (const { item, position } of placements) {
+      item.group.position.copy(position);
+      writeItemPose(item);
+    }
+    wallPlacementDialog.close();
+    inspectObject(selectedObject, selectedUnits);
+  });
+
   function deleteSceneItems(items) {
     const lists = { cabinet: cabinets, countertop: countertops, basicBoard: basicBoards, basicShape: basicShapes,
       externalObject: externalObjects, plinth: plinths };
@@ -665,8 +732,9 @@ function initialize() {
     applyDisplayName(destination, source.userData.displayName);
   }
 
-  function getSceneObjects(includeMeshes = false) {
+  function getSceneObjects(includeMeshes = false, historyNodes) {
     const items = sceneItems();
+    if (historyNodes) historyNodes.push(...items);
     const objects = items.map(item => ({
       ...sceneItemData(item), ...assignments(item.group), ...removedPartsData(item),
       ...displayNameData(item.group),
@@ -675,16 +743,20 @@ function initialize() {
         fittedCuts: includeMeshes ? item.fittedCuts : item.fittedCuts.map(({ tool: { meshData, ...tool }, ...cut }) => ({ ...cut, tool }))
       })
     }));
-    if (room) objects.unshift({
-      type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts(),
-      ...(room.outline && { outline: room.outline }), ...assignments(room.group), ...removedPartsData(room),
-      ...displayNameData(room.group)
-    });
+    if (room) {
+      historyNodes?.unshift(room);
+      objects.unshift({
+        type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts(),
+        ...(room.outline && { outline: room.outline }), ...assignments(room.group), ...removedPartsData(room),
+        ...displayNameData(room.group)
+      });
+    }
     const indices = new Map(items.map(({ group }, index) => [group, index + Number(Boolean(room))]));
     function appendGroup(group) {
       const members = group.children.map(child => isObjectGroup(child) ? appendGroup(child) : indices.get(child));
       const index = objects.length;
       objects.push({ type: 'group', name: group.name, visible: group.visible, members });
+      historyNodes?.push({ group });
       return index;
     }
     for (const group of scene.children.filter(isObjectGroup)) appendGroup(group);
@@ -695,12 +767,47 @@ function initialize() {
     return JSON.stringify(getSceneObjects()) !== savedScene;
   }
 
-  function updateProjectTitle() {
-    const name = projectName || 'Projekt bez nazwy';
-    document.title = `${hasUnsavedChanges() ? '* ' : ''}${name} — CubiCraft`;
+  function captureHistoryState(key, nodes) {
+    const assets = new Map();
+    const identity = nodes.map(({ group, number, bytes, data, fittedCuts }) => {
+      // Imported mesh bytes are immutable and can be shared across history steps.
+      if (bytes) assets.set(data.assetId, bytes);
+      for (const { tool } of fittedCuts ?? []) {
+        if (tool.meshData) assets.set(tool.assetId, tool.meshData);
+      }
+      return { name: group.name, treeKey: objectTreeKey(group), number };
+    });
+    return { key, assets, identity,
+      counters: [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber] };
   }
 
-  function setRoom(object) {
+  function updateHistoryMenu() {
+    const state = Number(history.canUndo) + 2 * Number(history.canRedo);
+    if (state === historyMenuState) return;
+    historyMenuState = state;
+    fileActions.updateEditMenu(history.canUndo, history.canRedo);
+  }
+
+  function setHistoryDepth(depth) {
+    if (!validHistoryDepth(depth)) return;
+    history.setDepth(depth);
+    try { localStorage.setItem(historyDepthKey, JSON.stringify(depth)); }
+    catch { /* Session only. */ }
+    updateHistoryMenu();
+  }
+
+  function updateProjectTitle() {
+    const nodes = [];
+    const key = JSON.stringify(getSceneObjects(false, nodes));
+    if (!replacingScene && !rotationTool?.dragging) {
+      history.record(key, () => captureHistoryState(key, nodes));
+      updateHistoryMenu();
+    }
+    const name = projectName || 'Projekt bez nazwy';
+    document.title = `${key !== savedScene ? '* ' : ''}${name} — CubiCraft`;
+  }
+
+  function setRoom(object, notifyViews = true) {
     const nextRoom = object ? createRoom(object.dimensions, object.hiddenWalls, object.outline) : null;
     if (room) disposeRoom(room);
     room = nextRoom;
@@ -712,7 +819,7 @@ function initialize() {
       applyRemovedParts(room, object.removedParts);
       scene.add(room.group);
     }
-    views.roomChanged();
+    if (notifyViews) views.roomChanged();
   }
 
   function addCabinet(data, prepared) {
@@ -863,6 +970,7 @@ function initialize() {
   function editorsOpen() {
     return settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
       || basicBoardDialog.open || basicShapeDialog.open || externalObjectDialog.open || shelfDialog.open || plinthDialog.open
+      || wallPlacementDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
   }
@@ -1072,7 +1180,13 @@ function initialize() {
     inspectObject(item.group);
   }
 
-  function replaceScene(objects) {
+  function replaceScene(objects, state) {
+    const previousRoot = state && selectedObject?.isObject3D ? objectTreeKey(sceneRoot(selectedObject)) : null;
+    const previousPart = selectedObject?.userData?.sceneNode?.key;
+    const previousUnits = selectedUnits.map(objectTreeKey);
+    const roomRecord = objects.find(({ type }) => type === 'room');
+    const roomLayout = item => JSON.stringify([item?.dimensions, item?.outline, item?.removedParts]);
+    const roomChanged = !state || roomLayout(room) !== roomLayout(roomRecord);
     const prepared = new Map();
     try {
       for (const record of objects) {
@@ -1112,17 +1226,23 @@ function initialize() {
     selectedExternalObject = null;
     selectedPlinth = null;
     refreshSelectionBoxes();
-    setRoom(objects.find(({ type }) => type === 'room'));
+    setRoom(roomRecord, roomChanged);
     const add = { cabinet: addCabinet, countertop: addCountertop, plinth: addPlinth, basicBoard: addBasicBoard,
       basicShape: addBasicShape, externalObject: addExternalObject };
     const nodes = [];
     for (const [index, record] of objects.entries()) {
       if (record.type === 'group') {
         const group = addObjectGroup(record.name, record.visible);
+        if (state) group.userData.treeKey = state.identity[index].treeKey;
         const match = /^Grupa (\d{1,9})$/.exec(record.name);
         if (match) groupNumber = Math.max(groupNumber, Number(match[1]));
         group.add(...record.members.map(member => nodes[member]));
         nodes[index] = group;
+        continue;
+      }
+      if (record === roomRecord) {
+        if (state) room.group.userData.treeKey = state.identity[index].treeKey;
+        nodes[index] = room.group;
         continue;
       }
       const { materials, removedParts, meshData, fittedCuts, displayName, ...object } = record;
@@ -1131,7 +1251,16 @@ function initialize() {
       applyDisplayName(item.group, displayName);
       restoreMaterials(item.group, materials);
       if (removedParts) applyRemovedParts(item, removedParts);
+      if (state) {
+        const { name, treeKey, number } = state.identity[index];
+        item.group.name = name;
+        item.group.userData.treeKey = treeKey;
+        if (number !== undefined) item.number = number;
+      }
       nodes[index] = item.group;
+    }
+    if (state) {
+      [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber] = state.counters;
     }
     dialog.close();
     shelfDialog.close();
@@ -1142,17 +1271,61 @@ function initialize() {
     basicShapeDialog.close();
     externalObjectDialog.close();
     plinthDialog.close();
+    wallPlacementDialog.close();
     setPlinthPickHint();
     setFitHint();
     dimensions.replace(objects);
-    rebuildTree(true);
-    views.frame();
+    rebuildTree(!state);
+    if (!state) views.frame();
+    else {
+      views.refresh();
+      const byKey = new Map(nodes.filter(Boolean).map(node => [objectTreeKey(node), node]));
+      const units = previousUnits.map(key => byKey.get(key)).filter(Boolean);
+      if (units.length) {
+        inspectUnits(units);
+        return;
+      }
+      const root = byKey.get(previousRoot);
+      if (root) {
+        let selection = root;
+        root.traverse(node => { if (node.userData.sceneNode?.key === previousPart) selection = node; });
+        inspectObject(selection);
+        return;
+      }
+    }
     renderInspector();
   }
 
-  function setSavedScene(name) {
+  function restoreScene(objects, state) {
+    replacingScene = true;
+    try { replaceScene(objects, state); }
+    finally { replacingScene = false; }
+  }
+
+  function stepHistory(direction) {
+    if (fileActionPending || editorsOpen()) return;
+    try {
+      history.step(direction, state => {
+        const objects = JSON.parse(state.key);
+        for (const object of objects) {
+          if (object.type === 'externalObject') object.meshData = state.assets.get(object.assetId);
+          for (const { tool } of object.fittedCuts ?? []) {
+            if (tool.type === 'externalObject') tool.meshData = state.assets.get(tool.assetId);
+          }
+        }
+        restoreScene(objects, state);
+      });
+    } catch (error) {
+      window.alert('Nie udało się odtworzyć kroku historii. ' + error.message);
+    }
+    updateProjectTitle();
+  }
+
+  function setSavedScene(name, resetHistory = false) {
     projectName = name;
-    savedScene = JSON.stringify(getSceneObjects());
+    const nodes = [];
+    savedScene = JSON.stringify(getSceneObjects(false, nodes));
+    if (resetHistory) history.reset(captureHistoryState(savedScene, nodes));
     updateProjectTitle();
   }
 
@@ -1170,7 +1343,8 @@ function initialize() {
       externalObjectDialog.inert = true;
       plinthDialog.inert = true;
       shelfDialog.inert = true;
-      const editors = [...nestedCabinetDialogs(), ...document.querySelectorAll('#settingsModal[open], dialog[data-material-editor][open]')];
+      const editors = [...nestedCabinetDialogs(),
+        ...document.querySelectorAll('#settingsModal[open], #wallPlacementModal[open], dialog[data-material-editor][open]')];
       for (const editor of editors) editor.inert = true;
       try {
         return await action(...args);
@@ -1222,8 +1396,8 @@ function initialize() {
   async function newProject() {
     if (!await confirmProjectChanges()) return;
     await fileActions.resetProjectPath();
-    replaceScene([]);
-    setSavedScene('');
+    restoreScene([]);
+    setSavedScene('', true);
   }
 
   async function openProject(recentPath) {
@@ -1231,9 +1405,9 @@ function initialize() {
     const result = await fileActions.openProject(recentPath);
     if (!result) return;
     try {
-      replaceScene(result.objects);
+      restoreScene(result.objects);
       await fileActions.finishOpenProject(true);
-      setSavedScene(result.name);
+      setSavedScene(result.name, true);
     } catch (error) {
       await fileActions.finishOpenProject(false);
       window.alert('Nie udało się odtworzyć projektu. ' + error.message);
@@ -1311,6 +1485,8 @@ function initialize() {
     if (!editorsOpen() && !fileActionPending) dimensions.openSettings();
   });
   fileActions.onMenu('menu:new', runFileAction(newProject));
+  fileActions.onMenu('menu:undo', () => stepHistory(-1));
+  fileActions.onMenu('menu:redo', () => stepHistory(1));
   const openProjectAction = runFileAction(openProject);
   fileActions.onMenu('menu:open', openProjectAction);
   fileActions.onMenu('menu:open-recent', openProjectAction);
@@ -1327,6 +1503,7 @@ function initialize() {
   fileActions.onMenu('menu:room', showRoomDialog);
   fileActions.onMenu('menu:group', groupSelection);
   fileActions.onMenu('menu:ungroup', ungroupSelection);
+  fileActions.onMenu('menu:place-on-wall', showWallPlacement);
   fileActions.onMenu('menu:unbanded', value => { edgeBanding.setEnabled(value); views.redraw(); });
   fileActions.onMenu('menu:walls-xray', value => views.setWallsXray(value));
   fileActions.onMenu('menu:cabinet', () => {
@@ -1397,6 +1574,9 @@ function initialize() {
       rotationTool = setupRotationTool({
         scene: gizmos, camera: view.camera, canvas: view.canvas, controls: view.controls,
         dimensions, dimensionButton: byId('dimensionTool'),
+        freeDimensionButton: byId('freeDimensionTool'), dimensionOptions: byId('dimensionToolOptions'),
+        angleDimensionButton: byId('angleDimensionTool'),
+        seriesDimensionButton: byId('seriesDimensionTool'),
         selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
         hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
         layer: byId('cornerLayer'), getItems: sceneItems,
@@ -1508,6 +1688,13 @@ function initialize() {
       setFitHint();
       return;
     }
+    const key = event.key.toLowerCase();
+    if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(key)
+      && !event.target?.closest?.('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], dialog')) {
+      event.preventDefault();
+      stepHistory(key === 'y' || event.shiftKey ? 1 : -1);
+      return;
+    }
     if (event.key !== 'Delete' || event.defaultPrevented || event.repeat
       || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
       || event.target?.closest?.('input, textarea, select, [contenteditable], dialog')
@@ -1524,7 +1711,7 @@ function initialize() {
     rebuildTree();
     renderInspector();
   });
-  updateProjectTitle();
+  setSavedScene('', true);
   fileActions.onCloseRequest(requestProjectClose);
   fileActions.projectReady();
 }

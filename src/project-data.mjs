@@ -31,7 +31,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -149,7 +149,9 @@ function validateGeometry(project, archiveVersion = 0) {
       if (!validDimension(object) || (project.version < 18 && Object.hasOwn(object, 'style'))
         || (project.version < 19 && (Object.hasOwn(object, 'offsetCm') || object.style?.extension))
         || (project.version < 20 && object.style && Object.hasOwn(object.style, 'showUnit'))
-        || (project.version < 21 && Object.hasOwn(object, 'labelOverride'))) {
+        || (project.version < 21 && Object.hasOwn(object, 'labelOverride'))
+        || (archiveVersion < 42 && Object.hasOwn(object, 'axis'))
+        || (archiveVersion < 43 && Object.hasOwn(object, 'angle'))) {
         throw new Error('Nieprawidłowe dane wymiaru.');
       }
       objects.push(object);

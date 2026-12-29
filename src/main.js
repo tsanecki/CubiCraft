@@ -94,7 +94,8 @@ function createWindow() {
   mainWindow.webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       projectSession = {};
-      updateGroupingMenu(false, false);
+      updateObjectMenu(false, false, false);
+      updateEditMenu(false, false);
     }
   });
   mainWindow.webContents.on('did-finish-load', () => {
@@ -111,10 +112,17 @@ function sendToRenderer(channel, ...args) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
 }
 
-function updateGroupingMenu(canGroup, canUngroup) {
+function updateObjectMenu(canGroup, canUngroup, canPlaceOnWall) {
   const menu = Menu.getApplicationMenu();
   menu.getMenuItemById('group-objects').enabled = canGroup;
   menu.getMenuItemById('ungroup-objects').enabled = canUngroup;
+  menu.getMenuItemById('place-on-wall').enabled = canPlaceOnWall;
+}
+
+function updateEditMenu(canUndo, canRedo) {
+  const menu = Menu.getApplicationMenu();
+  menu.getMenuItemById('undo-project').enabled = canUndo;
+  menu.getMenuItemById('redo-project').enabled = canRedo;
 }
 
 function fromProjectWindow(event) {
@@ -122,9 +130,13 @@ function fromProjectWindow(event) {
     && event.senderFrame === mainWindow.webContents.mainFrame;
 }
 
-ipcMain.on('tools:grouping', (event, canGroup, canUngroup) => {
+ipcMain.on('object:menu-state', (event, canGroup, canUngroup, canPlaceOnWall) => {
   if (!fromProjectWindow(event)) return;
-  updateGroupingMenu(canGroup === true, canUngroup === true);
+  updateObjectMenu(canGroup === true, canUngroup === true, canPlaceOnWall === true);
+});
+
+ipcMain.on('edit:menu-state', (event, canUndo, canRedo) => {
+  if (fromProjectWindow(event)) updateEditMenu(canUndo === true, canRedo === true);
 });
 
 ipcMain.on('project:ready', event => {
@@ -321,6 +333,8 @@ handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => 
 function buildMenu() {
   const previous = Menu.getApplicationMenu();
   const recentNames = recentProjects.map(file => path.basename(file));
+  // The renderer handles these keys so text fields keep their own undo and redo.
+  const macMenu = process.platform === 'darwin';
   const template = [
     {
       label: 'Plik',
@@ -346,6 +360,16 @@ function buildMenu() {
         { label: 'Zakończ', role: 'quit' }
       ]
     },
+    { label: 'Edycja', submenu: [
+      { label: macMenu ? 'Cofnij (⌘Z)' : 'Cofnij', id: 'undo-project',
+        accelerator: macMenu ? undefined : 'CmdOrCtrl+Z', registerAccelerator: false,
+        enabled: previous?.getMenuItemById('undo-project')?.enabled ?? false,
+        click: () => sendToRenderer('menu:undo') },
+      { label: macMenu ? 'Powtórz (⇧⌘Z)' : 'Powtórz', id: 'redo-project',
+        accelerator: macMenu ? undefined : 'CmdOrCtrl+Shift+Z', registerAccelerator: false,
+        enabled: previous?.getMenuItemById('redo-project')?.enabled ?? false,
+        click: () => sendToRenderer('menu:redo') }
+    ] },
     {
       label: 'Wstaw',
       submenu: [
@@ -358,12 +382,14 @@ function buildMenu() {
         { label: 'Cokół', click: () => sendToRenderer('menu:plinth') }
       ]
     },
-    { label: 'Narzędzia', submenu: [
+    { label: 'Obiekt', submenu: [
       { label: 'Grupuj', id: 'group-objects', enabled: previous?.getMenuItemById('group-objects')?.enabled ?? false,
         click: () => sendToRenderer('menu:group') },
       { label: 'Rozgrupuj', id: 'ungroup-objects', enabled: previous?.getMenuItemById('ungroup-objects')?.enabled ?? false,
         click: () => sendToRenderer('menu:ungroup') },
       { type: 'separator' },
+      { label: 'Wstaw na ścianę', id: 'place-on-wall', enabled: previous?.getMenuItemById('place-on-wall')?.enabled ?? false,
+        click: () => sendToRenderer('menu:place-on-wall') },
       { label: 'Wsadź obiekt', click: () => sendToRenderer('menu:fit-object') }
     ] },
     { label: 'Widok', submenu: [

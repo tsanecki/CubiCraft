@@ -67,7 +67,7 @@ async function readProject(filePath) {
   if (!json) throw new Error('Brak pliku project.json w archiwum CUBI.');
   entries.delete(projectEntry);
   const project = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
+  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
   const { validateProject } = await projectData;
   const objects = validateProject(project);
   const loaded = new Map();
@@ -158,7 +158,9 @@ async function writeProject(filePath, objects, unit) {
   const overlaidCrowns = groovedBacks.some(({ back }) => Object.hasOwn(back, 'overlayCrowns'));
   const grouped = records.some(object => object?.type === 'group');
   const named = records.some(object => object && Object.hasOwn(object, 'displayName'));
-  const version = named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
+  const axialDimensions = records.some(object => object?.type === 'dimension' && Object.hasOwn(object, 'axis'));
+  const angularDimensions = records.some(object => object?.type === 'dimension' && Object.hasOwn(object, 'angle'));
+  const version = angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
     : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
   const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
   validateProject(project);

@@ -15,7 +15,28 @@ export function validStyle(style) {
     && Number.isInteger(style.font) && style.font >= 8 && style.font <= 40;
 }
 
-export function lengthCm({ a, b }) {
+function axialDistance(a, b, axis) {
+  return axis.reduce((distance, component, i) => distance + component * (b[i] - a[i]), 0);
+}
+
+export function angleRadians({ a, b, angle: { vertex } }) {
+  const [x, y, z] = a.map((value, i) => value - vertex[i]);
+  const [u, v, w] = b.map((value, i) => value - vertex[i]);
+  return Math.atan2(Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u), x * u + y * v + z * w);
+}
+
+export function validAngleArm(vertex, point) {
+  return Math.hypot(...point.map((value, i) => value - vertex[i])) >= 0.001;
+}
+
+export function dimensionEnd({ a, b, axis }) {
+  if (!axis) return b;
+  const distance = axialDistance(a, b, axis);
+  return a.map((value, i) => value + distance * axis[i]);
+}
+
+export function lengthCm({ a, b, axis }) {
+  if (axis) return Math.abs(axialDistance(a, b, axis));
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
@@ -26,12 +47,20 @@ export function validDimension(item) {
   const styled = Object.hasOwn(item, 'style');
   const shifted = Object.hasOwn(item, 'offsetCm');
   const overridden = Object.hasOwn(item, 'labelOverride');
-  return Object.keys(item).length === (styled ? 5 : 3) + Number(shifted) + Number(overridden)
+  const axial = Object.hasOwn(item, 'axis');
+  const angular = Object.hasOwn(item, 'angle');
+  return Object.keys(item).length === (styled ? 5 : 3) + Number(shifted) + Number(overridden) + Number(axial) + Number(angular)
     && (!shifted || (styled && Number.isFinite(item.offsetCm) && Math.abs(item.offsetCm) <= 100000))
     && (!overridden || (styled && validDimensionOverride(item.labelOverride)))
+    && (!axial || (styled && validPoint(item.axis) && Math.abs(Math.hypot(...item.axis) - 1) <= 1e-6))
     && (!styled || (validNamedStyle(item.style) && (item.view === null
       || (Number.isInteger(item.view) && item.view >= 1 && item.view <= 4))))
-    && validPoint(item.a) && validPoint(item.b) && lengthCm(item) >= 0.001;
+    && validPoint(item.a) && validPoint(item.b)
+    && (angular ? (styled && !shifted && !axial && item.angle !== null && typeof item.angle === 'object'
+      && !Array.isArray(item.angle) && Object.keys(item.angle).length === 2
+      && validPoint(item.angle.vertex) && typeof item.angle.exterior === 'boolean'
+      && validAngleArm(item.angle.vertex, item.a) && validAngleArm(item.angle.vertex, item.b))
+      : lengthCm(item) >= 0.001);
 }
 
 export function validDimensionOverride(text) {
@@ -41,8 +70,13 @@ export function validDimensionOverride(text) {
 
 const formats = new Map(Object.entries({ mm: 2, cm: 3, m: 5 }).map(([unit, digits]) =>
   [unit, new Intl.NumberFormat('pl-PL', { maximumFractionDigits: digits })]));
+const degreeFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
 
 export function dimensionLabel(item, unit, showUnit = true) {
+  if (item.angle) {
+    const degrees = angleRadians(item) * 180 / Math.PI;
+    return degreeFormat.format(item.angle.exterior ? 360 - degrees : degrees) + (showUnit ? '°' : '');
+  }
   const value = lengthCm(item) * { mm: 10, cm: 1, m: 0.01 }[unit];
   const formatted = formats.get(unit).format(value);
   return showUnit ? formatted + ' ' + unit : formatted;
@@ -80,4 +114,8 @@ export function makeDimension(a, b, style, view) {
   // The default label is already represented by earlier CUBI versions.
   if (snapshot.showUnit === true) delete snapshot.showUnit;
   return { type: 'dimension', a, b, style: snapshot, view };
+}
+
+export function makeAngle(vertex, a, b, style, view, exterior) {
+  return { ...makeDimension(a, b, style, view), angle: { vertex, exterior } };
 }

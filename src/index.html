@@ -36,9 +36,26 @@
         <button id="rotateTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Obracaj obiekt" title="Obracaj obiekt (R)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-3 6.2"/></svg>
         </button>
-        <button id="dimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Wymiaruj" title="Wymiaruj (D)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M21 5v14M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
-        </button>
+        <div class="dimension-tool-group">
+          <button id="dimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-expanded="false"
+            aria-controls="dimensionToolOptions" aria-label="Wymiar osiowy" title="Wymiar osiowy (D) · Przytrzymaj, aby wybrać narzędzie wymiarowania">
+            <svg class="dimension-axis-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M21 5v14M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
+            <svg class="dimension-free-icon" viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(-35 12 12)" d="M3 5v14M21 5v14M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
+            <svg class="dimension-angle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4 4 20h17M7 12a9 9 0 0 1 6 8"/></svg>
+            <svg class="dimension-series-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14m9-14v14m9-14v14M3 12h18M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
+          </button>
+          <div id="dimensionToolOptions" class="dimension-tool-options" role="group" aria-label="Wariant wymiarowania" hidden>
+            <button id="freeDimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Wymiar dowolny" title="Wymiar dowolny">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(-35 12 12)" d="M3 5v14M21 5v14M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>
+            </button>
+            <button id="angleDimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Wymiar kąta" title="Wymiar kąta">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4 4 20h17M7 12a9 9 0 0 1 6 8"/></svg>
+            </button>
+            <button id="seriesDimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Wymiar seryjny" title="Wymiar seryjny">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14m9-14v14m9-14v14M3 12h18M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
+            </button>
+          </div>
+        </div>
       </nav>
       <section id="viewport" class="viewport" aria-label="Widoki projektu">
         <div id="viewGrid" data-count="1"></div>
@@ -53,6 +70,9 @@
         <div id="cornerLayer" aria-hidden="true"></div>
         <div id="dimensionPanel" class="transform-panel hidden" role="group" aria-label="Wymiarowanie">
           <label><input id="dimensionLocal" type="checkbox" checked> Twórz tylko w bieżącym widoku</label>
+          <div id="angleDimensionOptions" hidden>
+            <label title="360° minus kąt wewnętrzny"><input id="dimensionExterior" type="checkbox"> Kąt zewnętrzny</label>
+          </div>
           <label>Styl wymiarowania <select id="dimensionStyle"></select></label>
           <button type="button" class="outline-button" id="editDimensionStyles">Edytuj style…</button>
         </div>
@@ -274,6 +294,7 @@
             <dt>Styl</dt><dd data-dimension-style></dd>
             <dt>Widoczność</dt><dd data-dimension-view></dd>
           </dl>
+          <label class="dimension-exterior" data-selected-angle hidden><input type="checkbox"> Kąt zewnętrzny</label>
           <div class="dimension-actions">
             <button type="button" class="outline-button" data-dimension-edit>Edytuj wymiar</button>
             <button type="button" class="outline-button" data-dimension-offset>Odsuń</button>
@@ -307,6 +328,22 @@
         </div>
       </form>
     </dialog>
+    <dialog id="wallPlacementModal" class="modal" aria-labelledby="wallPlacementTitle">
+      <div class="modal-header">
+        <h2 id="wallPlacementTitle">Wstaw na ścianę</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <label>Odstęp od ściany (<span data-length-unit>cm</span>)
+          <input type="number" name="gap" data-length="cm" value="0" min="0" step="any" required>
+        </label>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Wstaw na ścianę</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="settingsModal" class="modal" aria-labelledby="settingsTitle">
       <div class="modal-header">
         <h2 id="settingsTitle">Ustawienia</h2>
@@ -316,6 +353,9 @@
         <label data-global-style>Jednostka wyświetlania i zapisu CUBI<select data-project-unit>
           <option value="mm">Milimetry (mm)</option><option value="cm">Centymetry (cm)</option><option value="m">Metry (m)</option>
         </select></label>
+        <label data-global-style>Głębokość historii cofania
+          <input type="number" min="0" max="9007199254740991" step="1" value="20" required data-history-depth>
+        </label>
         <h3 class="section-label" data-global-style>STYLE WYMIAROWANIA</h3>
         <div class="style-actions">
           <select aria-label="Edytowany styl" data-styles></select>

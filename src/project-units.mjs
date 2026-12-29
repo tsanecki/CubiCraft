@@ -59,7 +59,7 @@ function convertObjects(objects, unit, reading) {
       case 'externalObject': return mapFields(item, { position: records, size: cm });
       case 'plinth': return mapFields(item, { ...common, segments: vector });
       case 'dimension': {
-        const copy = mapFields(item, { a: vector, b: vector });
+        const copy = mapFields(item, { a: vector, b: vector, angle: angle => mapFields(angle, { vertex: vector }) });
         const from = reading ? 'offset' : 'offsetCm';
         const to = reading ? 'offsetCm' : 'offset';
         if (reading && Object.hasOwn(copy, 'offsetCm')) throw new Error('Zapisz odsunięcie wymiaru w jednostce pliku CUBI.');

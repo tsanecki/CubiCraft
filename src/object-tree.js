@@ -86,7 +86,8 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'object-tree-name';
-    name.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(object, { ...object.style, unit: lengthUnit() }) : object.name;
+    name.textContent = dimension ? (object.angle ? 'Kąt · ' : 'Wymiar · ')
+      + dimensionDisplayLabel(object, { ...object.style, unit: lengthUnit() }) : object.name;
     name.title = name.textContent + ' · Delete, aby usunąć';
     name.setAttribute('aria-keyshortcuts', 'Delete');
     name.addEventListener('click', event => selectRow(object, event));

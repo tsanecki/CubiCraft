@@ -1,6 +1,6 @@
 {
   "name": "CubiCraft",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "description": "Cabinet design made easy",
   "main": "src/main.js",
   "author": "Tomasz Sanecki",

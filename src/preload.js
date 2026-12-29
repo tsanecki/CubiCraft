@@ -2,10 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('cubicraft', {
   onMenu: (channel, callback) => {
-    const allowed = ['menu:new', 'menu:settings', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:basic-board', 'menu:basic-shape', 'menu:external-object', 'menu:plinth', 'menu:fit-object', 'menu:open', 'menu:open-recent', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:walls-xray', 'menu:cut-list', 'menu:group', 'menu:ungroup'];
+    const allowed = ['menu:new', 'menu:settings', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:basic-board', 'menu:basic-shape', 'menu:external-object', 'menu:plinth', 'menu:fit-object', 'menu:open', 'menu:open-recent', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:walls-xray', 'menu:cut-list', 'menu:group', 'menu:ungroup', 'menu:place-on-wall', 'menu:undo', 'menu:redo'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_event, value) => callback(value));
   },
-  updateGroupingMenu: (canGroup, canUngroup) => ipcRenderer.send('tools:grouping', canGroup, canUngroup),
+  updateObjectMenu: (canGroup, canUngroup, canPlaceOnWall) =>
+    ipcRenderer.send('object:menu-state', canGroup, canUngroup, canPlaceOnWall),
+  updateEditMenu: (canUndo, canRedo) => ipcRenderer.send('edit:menu-state', canUndo, canRedo),
   openProject: recentPath => ipcRenderer.invoke('project:open', recentPath),
   finishOpenProject: opened => ipcRenderer.invoke('project:finish-open', opened),
   openExternalObject: () => ipcRenderer.invoke('object:open'),

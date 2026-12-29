@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import * as THREE from 'three';
 import { dimensionDefaults, dimensionDisplayLabel, dimensionLabel, validStyle, validDimension,
-  initialStyles, dimensionInView, makeDimension } from '../src/dimension-data.mjs';
-import { dimensionProjection, offsetAt, pickDimension, projectPoint } from '../src/dimension-pick.js';
+  angleRadians, initialStyles, dimensionInView, makeAngle, makeDimension } from '../src/dimension-data.mjs';
+import { angleProjection, dimensionAxis, dimensionProjection, offsetAt, pickDimension, projectPoint } from '../src/dimension-pick.js';
 import { validateProject } from '../src/project-data.mjs';
 import { defaultCountertop } from '../src/scene-object-data.mjs';
 import files from '../src/project-file.js';
@@ -74,6 +74,58 @@ test('perspective snap tracks the transformed point and viewport zoom', () => {
     const result = pickDimension(view, [mesh], {x:p.x + 2, y:p.y});
     assert.ok(result.snapped && result.point.distanceTo(world) < 1e-8);
   }
+});
+
+test('picking a projected edge returns both endpoints and keeps corners and free points available', () => {
+  const view = frontView();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(60, 40, 20));
+  mesh.updateMatrixWorld(true);
+  const cursor = { x: 250, y: 154 };
+  const hit = pickDimension(view, [mesh], cursor);
+  assert.deepEqual(hit.edge.map(point => point.toArray()).sort((a, b) => a[0] - b[0]),
+    [[-30, 20, 10], [30, 20, 10]]);
+  const corner = pickDimension(view, [mesh], { x: 104, y: 153 });
+  assert.deepEqual(corner.point.toArray(), [-30, 20, 10]);
+  assert.equal(corner.edge, undefined);
+  assert.equal(pickDimension(view, [mesh], cursor, corner.point).edge, undefined);
+  assert.equal(pickDimension(view, [mesh], cursor, null, false).edge, undefined);
+});
+
+test('picking a receding edge follows the transformed segment in perspective', () => {
+  const view = frontView();
+  view.type = 'orbit';
+  view.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+  view.camera.position.set(65, 75, 120);
+  view.camera.lookAt(0, 0, 0);
+  view.camera.updateMatrixWorld(true);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(50, 30, 40));
+  mesh.rotation.y = Math.PI / 6;
+  mesh.updateMatrixWorld(true);
+  const start = mesh.localToWorld(new THREE.Vector3(-25, 15, 20));
+  const end = mesh.localToWorld(new THREE.Vector3(25, 15, 20));
+  const middle = start.clone().lerp(end, 0.35);
+  const hit = pickDimension(view, [mesh], projectPoint(middle, view.camera, 500, 500));
+  assert.ok(hit.point.distanceTo(middle) < 1e-8);
+  assert.ok(hit.edge.some(point => point.distanceTo(start) < 1e-8));
+  assert.ok(hit.edge.some(point => point.distanceTo(end) < 1e-8));
+});
+
+test('covered edges are available in dashed elevations and visible guide lines have measurable endpoints', () => {
+  const view = frontView();
+  const back = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 10));
+  const front = new THREE.Mesh(new THREE.BoxGeometry(60, 40, 10));
+  front.position.z = 20;
+  front.updateMatrixWorld(true);
+  const cursor = { x: 250, y: 225 };
+  assert.equal(pickDimension(view, [front, back], cursor).edge, undefined);
+  view.detail = 'dashed';
+  assert.equal(pickDimension(view, [front, back], cursor).edge[0].y, 5);
+
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-20, 0, 0), new THREE.Vector3(20, 0, 0)
+  ]));
+  const hit = pickDimension(view, [], { x: 250, y: 250 }, null, true, [line]);
+  assert.deepEqual(hit.edge.map(point => point.toArray()), [[-20, 0, 0], [20, 0, 0]]);
 });
 
 test('CUBI 17 rejects malformed measurements, older versions cannot include them', () => {
@@ -161,6 +213,93 @@ test('offset follows only the perpendicular motion for either side and endpoint 
   assert.equal(offsetAt(p, {x: 24, y: 82}), 10);
   assert.equal(offsetAt(p, {x: 56, y: 58}), -10);
   assert.equal(offsetAt({first:last,last:first,scale:2}, {x: 24, y: 82}), -10);
+});
+
+test('a linear dimension chooses one visible axis and keeps both actual anchor points', () => {
+  const view = frontView();
+  const a = new THREE.Vector3(-15, -20, 0), b = new THREE.Vector3(15, 20, 0);
+  const free = makeDimension(a.toArray(), b.toArray(), initialStyles()[0], 1);
+  const axis = dimensionAxis(view, a, b);
+  assert.deepEqual(axis, [0, 1, 0]);
+  const linear = { ...free, axis };
+  assert.equal(dimensionLabel(linear, 'cm'), '40 cm');
+  assert.equal(dimensionLabel(free, 'cm'), '50 cm');
+  const projected = dimensionProjection(view, linear);
+  assert.equal(projected.first.x, projected.last.x);
+  assert.equal(projected.anchors[1].x, 325);
+  assert.equal(projected.anchors[1].y, projected.last.y);
+
+  view.camera.rotateZ(Math.PI / 2);
+  const rolledAxis = dimensionAxis(view, a, b);
+  assert.ok(new THREE.Vector3().fromArray(rolledAxis).distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-10);
+  assert.equal(dimensionAxis(view, a, a.clone().add(new THREE.Vector3(0, 0, 15))), null);
+});
+
+test('CUBI preserves the direction of an axial dimension independently of length units', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cubi-axis-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'axis.cubi');
+  const [style] = initialStyles();
+  const free = makeDimension([0, 0, 0], [3, 4, 0], style, null);
+  const linear = { ...free, axis: [0, 1, 0], offsetCm: 2.5 };
+  await files.writeProject(path, [linear, free], 'mm');
+  const raw = JSON.parse(new TextDecoder().decode(unzipSync(await readFile(path))['project.json']));
+  assert.equal(raw.version, 42);
+  assert.deepEqual(raw.objects[0].axis, [0, 1, 0]);
+  assert.deepEqual(await files.readProject(path), [linear, free]);
+  assert.throws(() => validateProject({ ...raw, version: 41 }));
+  for (const axis of [[0, 2, 0], [0, 0, 1], [1, 0], null]) {
+    assert.ok(!validDimension({ ...linear, axis }));
+  }
+});
+
+test('angular dimensions report true angles and project the chosen interior or exterior arc', () => {
+  const [style] = initialStyles();
+  const item = makeAngle([0, 0, 0], [20, 0, 0], [0, 20, 0], style, 1, false);
+  assert.ok(validDimension(item));
+  assert.equal(dimensionLabel(item, 'mm'), '90°');
+  const exterior = { ...item, angle: { ...item.angle, exterior: true } };
+  assert.equal(dimensionLabel(exterior, 'cm'), '270°');
+  assert.equal(dimensionLabel(exterior, 'm', false), '270');
+  assert.equal(angleRadians({ ...item, b: [20, 20, 0] }), Math.PI / 4);
+  assert.equal(angleRadians({ ...item, b: [-20, 0, 0] }), Math.PI);
+  assert.ok(!validDimension({ ...item, a: item.angle.vertex }));
+
+  const inside = angleProjection(frontView(), item);
+  const outside = angleProjection(frontView(), exterior);
+  assert.deepEqual(inside.arc[0], outside.arc[0]);
+  assert.ok(Math.abs(inside.arc.at(-1).x - outside.arc.at(-1).x) < 1e-8);
+  assert.ok(Math.abs(inside.arc.at(-1).y - outside.arc.at(-1).y) < 1e-8);
+  assert.ok(inside.arc.every(point => point.x >= inside.center.x && point.y <= inside.center.y));
+  assert.ok(outside.arc.some(point => point.x < outside.center.x && point.y > outside.center.y));
+  assert.ok(angleProjection(frontView(), { ...item, b: [-20, 0, 0] }));
+});
+
+test('an angle arm can snap to an edge in the plane of the chosen vertex', () => {
+  const view = frontView();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(60, 40, 20));
+  mesh.updateMatrixWorld(true);
+  const start = new THREE.Vector3(-30, 20, 15);
+  const hit = pickDimension(view, [mesh], { x: 250, y: 154 }, start, true, [], true);
+  assert.ok(hit.snapped);
+  assert.ok(hit.point.distanceTo(new THREE.Vector3(0, 20, 15)) < 1e-8);
+  assert.equal(hit.edge, undefined);
+});
+
+test('CUBI converts angular anchor coordinates while preserving the choice of exterior angle', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cubi-angle-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'angle.cubi');
+  const [style] = initialStyles();
+  const item = makeAngle([10, 5, 0], [30, 5, 0], [10, 25, 0], style, null, true);
+  await files.writeProject(path, [item], 'mm');
+  const raw = JSON.parse(new TextDecoder().decode(unzipSync(await readFile(path))['project.json']));
+  assert.equal(raw.version, 43);
+  assert.deepEqual(raw.objects[0].angle, { vertex: [100, 50, 0], exterior: true });
+  assert.deepEqual(await files.readProject(path), [item]);
+  assert.throws(() => validateProject({ ...raw, version: 42 }));
+  assert.ok(!validDimension({ ...item, offsetCm: 3 }));
+  assert.ok(!validDimension({ ...item, angle: { ...item.angle, exterior: 'true' } }));
 });
 
 test('orthographic and perspective offsets scale with zoom, keeping the measured length', () => {

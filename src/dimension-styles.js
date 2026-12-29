@@ -1,7 +1,7 @@
 import { lengthUnit, setLengthUnit } from './display-units.js';
-import { dimensionDefaults, dimensionLabel, dimensionLabelLimit, initialStyles,
+import { angleRadians, dimensionDefaults, dimensionLabel, dimensionLabelLimit, initialStyles,
   validDimensionOverride, validNamedStyle } from './dimension-data.mjs';
-import { drawDimension } from './dimension-drawing.js';
+import { drawAngle, drawDimension } from './dimension-drawing.js';
 
 const storageKey = 'cubicraft.dimension-styles.v2';
 const normalized = name => name.trim().toLocaleLowerCase('pl-PL');
@@ -11,7 +11,7 @@ function load(key) {
   catch { return null; }
 }
 
-export function setupStyles(dialog, select, apply) {
+export function setupStyles(dialog, select, apply, historyDepth) {
   const form = dialog.querySelector('form');
   const field = name => form.elements.namedItem(name);
   const name = field('name');
@@ -20,6 +20,7 @@ export function setupStyles(dialog, select, apply) {
   const title = dialog.querySelector('h2');
   const chooser = dialog.querySelector('[data-styles]');
   const unitPicker = dialog.querySelector('[data-project-unit]');
+  const historyField = dialog.querySelector('[data-history-depth]');
   const remove = dialog.querySelector('[data-delete]');
   const globalControls = dialog.querySelectorAll('[data-global-style]');
   const overrideLabel = dialog.querySelector('[data-dimension-label]');
@@ -66,19 +67,28 @@ export function setupStyles(dialog, select, apply) {
     if (!validNamedStyle(draft)) return;
     let item = { a: [0,0,0], b: [60,0,0] };
     if (target) {
-      const { a, b } = target.item;
       const text = override.value.trim();
       override.setCustomValidity(!text || validDimensionOverride(text) ? '' : 'Wpisz opis w jednym wierszu.');
-      override.placeholder = dimensionLabel({ a, b }, lengthUnit(), draft.showUnit);
-      item = { a, b, labelOverride: text || undefined };
+      override.placeholder = dimensionLabel(target.item, lengthUnit(), draft.showUnit);
+      item = { ...target.item, labelOverride: text || undefined };
     } else {
       chooser.options[editing].text = draft.name;
       chooser.title = draft.name;
     }
     sample.replaceChildren();
+    const unit = target ? lengthUnit() : unitPicker.value;
+    if (item.angle) {
+      const center = { x: 195, y: 58 };
+      const interior = angleRadians(item);
+      const sweep = item.angle.exterior ? 2 * Math.PI - interior : -interior;
+      const point = (angle, radius) => ({ x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius });
+      const arc = Array.from({ length: 49 }, (_, i) => point(sweep * i / 48, 28));
+      drawAngle(sample, { center, arc, arms: [point(0, 40), point(sweep, 40)] }, { ...item, style: draft }, { zoom: 1, unit });
+      return;
+    }
     const above = draft.side === 'above';
     const y = above ? 105 : 11;
-    drawDimension(sample, {x: 24, y}, {x: 366, y}, item, draft, { shift: above ? -46 : 46, unit: target ? lengthUnit() : unitPicker.value });
+    drawDimension(sample, {x: 24, y}, {x: 366, y}, item, draft, { shift: above ? -46 : 46, unit });
   }
 
   function show(index) {
@@ -144,6 +154,7 @@ export function setupStyles(dialog, select, apply) {
     current = editing;
     dialog.close();
     setLengthUnit(unitPicker.value);
+    historyDepth.set(historyField.valueAsNumber);
     commit();
   };
 
@@ -151,6 +162,7 @@ export function setupStyles(dialog, select, apply) {
     title.textContent = editingDimension ? 'Edytuj wymiar' : 'Ustawienia';
     chooser.setAttribute('aria-label', editingDimension ? 'Styl wymiaru' : 'Edytowany styl');
     for (const control of globalControls) control.hidden = editingDimension;
+    historyField.disabled = editingDimension;
     overrideLabel.hidden = !editingDimension;
     override.disabled = !editingDimension;
     override.setCustomValidity('');
@@ -162,6 +174,7 @@ export function setupStyles(dialog, select, apply) {
     open() {
       target = null;
       unitPicker.value = lengthUnit();
+      historyField.value = historyDepth.get();
       showMode(false);
       drafts = styles.map(style => ({ ...style }));
       show(current);
