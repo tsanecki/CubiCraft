@@ -35,6 +35,9 @@ function convertObjects(objects, unit, reading) {
     center: vector, corner: vector, start: vector, end: vector, points
   }));
   const booleanMachining = arrayOf(item => mapFields(item, { position: records, tool: object }));
+  const boardSettings = value => isRecord(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, board]) =>
+      [key, mapFields(board, { thickness: cm, machining, booleanMachining })])) : value;
   const fittedCuts = arrayOf(item => mapFields(item, { position: records, tool: object }));
   const rail = item => mapFields(item, { width: cm });
   const crown = item => mapFields(item, { front: rail, rear: rail });
@@ -45,9 +48,9 @@ function convertObjects(objects, unit, reading) {
       case 'room': return mapFields(item, { dimensions: records, outline: points });
       case 'cabinet':
         return mapFields(item, {
-          ...common, boardThickness: cm, legHeight: cm, legInsets: records, top: crown, bottom: crown,
+          ...common, bodyBoards: boardSettings, frontBoards: boardSettings, boardThickness: cm, legHeight: cm, legInsets: records, top: crown, bottom: crown,
           front: front => mapFields(front, { thickness: cm, bodyGap: cm, innerGap: cm, margins: records, sizes: vector, division: frontDivision }),
-          back: back => mapFields(back, { thickness: cm, margins: records }),
+          back: back => mapFields(back, { thickness: cm, margins: records, grooveDepth: cm, rebateDepths: records }),
           interior: interior => mapFields(interior, { margins: records, items: arrayOf(interiorItem) })
         });
       case 'basicBoard': return mapFields(item, { ...common, machining, booleanMachining });

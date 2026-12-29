@@ -67,7 +67,7 @@ async function readProject(filePath) {
   if (!json) throw new Error('Brak pliku project.json w archiwum CUBI.');
   entries.delete(projectEntry);
   const project = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  if (![31, 32].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
+  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
   const { validateProject } = await projectData;
   const objects = validateProject(project);
   const loaded = new Map();
@@ -89,7 +89,7 @@ async function readProject(filePath) {
     }
   }
   if (entries.size) throw new Error('Archiwum CUBI zawiera siatkę bez obiektu.');
-  await checkBooleanMachining(objects);
+  await checkMachining(objects);
   const tools = objects.flatMap(object => object.fittedCuts ?? []).map(cut => cut.tool)
     .filter(tool => tool.type === 'externalObject');
   if (tools.length) {
@@ -99,10 +99,12 @@ async function readProject(filePath) {
   return objects;
 }
 
-async function checkBooleanMachining(objects) {
+async function checkMachining(objects) {
   const boards = objects.filter(item => item.type === 'basicBoard' && item.booleanMachining?.length);
-  if (!boards.length) return;
-  const { booleanBoardError } = await import('./solid-machining.mjs');
+  const cabinets = objects.filter(item => item.type === 'cabinet' && (item.bodyBoards || item.frontBoards));
+  if (!boards.length && !cabinets.length) return;
+  const { booleanBoardError, validateCabinetBoardMachining } = await import('./solid-machining.mjs');
+  for (const cabinet of cabinets) validateCabinetBoardMachining(cabinet);
   for (const board of boards) {
     const error = booleanBoardError(board);
     if (error) throw new Error(error);
@@ -146,11 +148,23 @@ async function writeProject(filePath, objects, unit) {
     };
   });
   const fitted = records.some(object => object && Object.hasOwn(object, 'fittedCuts'));
-  const project = { format: 'cubicraft', version: fitted ? 32 : modelBytes ? 31 : 30, unit, objects: encodeProjectLengths(records, unit) };
+  const editedBody = records.some(object => object?.type === 'cabinet' && Object.hasOwn(object, 'bodyBoards'));
+  const editedFronts = records.some(object => object?.type === 'cabinet' && Object.hasOwn(object, 'frontBoards'));
+  const insetFronts = records.some(object => object?.type === 'cabinet' && object.front?.inset !== undefined);
+  const groovedBacks = records.filter(object => object?.type === 'cabinet' && object.back?.type === 'grooved');
+  const customGrooves = groovedBacks.some(({ back }) => Object.hasOwn(back, 'rebateDepths') || Object.hasOwn(back, 'margins'));
+  const disabledRails = records.some(object => object?.type === 'cabinet' && ['top', 'bottom'].some(end =>
+    object[end]?.type === 'rail' && (object[end].front?.enabled === false || object[end].rear?.enabled === false)));
+  const overlaidCrowns = groovedBacks.some(({ back }) => Object.hasOwn(back, 'overlayCrowns'));
+  const grouped = records.some(object => object?.type === 'group');
+  const named = records.some(object => object && Object.hasOwn(object, 'displayName'));
+  const version = named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
+    : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
+  const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
   validateProject(project);
   const json = Buffer.from(JSON.stringify(project, null, 2) + '\n', 'utf8');
   if (json.length > maxJsonBytes) throw new Error('Dane projektu przekraczają limit 256 KiB.');
-  await checkBooleanMachining(records);
+  await checkMachining(records);
   const archive = zipSync({ [projectEntry]: json, ...assets });
   const tempPath = path.join(path.dirname(filePath), `.cubicraft-${randomUUID()}.tmp`);
   const file = await open(tempPath, 'wx');

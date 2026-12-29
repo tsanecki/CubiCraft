@@ -31,8 +31,34 @@ fi
 
 # Reuse the Electron version pinned in the lockfile rather than resolving a new version.
 electron_version=$(node -p 'require("./package-lock.json").packages["node_modules/electron"].version')
-stage=$(mktemp -d "$root/.build-win.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+work=$(mktemp -d "$root/.build-win.XXXXXXXX")
+stage="$work/project"
+cleanup() {
+  # Let Wine finish writing the temporary registry before removing it.
+  if [[ ${WINEPREFIX:-} == "$work/wine" ]] && command -v wineserver >/dev/null; then
+    wineserver -w || true
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+runner=()
+if [[ $target == nsis ]]; then
+  if [[ -z ${DISPLAY:-} ]] && command -v xvfb-run >/dev/null; then
+    runner=(xvfb-run -a)
+  fi
+  # NSIS runs a 32-bit helper even for x64. Keep it independent of ~/.wine.
+  if [[ -z ${ELECTRON_BUILDER_WINE_TOOLSET_DIR:-} ]]; then
+    export WINEPREFIX="$work/wine"
+    unset WINEARCH
+    if ! "${runner[@]}" wine 'C:\windows\syswow64\cmd.exe' /c ver; then
+      echo 'Wine failed to run a 32-bit program in a fresh prefix.' >&2
+      echo 'On Ubuntu 22.04/24.04 check wine32:i386 and wine64 (docs/build.md).' >&2
+      exit 1
+    fi
+  fi
+fi
+
 mkdir -p "$stage/scripts"
 cp -- package.json package-lock.json electron-builder.yml LICENSE "$stage/"
 cp -- scripts/verify-package.cjs "$stage/scripts/"
@@ -49,8 +75,4 @@ export USE_SYSTEM_WINE=true
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 args=("$builder" --projectDir "$stage" --win "$target" --x64 --publish never
   "--config.electronVersion=$electron_version" "--config.directories.output=$root/dist")
-if [[ $target == nsis && -z ${DISPLAY:-} ]] && command -v xvfb-run >/dev/null; then
-  xvfb-run -a node "${args[@]}"
-else
-  node "${args[@]}"
-fi
+"${runner[@]}" node "${args[@]}"

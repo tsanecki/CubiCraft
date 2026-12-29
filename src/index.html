@@ -43,7 +43,7 @@
       <section id="viewport" class="viewport" aria-label="Widoki projektu">
         <div id="viewGrid" data-count="1"></div>
         <div class="view-help">
-          <span>Dwuklik: edycja · Del: usuń zaznaczony obiekt · Prawy przycisk: przesuń widok · Kółko: zoom</span>
+          <span>Shift + klik: zmień zaznaczenie · Dwuklik: edycja · Del: usuń zaznaczenie · Prawy przycisk: przesuń widok · Kółko: zoom</span>
           <span id="dimensionHint" class="hidden" role="status"></span>
           <span id="plinthPickHint" class="hidden" role="status"></span>
           <span id="fitObjectHint" class="hidden" role="status"></span>
@@ -62,7 +62,7 @@
             <label>Y<input data-length="cm" name="py" type="number" step="any" min="0" max="10000" required></label>
             <label>Z<input data-length="cm" name="pz" type="number" step="any" min="-10000" max="10000" required></label>
           </div></fieldset>
-          <fieldset><legend>Obrót XYZ (°)</legend><div class="transform-fields">
+          <fieldset><legend data-rotation-label>Obrót XYZ (°)</legend><div class="transform-fields">
             <label>X<input name="rx" type="number" step="any" required></label>
             <label>Y<input name="ry" type="number" step="any" required></label>
             <label>Z<input name="rz" type="number" step="any" required></label>
@@ -82,7 +82,18 @@
         </div>
         <span class="material-library-vertical" aria-hidden="true" hidden>INSPEKTOR</span>
         <div id="inspectorContent">
-        <div class="panel-heading"><h1 id="panelTitle">Scena</h1></div>
+        <div class="panel-heading">
+          <div class="panel-title-row">
+            <h1 id="panelTitle">Scena</h1>
+            <button type="button" class="outline-button rename-object-button" id="renameObject"
+              title="Zmień nazwę" aria-label="Zmień nazwę" aria-controls="renameObjectForm" aria-expanded="false" hidden>✎</button>
+          </div>
+          <form id="renameObjectForm" class="rename-object-form" hidden>
+            <label for="objectDisplayName">Nazwa</label>
+            <input id="objectDisplayName" type="text" maxlength="255" required>
+            <button type="submit" class="outline-button">Zapisz</button>
+          </form>
+        </div>
         <div id="emptyPanel" class="empty-panel">
           <h2>Zacznij projekt</h2>
           <p>Dodaj pomieszczenie, aby określić przestrzeń na meble.</p>
@@ -107,6 +118,21 @@
           <button id="hideWallButton" class="outline-button full">Ukryj ścianę</button>
           <p class="panel-note">Aby pokazać ukrytą ścianę, wybierz ją z listy.</p>
         </div>
+        <form id="selectionPositionForm" class="dimension-card cabinet-position hidden" aria-label="Pozycja zaznaczenia">
+          <label for="selectionPositionX">X (<span data-length-unit>cm</span>)
+            <input data-length="cm" id="selectionPositionX" type="number" step="any" required>
+          </label>
+          <div class="height-position">
+            <div class="height-position-heading">
+              <label for="selectionPositionY">Y (<span data-length-unit>cm</span>)</label>
+              <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+            </div>
+            <input data-length="cm" id="selectionPositionY" type="number" step="any" required>
+          </div>
+          <label for="selectionPositionZ">Z (<span data-length-unit>cm</span>)
+            <input data-length="cm" id="selectionPositionZ" type="number" step="any" required>
+          </label>
+        </form>
         <div id="cabinetPanel" class="hidden">
           <button id="leaveCabinetButton" class="outline-button full">← Scena</button>
           <div class="selected-wall-card">
@@ -120,13 +146,16 @@
             <label for="cabinetPositionX">X (<span data-length-unit>cm</span>)
               <input data-length="cm" id="cabinetPositionX" type="number" step="any" required>
             </label>
-            <label for="cabinetPositionY">Y (<span data-length-unit>cm</span>)
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="cabinetPositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
               <input data-length="cm" id="cabinetPositionY" type="number" step="any" required>
-            </label>
+            </div>
             <label for="cabinetPositionZ">Z (<span data-length-unit>cm</span>)
               <input data-length="cm" id="cabinetPositionZ" type="number" step="any" required>
             </label>
-            <p class="panel-note">Y — wysokość dolnej krawędzi szafki nad podłogą.</p>
           </form>
           <button id="toggleCabinetFronts" class="outline-button full hidden" aria-pressed="false">Pokaż wnętrze</button>
         </div>
@@ -145,13 +174,16 @@
             <label for="countertopPositionX">X (<span data-length-unit>cm</span>)
               <input data-length="cm" id="countertopPositionX" type="number" step="any" required>
             </label>
-            <label for="countertopPositionY">Y (<span data-length-unit>cm</span>)
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="countertopPositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
               <input data-length="cm" id="countertopPositionY" type="number" step="any" required>
-            </label>
+            </div>
             <label for="countertopPositionZ">Z (<span data-length-unit>cm</span>)
               <input data-length="cm" id="countertopPositionZ" type="number" step="any" required>
             </label>
-            <p class="panel-note">Y — wysokość podstawy przed obrotem.</p>
           </form>
           <button id="editCountertopButton" class="outline-button full">Edytuj blat</button>
         </div>
@@ -163,7 +195,13 @@
           </dl>
           <form id="basicBoardPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja płyty podstawowej">
             <label>X (<span data-length-unit>cm</span>)<input data-length="cm" id="basicBoardPositionX" type="number" step="any" required></label>
-            <label>Y (<span data-length-unit>cm</span>)<input data-length="cm" id="basicBoardPositionY" type="number" step="any" required></label>
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="basicBoardPositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
+              <input data-length="cm" id="basicBoardPositionY" type="number" step="any" required>
+            </div>
             <label>Z (<span data-length-unit>cm</span>)<input data-length="cm" id="basicBoardPositionZ" type="number" step="any" required></label>
           </form>
           <button id="editBasicBoardButton" class="outline-button full">Edytuj płytę</button>
@@ -174,7 +212,13 @@
           </dl>
           <form id="basicShapePositionForm" class="dimension-card cabinet-position" aria-label="Pozycja kształtu podstawowego">
             <label>X (<span data-length-unit>cm</span>)<input data-length="cm" id="basicShapePositionX" type="number" step="any" required></label>
-            <label>Y (<span data-length-unit>cm</span>)<input data-length="cm" id="basicShapePositionY" type="number" step="any" required></label>
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="basicShapePositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
+              <input data-length="cm" id="basicShapePositionY" type="number" step="any" required>
+            </div>
             <label>Z (<span data-length-unit>cm</span>)<input data-length="cm" id="basicShapePositionZ" type="number" step="any" required></label>
           </form>
           <button id="editBasicShapeButton" class="outline-button full">Edytuj kształt</button>
@@ -185,7 +229,13 @@
           </dl>
           <form id="externalObjectPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja importowanego obiektu">
             <label>X (<span data-length-unit>mm</span>)<input data-length="cm" id="externalObjectPositionX" type="number" step="any" required></label>
-            <label>Y (<span data-length-unit>mm</span>)<input data-length="cm" id="externalObjectPositionY" type="number" step="any" required></label>
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="externalObjectPositionY">Y (<span data-length-unit>mm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
+              <input data-length="cm" id="externalObjectPositionY" type="number" step="any" required>
+            </div>
             <label>Z (<span data-length-unit>mm</span>)<input data-length="cm" id="externalObjectPositionZ" type="number" step="any" required></label>
           </form>
         </div>
@@ -197,7 +247,13 @@
           </dl>
           <form id="plinthPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja cokołu">
             <label>X (<span data-length-unit>cm</span>)<input data-length="cm" id="plinthPositionX" type="number" step="any" required></label>
-            <label>Y (<span data-length-unit>cm</span>)<input data-length="cm" id="plinthPositionY" type="number" step="any" required></label>
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="plinthPositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
+              <input data-length="cm" id="plinthPositionY" type="number" step="any" required>
+            </div>
             <label>Z (<span data-length-unit>cm</span>)<input data-length="cm" id="plinthPositionZ" type="number" step="any" required></label>
           </form>
         </div>
@@ -226,7 +282,8 @@
         </section>
         <div id="objectTreePanel" class="hidden">
           <div class="section-label room-elements-label" id="objectTreeHeading">OBIEKTY</div>
-          <p id="materialDropHint" class="tree-drop-hint">Przeciągnij materiał z biblioteki na obiekt lub grupę.</p>
+          <p class="tree-drop-hint">Shift + klik: zaznacz zakres · Ctrl + klik: zmień zaznaczenie</p>
+          <p id="materialDropHint" class="tree-drop-hint">Przeciągnij materiał z biblioteki na obiekt lub jego część.</p>
           <ul id="objectTree" class="object-tree" aria-labelledby="objectTreeHeading"></ul>
         </div>
         </div>
@@ -366,6 +423,7 @@
           <label>Szerokość <span data-length-unit>cm</span><input data-length="cm" name="width" type="number" min="1" max="2000" step="any" required></label>
           <label>Grubość <span data-length-unit>mm</span><input data-length="mm" name="thickness" type="number" min="1" max="2000" step="any" required></label>
         </div>
+        <label data-board-thickness-override hidden><input type="checkbox" name="overrideThickness"> Nadpisz grubość tej płyty</label>
         <fieldset class="board-machining">
           <legend>Obróbka</legend>
           <div class="board-machining-tools">
@@ -586,9 +644,17 @@
               <h3>Fronty</h3>
               <p class="modal-intro">Wstaw front lub kolejny podział w wybranym polu. Przycisk Edytuj otwiera okno tego obiektu. Ujemny margines rozszerza podział na zewnątrz.</p>
               <div class="cabinet-fields">
+                <label>Montaż frontów<select name="frontMounting"><option value="overlay">Nakładane</option><option value="inset">Wewnętrzne</option></select></label>
                 <label>Grubość frontów <span data-length-unit>mm</span><input data-length="mm" name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
                 <label>Odstęp frontów od korpusu <span data-length-unit>mm</span><input data-length="mm" name="frontBodyGap" type="number" min="0" max="20000" step="any" value="0" required></label>
               </div>
+              <fieldset id="frontInsetFields" hidden>
+                <legend>Front wewnętrzny</legend>
+                <div class="floor-options">
+                  <label><input name="frontOverlayTop" type="checkbox"> Zakryj górny wieniec</label>
+                  <label><input name="frontOverlayBottom" type="checkbox"> Zakryj dolny wieniec</label>
+                </div>
+              </fieldset>
               <svg id="cabinetFrontPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="img" aria-label="Podgląd układu frontów"></svg>
               <div data-front-editor></div>
               <template id="frontDivisionTemplate">
@@ -620,38 +686,43 @@
             </section>
             <section id="cabinet-section-crowns" role="tabpanel" aria-labelledby="cabinet-tab-crowns" hidden>
               <h3>Wieńce</h3>
-              <p class="modal-intro">Przednią i tylną trawersę każdego wieńca ustawiasz niezależnie.</p>
+              <p class="modal-intro">Odznacz trawersę, aby wyłączyć ją w korpusie.</p>
               <fieldset><legend>Wieniec górny</legend>
               <label>Rodzaj<select name="top"><option value="full">Pełny</option><option value="rail">Trawersy</option></select></label>
               <div class="rail-settings" data-rails="top" hidden>
+                <div class="floor-options"><label><input name="topFrontEnabled" type="checkbox" checked> Przednia trawersa</label></div>
                 <div class="cabinet-fields">
-                  <label>Przednia trawersa<select name="topFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Orientacja<select name="topFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
                   <label>Szerokość <span data-length-unit>cm</span><input data-length="cm" name="topFrontWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
                 </div>
+                <div class="floor-options"><label><input name="topRearEnabled" type="checkbox" checked> Tylna trawersa</label></div>
                 <div class="cabinet-fields">
-                  <label>Tylna trawersa<select name="topRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Orientacja<select name="topRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
                   <label>Szerokość <span data-length-unit>cm</span><input data-length="cm" name="topRearWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
                 </div>
               </div></fieldset>
               <fieldset><legend>Wieniec dolny</legend>
               <label>Rodzaj<select name="bottom"><option value="full">Pełny</option><option value="rail">Trawersy</option></select></label>
               <div class="rail-settings" data-rails="bottom" hidden>
+                <div class="floor-options"><label><input name="bottomFrontEnabled" type="checkbox" checked> Przednia trawersa</label></div>
                 <div class="cabinet-fields">
-                  <label>Przednia trawersa<select name="bottomFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Orientacja<select name="bottomFrontOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
                   <label>Szerokość <span data-length-unit>cm</span><input data-length="cm" name="bottomFrontWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
                 </div>
+                <div class="floor-options"><label><input name="bottomRearEnabled" type="checkbox" checked> Tylna trawersa</label></div>
                 <div class="cabinet-fields">
-                  <label>Tylna trawersa<select name="bottomRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
+                  <label>Orientacja<select name="bottomRearOrientation"><option value="horizontal">W poziomie</option><option value="vertical">W pionie</option></select></label>
                   <label>Szerokość <span data-length-unit>cm</span><input data-length="cm" name="bottomRearWidth" type="number" min="0.1" max="2000" step="any" value="10" required></label>
                 </div>
               </div></fieldset>
             </section>
             <section id="cabinet-section-back" role="tabpanel" aria-labelledby="cabinet-tab-back" hidden>
               <h3>Plecy</h3>
-              <p class="modal-intro">Plecy nakładane pomniejszają głębokość korpusu. Wewnętrzne mieszczą się między bokami i wieńcami.</p>
+              <p class="modal-intro">Głębokość nuty to odległość od tylnej krawędzi korpusu do tylnej powierzchni pleców. Przy 0 mm powstaje wręg.</p>
               <div class="cabinet-fields">
-                <label>Montaż<select name="back"><option value="overlay">Nakładane od zewnątrz</option><option value="inset">Wewnętrzne</option><option value="none">Bez pleców</option></select></label>
-                <label id="backThicknessField">Grubość pleców <span data-length-unit>mm</span><input data-length="mm" name="backThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
+                <label>Montaż<select name="back"><option value="overlay">Nakładane od zewnątrz</option><option value="inset">Wewnętrzne</option><option value="grooved">Nutowane / we wręgu</option><option value="none">Bez pleców</option></select></label>
+                <label id="backThicknessField">Grubość pleców <span data-length-unit>mm</span><input data-length="mm" name="backThickness" type="number" min="1" max="2000" step="any" value="3" required></label>
+                <label id="backGrooveDepthField" hidden>Głębokość nuty <span data-length-unit>mm</span><input data-length="mm" name="backGrooveDepth" type="number" min="0" max="20000" step="any" value="10" required></label>
               </div>
               <fieldset id="backMargins"><legend>Marginesy zewnętrzne</legend><div class="cabinet-fields">
               <label>Góra <span data-length-unit>mm</span><input data-length="mm" name="backMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
@@ -659,6 +730,35 @@
               <label>Lewo <span data-length-unit>mm</span><input data-length="mm" name="backMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
               <label>Prawo <span data-length-unit>mm</span><input data-length="mm" name="backMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
               </div></fieldset>
+              <div id="backGrooveEdges" hidden>
+                <fieldset>
+                  <legend>Plecy nakładane na wieńce</legend>
+                  <div class="floor-options">
+                    <label><input name="backOverlayTop" type="checkbox"> Skróć górny wieniec do nuty</label>
+                    <label><input name="backOverlayBottom" type="checkbox"> Skróć dolny wieniec do nuty</label>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Głębokość wybrania w płytach</legend>
+                  <div class="cabinet-fields">
+                    <label>Góra <span data-length-unit>mm</span><input data-length="mm" name="backRebateTop" type="number" min="0" max="20000" step="any"></label>
+                    <label>Dół <span data-length-unit>mm</span><input data-length="mm" name="backRebateBottom" type="number" min="0" max="20000" step="any"></label>
+                    <label>Lewo <span data-length-unit>mm</span><input data-length="mm" name="backRebateLeft" type="number" min="0" max="20000" step="any"></label>
+                    <label>Prawo <span data-length-unit>mm</span><input data-length="mm" name="backRebateRight" type="number" min="0" max="20000" step="any"></label>
+                  </div>
+                  <p class="panel-note">Puste pole ustawia głębokość automatycznie. Wpisz 0, aby pominąć wybranie po danej stronie.</p>
+                </fieldset>
+                <fieldset>
+                  <legend>Marginesy pleców w wybraniu</legend>
+                  <div class="cabinet-fields">
+                    <label>Góra <span data-length-unit>mm</span><input data-length="mm" name="groovedBackMarginTop" type="number" min="0" max="20000" step="any" value="0" required></label>
+                    <label>Dół <span data-length-unit>mm</span><input data-length="mm" name="groovedBackMarginBottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+                    <label>Lewo <span data-length-unit>mm</span><input data-length="mm" name="groovedBackMarginLeft" type="number" min="0" max="20000" step="any" value="0" required></label>
+                    <label>Prawo <span data-length-unit>mm</span><input data-length="mm" name="groovedBackMarginRight" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  </div>
+                </fieldset>
+              </div>
+              <svg id="cabinetBackPreview" class="cabinet-diagram" viewBox="0 0 340 126" role="img" aria-label="Położenie pleców w widoku szafki z boku"></svg>
             </section>
             <section id="cabinet-section-legs" role="tabpanel" aria-labelledby="cabinet-tab-legs" hidden>
               <h3>Nóżki</h3>

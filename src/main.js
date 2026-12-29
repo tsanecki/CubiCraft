@@ -1,12 +1,75 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const { createReadStream } = require('node:fs');
-const { lstat } = require('node:fs/promises');
+const { lstat, mkdir, readFile, rename, unlink, writeFile } = require('node:fs/promises');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { readProject, writeProject } = require('./project-file');
 
 let mainWindow;
 let projectSession;
+let recentProjects = [];
+let recentWrite = Promise.resolve();
+const recentLimit = 10;
+const recentFile = () => path.join(app.getPath('userData'), 'recent-projects.json');
 const projectFilters = [{ name: 'Projekt CubiCraft', extensions: ['cubi'] }];
+
+function recentPathKey(file) {
+  const resolved = path.resolve(file);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+async function loadRecentProjects() {
+  try {
+    const stored = JSON.parse(await readFile(recentFile(), 'utf8'));
+    if (!Array.isArray(stored)) return;
+    const seen = new Set();
+    for (const file of stored) {
+      if (typeof file !== 'string' || !path.isAbsolute(file) || file.includes('\0')) continue;
+      const key = recentPathKey(file);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recentProjects.push(file);
+      if (recentProjects.length === recentLimit) break;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Nie udało się odczytać ostatnich projektów.', error.message);
+  }
+}
+
+function setRecentProjects(files) {
+  recentProjects = files;
+  buildMenu();
+  const stored = JSON.stringify(files) + '\n';
+  recentWrite = recentWrite.then(async () => {
+    const file = recentFile();
+    const temp = file + '.' + randomUUID() + '.tmp';
+    try {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(temp, stored, { flag: 'wx', mode: 0o600 });
+      await rename(temp, file);
+    } finally {
+      await unlink(temp).catch(() => {});
+    }
+  }).catch(error => console.warn('Nie udało się zapisać ostatnich projektów.', error.message));
+  return recentWrite;
+}
+
+async function rememberProject(file) {
+  const key = recentPathKey(file);
+  if (recentProjects[0] === file) return;
+  await setRecentProjects([file, ...recentProjects.filter(other => recentPathKey(other) !== key)].slice(0, recentLimit));
+}
+
+function canCloseWindow() {
+  return !projectSession.ready || projectSession.allowClose || mainWindow.webContents.isCrashed();
+}
+
+function requestClose(quit = false) {
+  if (quit) projectSession.quitRequested = true;
+  if (projectSession.closePending) return;
+  projectSession.closePending = true;
+  sendToRenderer('project:close-requested');
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -23,8 +86,16 @@ function createWindow() {
   });
 
   projectSession = {};
+  mainWindow.on('close', event => {
+    if (canCloseWindow()) return;
+    event.preventDefault();
+    requestClose();
+  });
   mainWindow.webContents.on('did-start-navigation', (event) => {
-    if (event.isMainFrame && !event.isSameDocument) projectSession = {};
+    if (event.isMainFrame && !event.isSameDocument) {
+      projectSession = {};
+      updateGroupingMenu(false, false);
+    }
   });
   mainWindow.webContents.on('did-finish-load', () => {
     const menu = Menu.getApplicationMenu();
@@ -36,14 +107,44 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
 
-function sendToRenderer(channel) {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel);
+function sendToRenderer(channel, ...args) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
 }
+
+function updateGroupingMenu(canGroup, canUngroup) {
+  const menu = Menu.getApplicationMenu();
+  menu.getMenuItemById('group-objects').enabled = canGroup;
+  menu.getMenuItemById('ungroup-objects').enabled = canUngroup;
+}
+
+function fromProjectWindow(event) {
+  return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents
+    && event.senderFrame === mainWindow.webContents.mainFrame;
+}
+
+ipcMain.on('tools:grouping', (event, canGroup, canUngroup) => {
+  if (!fromProjectWindow(event)) return;
+  updateGroupingMenu(canGroup === true, canUngroup === true);
+});
+
+ipcMain.on('project:ready', event => {
+  if (fromProjectWindow(event)) projectSession.ready = true;
+});
+
+ipcMain.on('project:finish-close', (event, approved) => {
+  if (!fromProjectWindow(event) || !projectSession.closePending) return;
+  const quit = projectSession.quitRequested;
+  projectSession.closePending = false;
+  projectSession.quitRequested = false;
+  if (approved !== true) return;
+  projectSession.allowClose = true;
+  if (quit) app.quit();
+  else mainWindow.close();
+});
 
 function handleProjectCommand(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
-      || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
+    if (!fromProjectWindow(event)) return null;
     return handler(mainWindow, projectSession, ...args);
   });
 }
@@ -113,30 +214,43 @@ async function chooseSavePath(window, previousPath) {
   return response === 1 ? filePath : null;
 }
 
-handleProjectCommand('project:open', async (window, session) => {
+handleProjectCommand('project:open', async (window, session, recentPath) => {
   delete session.pendingPath;
+  let filePath;
   try {
-    const result = await dialog.showOpenDialog(window, {
-      title: 'Otwórz projekt',
-      defaultPath: session.filePath,
-      properties: ['openFile'],
-      filters: projectFilters
-    });
-    if (result.canceled) return null;
-    const [filePath] = result.filePaths;
+    if (recentPath !== undefined) {
+      if (!recentProjects.includes(recentPath)) return null;
+      filePath = recentPath;
+    } else {
+      const result = await dialog.showOpenDialog(window, {
+        title: 'Otwórz projekt',
+        defaultPath: session.filePath,
+        properties: ['openFile'],
+        filters: projectFilters
+      });
+      if (result.canceled) return null;
+      [filePath] = result.filePaths;
+    }
     const objects = await readProject(filePath);
     if (window.isDestroyed()) return null;
     session.pendingPath = filePath;
     return { name: path.basename(filePath), objects };
   } catch (error) {
+    if (recentPath !== undefined && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+      await setRecentProjects(recentProjects.filter(file => file !== recentPath));
+    }
     await showFileError(window, 'Nie udało się otworzyć projektu.', error);
     return null;
   }
 });
 
-handleProjectCommand('project:finish-open', (_window, session, opened) => {
-  if (opened === true && session.pendingPath) session.filePath = session.pendingPath;
+handleProjectCommand('project:finish-open', async (_window, session, opened) => {
+  const file = session.pendingPath;
   delete session.pendingPath;
+  if (opened === true && file) {
+    session.filePath = file;
+    await rememberProject(file);
+  }
 });
 
 handleProjectCommand('project:save', async (window, session, objects, saveAs, unit) => {
@@ -148,6 +262,7 @@ handleProjectCommand('project:save', async (window, session, objects, saveAs, un
     await writeProject(filePath, objects, unit);
     if (window.isDestroyed()) return null;
     session.filePath = filePath;
+    await rememberProject(filePath);
     return path.basename(filePath);
   } catch (error) {
     await showFileError(window, 'Nie udało się zapisać projektu.', error);
@@ -157,16 +272,17 @@ handleProjectCommand('project:save', async (window, session, objects, saveAs, un
 
 handleProjectCommand('project:reset-path', (_window, session) => { delete session.filePath; });
 
-handleProjectCommand('project:confirm-discard', async (window) => {
+handleProjectCommand('project:confirm-changes', async (window, closing) => {
   const { response } = await dialog.showMessageBox(window, {
     type: 'warning',
     message: 'Projekt zawiera niezapisane zmiany.',
-    detail: 'Czy chcesz kontynuować bez zapisywania?',
-    buttons: ['Anuluj', 'Odrzuć zmiany'],
+    detail: closing === true ? 'Czy zapisać zmiany przed zamknięciem?' : 'Czy zapisać zmiany przed zmianą projektu?',
+    buttons: ['Zapisz', 'Nie zapisuj', 'Anuluj'],
     defaultId: 0,
-    cancelId: 0
+    cancelId: 2,
+    noLink: true
   });
-  return response === 1;
+  return ['save', 'discard', 'cancel'][response] ?? 'cancel';
 });
 
 handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => {
@@ -203,12 +319,20 @@ handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => 
 });
 
 function buildMenu() {
+  const previous = Menu.getApplicationMenu();
+  const recentNames = recentProjects.map(file => path.basename(file));
   const template = [
     {
       label: 'Plik',
       submenu: [
         { label: 'Nowy', accelerator: 'CmdOrCtrl+N', click: () => sendToRenderer('menu:new') },
         { label: 'Otwórz…', accelerator: 'CmdOrCtrl+O', click: () => sendToRenderer('menu:open') },
+        { label: 'Otwórz ostatnie', id: 'recent-projects', enabled: recentProjects.length > 0,
+          submenu: recentProjects.map((file, index) => {
+            const name = recentNames[index];
+            const label = recentNames.indexOf(name) === recentNames.lastIndexOf(name) ? name : name + ' · ' + path.dirname(file);
+            return { label: label.replaceAll('&', '&&'), click: () => sendToRenderer('menu:open-recent', file) };
+          }) },
         { type: 'separator' },
         { label: 'Zapisz', accelerator: 'CmdOrCtrl+S', click: () => sendToRenderer('menu:save') },
         { label: 'Zapisz jako…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendToRenderer('menu:save-as') },
@@ -235,14 +359,19 @@ function buildMenu() {
       ]
     },
     { label: 'Narzędzia', submenu: [
+      { label: 'Grupuj', id: 'group-objects', enabled: previous?.getMenuItemById('group-objects')?.enabled ?? false,
+        click: () => sendToRenderer('menu:group') },
+      { label: 'Rozgrupuj', id: 'ungroup-objects', enabled: previous?.getMenuItemById('ungroup-objects')?.enabled ?? false,
+        click: () => sendToRenderer('menu:ungroup') },
+      { type: 'separator' },
       { label: 'Wsadź obiekt', click: () => sendToRenderer('menu:fit-object') }
     ] },
     { label: 'Widok', submenu: [
-      { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: false,
+      { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: previous?.getMenuItemById('show-unbanded')?.checked ?? false,
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:unbanded', item.checked);
         } },
-      { label: 'Ściany RTG', type: 'checkbox', id: 'walls-xray', checked: true,
+      { label: 'Ściany RTG', type: 'checkbox', id: 'walls-xray', checked: previous?.getMenuItemById('walls-xray')?.checked ?? true,
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:walls-xray', item.checked);
         } },
@@ -252,10 +381,17 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await loadRecentProjects();
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('before-quit', event => {
+  if (!mainWindow || mainWindow.isDestroyed() || canCloseWindow()) return;
+  event.preventDefault();
+  requestClose(true);
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

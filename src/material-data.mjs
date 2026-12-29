@@ -9,12 +9,39 @@ export const maxLibraryBytes = 128 * 1024 * 1024;
 export const maxRecordBytes = Math.ceil(maxImageBytes * 4 / 3) + 8192;
 export const materialIdPattern = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const hex = /^#[0-9a-f]{6}$/i;
-const asset = (code, imagePath, color) => Object.freeze({
-  url: `https://cdn.egger.com/img/pim/${imagePath}/original.png`,
+const asset = (code, imagePath, color, file = 'original.png') => Object.freeze({
+  url: `https://cdn.egger.com/img/pim/${imagePath}/${file}`,
   page: `https://www.egger.com/pl/meble-i-aranzacja-wnetrz/dekory/${code}?country=PL`,
   fallback: color
 });
-// Verified manufacturer scan URLs. No scan is distributed in this patch.
+// Decor code, Polish name, EGGER scan path, average color of the full scan.
+const additionalEggerBoards = [
+  ['W960_7', 'Biały klasyczny', '8854565912606/8854565945374', '#f5f4ef'],
+  ['W1000_9', 'Biały premium', '8854478520350/8854478553118', '#fbfcf4'],
+  ['W1100_9', 'Biały alpejski', '8854481928222/8854481960990', '#fefff9'],
+  ['W1200_9', 'Biały porcelanowy', '8854485073950/8854565027870', '#f7f1e5'],
+  ['U104_9', 'Alabaster', '8854424191006/8854424223774', '#fff9e3'],
+  ['U201_9', 'Szary krzemowy', '8854429302814/8854429335582', '#b7ae9f'],
+  ['U705_9', 'Szary Angora', '8854451716126/8854556639262', '#e3ddd1'],
+  ['U708_9', 'Szary jasny', '8854452502558/8854557032478', '#d3cec8'],
+  ['U732_9', 'Szary przykurzony', '8854457614366/8854457647134', '#848683'],
+  ['U750_9', 'Szary Taupe', '8854460760094/8854558507038', '#d2c9ba'],
+  ['U767_9', 'Szary kubanit', '8854462332958/8854559391774', '#897f75'],
+  ['U604_9', 'Zieleń eukaliptusowa', '8854553427998/8854553460766', '#757f74'],
+  ['U636_9', 'Zieleń Fjord', '8854446997534/8854554050590', '#909e9e'],
+  ['U599_9', 'Niebieski indigo', '8854443065374/8854552936478', '#282e3a'],
+  ['H1318_10', 'Dąb dziki naturalny', '8854374940702/8854527705118', '#c0986c'],
+  ['H3157_12', 'Dąb Vicenza', '8854400598046/8854538453022', '#d2b389'],
+  ['H3303_10', 'Dąb Hamilton naturalny', '8854408855582/8854540419102', '#c09f72'],
+  ['H1714_19', 'Orzech Lincoln', '8854386737182/8854531801118', '#745035'],
+  ['H3170_12', 'Dąb Kendal naturalny', '8854402170910/8854539239454', '#bda181'],
+  ['H1385_40', 'Dąb Casella naturalny', '8854530424862/8854530457630', '#b78f68'],
+  ['F416_10', 'Płótno beżowe', '8854334636062/8854514565150', '#d1c3aa']
+];
+
+const eggerId = code => code.split('_')[0].toLowerCase();
+const eggerScanPreview = 'original.jpg?width=1024&srcext=png';
+
 export const catalogAssets = Object.freeze({
   h1180: asset('H1180_37', '8854365503518/8854523150366', '#b69b76'),
   h1145: asset('H1145_10', '8854363537438/8854522462238', '#c4aa8d'),
@@ -24,7 +51,9 @@ export const catalogAssets = Object.freeze({
   u999: asset('U999_7', '8854562930718/8854562963486', '#171717'),
   f186: asset('F186_9', '8854324805662/8854505521182', '#a8a6a1'),
   f243: asset('F243_76', '8854512009246/8854512042014', '#b7b3af'),
-  f206: asset('F206_9', '8854326771742/8854506012702', '#3c3a39')
+  f206: asset('F206_9', '8854326771742/8854506012702', '#3c3a39'),
+  ...Object.fromEntries(additionalEggerBoards.map(([code, , path, color]) =>
+    [eggerId(code), asset(code, path, color, eggerScanPreview)]))
 });
 export const wallTextures = Object.freeze({
   plaster: { name: 'Tynk wapienny', fileName: 'plaster.jpg', widthMm: 500, heightMm: 500, fallback: '#e8e2d5' },
@@ -43,6 +72,67 @@ export const wallMaterial = category => category === 'walls' || category === 'so
 const catalog = (category, catalogId, name) => ({ id: `${category}-${catalogId}`, name: `EGGER ${name}`, category,
   color: '#ffffff', transparency: 0, texture: { source: 'egger', catalogId, widthMm: null, heightMm: null } });
 const solid = (id, name, color, transparency = 0, category = 'solid') => ({ id, name, category, color, transparency, texture: null });
+// REHAU Polish RAUVISIO catalogue. RGB and roughness are visual approximations.
+const nobleMattDecors = [
+  ['2454L', 'High Low', '#f3f3ef'],
+  ['2457L', 'Smoke Stack', '#888a86'],
+  ['2459L', 'Gaslit Alley', '#515452'],
+  ['2461L', 'After Dark', '#252526'],
+  ['2453L', 'Casa Blanca', '#ece9e1'],
+  ['2455L', 'Capital Starlit', '#e3dcd0'],
+  ['2464L', 'Boxcar Blonde', '#c5baaa'],
+  ['2740L', 'Nutmeg Brown', '#877667'],
+  ['2463L', 'Maltese Mist', '#cfccc3'],
+  ['2456L', 'Silver Lake', '#b6b7b3'],
+  ['2458L', 'Trench Coat', '#77716a'],
+  ['2736L', 'Pepper Grey', '#61605d'],
+  ['3140L', 'Ground Chili', '#784a3e'],
+  ['2742L', 'Curcuma Gold', '#ad823b'],
+  ['3141L', 'Olive Detour', '#5f6248'],
+  ['3145L', 'Midnight Dash', '#35404e'],
+  ['2737L', 'Pink Salt', '#e3ccc7'],
+  ['2741L', 'Vanilla Cream', '#e7d8bf'],
+  ['2739L', 'Mint Cloud', '#a8b8a8'],
+  ['2738L', 'Summer Breeze', '#a8bac2'],
+  ['3614L', 'Silent Sage', '#b1b8a7']
+];
+
+const brilliantDecors = [
+  // Name, preview RGB, high-gloss code, matt code (when available).
+  ['Neve', '#f5f5f2', '1644L', '2262L'],
+  ['Bianco', '#eceeed', '5000B', '1895L'],
+  ['Meringa', '#ede5d7', '5026B', '1896L'],
+  ['Nebbia', '#cbccca', '2411L', '2412L'],
+  ['Cemento', '#a7a5a0', '1919L', '1920L'],
+  ['Roccia', '#777774', '2101L', '2104L'],
+  ['Grafite', '#46494b', '2100L', '2103L'],
+  ['Moro', '#242426', '5112B', '1903L'],
+  ['Magnolia', '#ebe0c9', '5335B', '1897L'],
+  ['Cappuccino', '#b3a08d', '1917L', '1918L'],
+  ['Cubanite metallic', '#837972', '5338B', '1898L'],
+  ['Rame metallic', '#a76d56', '1678L', '1904L'],
+  ['Gabbiano metallic', '#969fa5', '6339B', '1900L'],
+  ['Bigio metallic', '#5f6266', '6340B', '1899L'],
+  ['Titanio', '#65615c', '2102L', '2105L'],
+  ['Luna', '#d2cbc0', '3228L']
+];
+
+function rehauBoard(code, name, color, roughness) {
+  return { ...solid('boards-rehau-' + code.toLowerCase(), 'REHAU RAUVISIO ' + name, color, 0, 'boards'), roughness };
+}
+
+function rehauMaterials() {
+  const nobleMatt = nobleMattDecors.map(([code, name, color]) =>
+    rehauBoard(code, 'brilliant noble matt · ' + code + ' ' + name, color, 0.85));
+  const brilliant = brilliantDecors.flatMap(([name, color, gloss, matt]) => {
+    const prefix = 'brilliant · ';
+    const boards = [rehauBoard(gloss, prefix + gloss + ' ' + name + ' · wysoki połysk', color, 0.13)];
+    if (matt) boards.push(rehauBoard(matt, prefix + matt + ' ' + name + ' · mat', color, 0.65));
+    return boards;
+  });
+  return [...nobleMatt, ...brilliant];
+}
+
 export function defaultMaterials() {
   return [
     catalog('boards', 'h1180', 'H1180 ST37 – Dąb Halifax naturalny'),
@@ -51,6 +141,13 @@ export function defaultMaterials() {
     catalog('boards', 'u702', 'U702 ST9 – Kaszmir'),
     catalog('boards', 'w980', 'W980 ST7 – Biały platynowy'),
     catalog('boards', 'u999', 'U999 ST7 – Czarny'),
+    ...additionalEggerBoards.map(([code, name]) =>
+      catalog('boards', eggerId(code), code.replace('_', ' ST') + ' – ' + name)),
+    ...rehauMaterials(),
+    solid('boards-hdf-3mm-white', 'HDF 3 mm – Biała', '#f7f7f4', 0, 'boards'),
+    solid('boards-hdf-3mm-black', 'HDF 3 mm – Czarna', '#181818', 0, 'boards'),
+    solid('boards-hdf-3mm-gray', 'HDF 3 mm – Szara', '#8e9092', 0, 'boards'),
+    solid('boards-hdf-3mm-raw', 'HDF 3 mm – Surowa', '#ad8962', 0, 'boards'),
     catalog('worktops', 'h1180', 'H1180 ST37 – Dąb Halifax naturalny'),
     catalog('worktops', 'f186', 'F186 ST9 – Beton Chicago jasnoszary'),
     catalog('worktops', 'f243', 'F243 ST76 – Marmur Candela jasnoszary'),
@@ -113,7 +210,12 @@ export function imageDataInfo(value) {
 const exact = (obj,keys) => obj && typeof obj === 'object' && !Array.isArray(obj)
   && Object.keys(obj).length === keys.length && keys.every(k=>Object.hasOwn(obj,k));
 export function validMaterial(record) {
-  if (!exact(record,['id','name','category','color','transparency','texture'])
+  const fields = ['id','name','category','color','transparency','texture'];
+  if (record && Object.hasOwn(record, 'roughness')) {
+    if (!Number.isFinite(record.roughness) || record.roughness < 0 || record.roughness > 1) return false;
+    fields.push('roughness');
+  }
+  if (!exact(record, fields)
     || typeof record.id !== 'string' || !materialIdPattern.test(record.id)
     || typeof record.name !== 'string' || !record.name.trim() || record.name.length > 160
     || typeof record.category !== 'string' || !Object.hasOwn(materialGroups,record.category) || typeof record.color !== 'string' || !hex.test(record.color)

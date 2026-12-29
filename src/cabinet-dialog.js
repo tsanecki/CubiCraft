@@ -1,5 +1,5 @@
-import { displayLength, readLength } from './display-units.js';
-import { cabinetIssue, cabinetLegLayout, defaultCabinet, jointTypes, marginEdges, railEnds } from './project-data.mjs';
+import { displayLength, lengthNumber, readLength } from './display-units.js';
+import { cabinetCrownMembers, cabinetIssue, cabinetLegLayout, cabinetMeasures, defaultCabinet, groovedBackLayout, jointTypes, marginEdges, railEnds } from './project-data.mjs';
 import { setupCabinetFront } from './cabinet-front-dialog.js';
 import { setupCabinetDiagrams } from './cabinet-diagram.js';
 import { setupCabinetInterior } from './cabinet-interior-dialog.js';
@@ -27,6 +27,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
     layout: dialog.querySelector('#cabinetLayoutPreview'),
     fronts: dialog.querySelector('#cabinetFrontPreview'),
     legs: dialog.querySelector('#cabinetLegsPreview'),
+    backPreview: dialog.querySelector('#cabinetBackPreview'),
     side: sidePreview
   }, (name) => {
     draftJoints[name] = jointTypes[(jointTypes.indexOf(draftJoints[name]) + 1) % jointTypes.length];
@@ -83,37 +84,55 @@ export function setupCabinetDialog(dialog, editEquipment) {
     showFields(dialog.querySelector('#legInsetsFields'), withLegs);
     showFields(dialog.querySelector('#backThicknessField'), value('back') !== 'none');
     showFields(dialog.querySelector('#backMargins'), value('back') === 'overlay');
+    const groovedBack = value('back') === 'grooved';
+    showFields(dialog.querySelector('#backGrooveDepthField'), groovedBack);
+    showFields(dialog.querySelector('#backGrooveEdges'), groovedBack);
     for (const end of ['top', 'bottom']) {
-      showFields(dialog.querySelector('[data-rails="' + end + '"]'), value(end) === 'rail');
+      field('backRebate' + capital(end)).disabled = !groovedBack || field('backOverlay' + capital(end)).checked;
+    }
+    const insetFront = value('frontMounting') === 'inset';
+    showFields(dialog.querySelector('#frontInsetFields'), insetFront);
+    for (const end of ['top', 'bottom']) {
+      const withRails = value(end) === 'rail';
+      showFields(dialog.querySelector('[data-rails="' + end + '"]'), withRails);
+      for (const rail of railEnds) {
+        const prefix = end + capital(rail);
+        const disabled = !withRails || !field(prefix + 'Enabled').checked;
+        field(prefix + 'Width').disabled = disabled;
+        field(prefix + 'Orientation').disabled = disabled;
+      }
     }
     for (const side of ['Left', 'Right']) {
       field('floor' + side).disabled = !withLegs || draftJoints['bottom' + side] !== 'side';
     }
     const canExtendBack = withLegs && value('back') === 'overlay';
-    field('floorFront').disabled = !withLegs;
+    field('floorFront').disabled = !withLegs || (insetFront && !field('frontOverlayBottom').checked);
     field('floorBack').disabled = !canExtendBack;
     const height = Math.max(1, number('height') || 1);
     const depth = Math.max(1, number('depth') || 1);
     const legHeight = withLegs ? Math.min(height - 0.01, Math.max(0, number('legHeight') || 0)) : 0;
-    const front = frontPanel();
-    const back = backPanel();
-    const legLayout = cabinetLegLayout({
+    const cabinet = {
       dimensions: { width: number('width'), height, depth },
       boardThickness: number('boardThickness'),
-      front, back, legHeight, legInsets: readLegInsets()
-    });
+      top: panel('top'), bottom: panel('bottom'),
+      front: frontPanel(), back: backPanel(), legHeight, legInsets: readLegInsets(),
+      bodyBoards: original.bodyBoards, frontBoards: original.frontBoards
+    };
+    const measures = cabinetMeasures(cabinet);
+    if (groovedBack) {
+      const { defaultDepth } = groovedBackLayout(cabinet, measures,
+        cabinetCrownMembers(cabinet, 'top', measures), cabinetCrownMembers(cabinet, 'bottom', measures));
+      for (const edge of marginEdges) {
+        field('backRebate' + capital(edge)).placeholder = Number.isFinite(defaultDepth) ? lengthNumber(defaultDepth) : '';
+      }
+    }
     redraw({
+      cabinet, measures,
       joints: draftJoints,
       floorSides: floorSides(),
-      legHeight,
-      height,
-      width: number('width'),
-      depth, front, back, legLayout,
-      canExtendBack,
-      verticalFrontRails: {
-        top: value('top') === 'rail' && value('topFrontOrientation') === 'vertical',
-        bottom: value('bottom') === 'rail' && value('bottomFrontOrientation') === 'vertical'
-      }
+      legLayout: cabinetLegLayout(cabinet, measures),
+      canExtendFront: !field('floorFront').disabled,
+      canExtendBack
     });
   }
 
@@ -125,10 +144,16 @@ export function setupCabinetDialog(dialog, editEquipment) {
     if (value(name) === 'full') return { type: 'full' };
     return {
       type: 'rail',
-      ...Object.fromEntries(railEnds.map((end) => [end, {
-        orientation: value(name + capital(end) + 'Orientation'),
-        width: number(name + capital(end) + 'Width')
-      }]))
+      ...Object.fromEntries(railEnds.map(end => {
+        const prefix = name + capital(end);
+        const enabled = field(prefix + 'Enabled').checked;
+        const width = number(prefix + 'Width');
+        return [end, {
+          orientation: value(prefix + 'Orientation'),
+          width: enabled || (width >= 0.1 && width <= 2000) ? width : original[name][end]?.width ?? 10,
+          ...(!enabled && { enabled: false })
+        }];
+      }))
     };
   }
 
@@ -136,6 +161,24 @@ export function setupCabinetDialog(dialog, editEquipment) {
     const type = value('back');
     if (type === 'none') return { type };
     const back = { type, thickness: number('backThickness') };
+    if (type === 'grooved') {
+      back.grooveDepth = number('backGrooveDepth');
+      const overlayCrowns = ['top', 'bottom'].filter(end => field('backOverlay' + capital(end)).checked);
+      if (overlayCrowns.length) back.overlayCrowns = overlayCrowns;
+      const rebateDepths = Object.fromEntries(marginEdges.flatMap(edge => {
+        const name = 'backRebate' + capital(edge);
+        if (value(name) === '') return [];
+        const depth = number(name);
+        if (overlayCrowns.includes(edge) && !(depth >= 0 && depth <= 2000)) {
+          const previous = original.back.rebateDepths?.[edge];
+          return previous === undefined ? [] : [[edge, previous]];
+        }
+        return [[edge, depth]];
+      }));
+      const margins = readMargins('groovedBackMargin');
+      if (Object.keys(rebateDepths).length) back.rebateDepths = rebateDepths;
+      if (Object.values(margins).some(margin => margin !== 0)) back.margins = margins;
+    }
     if (type === 'overlay') {
       back.margins = readMargins('backMargin');
       back.toFloor = !field('floorBack').disabled && field('floorBack').checked;
@@ -144,11 +187,16 @@ export function setupCabinetDialog(dialog, editEquipment) {
   }
 
   function frontPanel() {
+    const inset = value('frontMounting') === 'inset' ? {
+      overlayTop: field('frontOverlayTop').checked,
+      overlayBottom: field('frontOverlayBottom').checked
+    } : undefined;
     return {
       thickness: number('frontThickness'),
       bodyGap: number('frontBodyGap'),
       division: frontEditor.read(),
-      toFloor: !field('floorFront').disabled && field('floorFront').checked
+      toFloor: !field('floorFront').disabled && field('floorFront').checked,
+      ...(inset && { inset })
     };
   }
 
@@ -169,6 +217,8 @@ export function setupCabinetDialog(dialog, editEquipment) {
       boardThickness: number('boardThickness'),
       legHeight: value('legs') === 'with' ? number('legHeight') : 0,
       ...(legInsets && { legInsets }),
+      ...(original.bodyBoards && { bodyBoards: original.bodyBoards }),
+      ...(original.frontBoards && { frontBoards: original.frontBoards }),
       floorSides: floorSides(),
       joints: { ...draftJoints },
       front: frontPanel(),
@@ -188,6 +238,9 @@ export function setupCabinetDialog(dialog, editEquipment) {
     updateFields();
   });
   form.addEventListener('change', updateFields);
+  document.addEventListener('cubi-length-unit', () => {
+    if (dialog.open) updateFields();
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!dialog.open || dialog.inert) return;
@@ -234,9 +287,21 @@ export function setupCabinetDialog(dialog, editEquipment) {
     field('boardThickness').value = displayLength(original.boardThickness);
     field('frontThickness').value = displayLength(original.front.thickness);
     field('frontBodyGap').value = displayLength(original.front.bodyGap);
+    field('frontMounting').value = original.front.inset ? 'inset' : 'overlay';
+    field('frontOverlayTop').checked = original.front.inset?.overlayTop ?? false;
+    field('frontOverlayBottom').checked = original.front.inset?.overlayBottom ?? false;
     field('back').value = original.back.type;
     if (original.back.type !== 'none') field('backThickness').value = displayLength(original.back.thickness);
-    writeMargins('backMargin', original.back.margins);
+    field('backGrooveDepth').value = displayLength(original.back.grooveDepth ?? 1);
+    if (original.back.type === 'overlay') writeMargins('backMargin', original.back.margins);
+    if (original.back.type === 'grooved') {
+      writeMargins('groovedBackMargin', original.back.margins);
+      for (const end of original.back.overlayCrowns ?? []) field('backOverlay' + capital(end)).checked = true;
+      for (const edge of marginEdges) {
+        const depth = original.back.rebateDepths?.[edge];
+        if (depth !== undefined) field('backRebate' + capital(edge)).value = displayLength(depth);
+      }
+    }
     field('legs').value = original.legHeight > 0 ? 'with' : 'none';
     if (original.legHeight > 0) field('legHeight').value = displayLength(original.legHeight);
     field('legInsetFront').value = displayLength(initialLegInsets.front);
@@ -249,8 +314,11 @@ export function setupCabinetDialog(dialog, editEquipment) {
       field(name).value = original[name].type;
       if (original[name].type !== 'rail') continue;
       for (const end of railEnds) {
-        field(name + capital(end) + 'Orientation').value = original[name][end].orientation;
-        field(name + capital(end) + 'Width').value = displayLength(original[name][end].width);
+        const prefix = name + capital(end);
+        const rail = original[name][end];
+        field(prefix + 'Enabled').checked = rail.enabled !== false;
+        field(prefix + 'Orientation').value = rail.orientation;
+        field(prefix + 'Width').value = displayLength(rail.width);
       }
     }
     selectSection(section);

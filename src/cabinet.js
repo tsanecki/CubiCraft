@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { antaroParts } from './antaro.mjs';
-import { cabinetLegLayout, cabinetMeasures, cabinetMembers, divisionParts, frontLayout, insetOpening, interiorBounds, overlayBackBounds, shelfPanels } from './project-data.mjs';
-import { panelProfile, sideProfile } from './cabinet-profile.mjs';
+import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, shelfPanels } from './project-data.mjs';
+import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
+import { cabinetBoardGeometry } from './solid-machining.mjs';
 import { sceneNode } from './scene-nodes.js';
 
 export function createCabinet(data) {
-  const { dimensions, boardThickness, front: facade, legHeight, position, top, bottom, joints, floorSides } = data;
-  const { width, height } = dimensions;
+  const { legHeight, position } = data;
   const measures = cabinetMeasures(data);
-  const { bodyDepth, bodyHeight, innerWidth, rear, frontZ, frontInnerZ } = measures;
   const group = sceneNode(new THREE.Group(), 'root');
   function addGroup(parent, key, name, properties) {
     const child = sceneNode(new THREE.Group(), key, properties);
@@ -57,57 +56,29 @@ export function createCabinet(data) {
     return mesh;
   }
 
-  function addProfile(parent, key, name, profile, rearZ, forwardZ, outline = true) {
-    const shape = new THREE.Shape(profile.map(([x, y]) => new THREE.Vector2(x, y)));
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: forwardZ - rearZ, bevelEnabled: false });
-    addMesh(parent, key, name, board, geometry, 0, 0, rearZ, outline);
-  }
-
-  const uppers = cabinetMembers(top, boardThickness, measures);
-  const lowers = cabinetMembers(bottom, boardThickness, measures);
-  const memberEdges = [...uppers, ...lowers].flatMap((member) => [member.rear, member.front]);
-  const stops = [...new Set([rear, ...memberEdges])].sort((a, b) => a - b);
-  const slices = [];
-  for (let i = 1; i < stops.length; i++) {
-    const start = stops[i - 1];
-    const end = stops[i];
-    const middle = (start + end) / 2;
-    const heights = {
-      top: uppers.find((member) => middle > member.rear && middle < member.front)?.height ?? 0,
-      bottom: lowers.find((member) => middle > member.rear && middle < member.front)?.height ?? 0
-    };
-    const previous = slices.at(-1);
-    if (previous?.heights.top === heights.top && previous.heights.bottom === heights.bottom) {
-      previous.end = end;
-    } else {
-      slices.push({ start, end, heights });
+  function addCabinetBoard(part, parent, key, material = board) {
+    const { name, profiles, axis } = part;
+    const operations = material === front ? data.frontBoards?.[part.key] : data.bodyBoards?.[part.key];
+    if (part.backGroove || operations?.machining?.length || operations?.booleanMachining?.length) {
+      const stock = cabinetBoardStock(part);
+      const geometry = cabinetBoardGeometry(part, operations, stock);
+      const mesh = addMesh(parent, key, name, material, geometry, 0, 0, 0);
+      Object.assign(mesh.userData.board, { axis, stockSize: stock.size });
+      return mesh;
+    }
+    if (part.box) {
+      const { frame, size } = cabinetBoardStock(part);
+      const { x, y, z } = new THREE.Vector3().setFromMatrixPosition(frame);
+      return addBox(parent, key, name, material, size.x, size.y, size.z, x, y, z + size.z / 2);
+    }
+    for (const { points, start, end } of profiles) {
+      const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: end - start, bevelEnabled: false });
+      addMesh(parent, key, name, material, geometry, 0, 0, start, profiles.length === 1);
     }
   }
 
-  for (const [side, name, toFloor] of [
-    ['Left', 'Lewy bok', floorSides.left],
-    ['Right', 'Prawy bok', floorSides.right]
-  ]) {
-    const sideNode = addGroup(body, 'body/' + side.toLowerCase(), name, { section: 'layout' });
-    for (const { start, end, heights } of slices) {
-      const profile = sideProfile(width, height, legHeight, boardThickness, heights, joints, side, toFloor);
-      addProfile(sideNode, null, name, profile, start, end, slices.length === 1);
-    }
-  }
-
-  for (const [end, name, y, members] of [
-    ['bottom', 'Wieniec dolny', legHeight, lowers],
-    ['top', 'Wieniec górny', height, uppers]
-  ]) {
-    const key = 'body/' + end;
-    const crown = addGroup(body, key, name, { section: 'crowns' });
-    for (const [index, member] of members.entries()) {
-      const profile = panelProfile(width, y, boardThickness, member.height, joints, end);
-      addProfile(crown, key + '/' + index, member.name.trim().replace(/^— /, '') || 'Pełny wieniec', profile, member.rear, member.front);
-    }
-  }
-
-  let frontCount = 0;
+  const frontParts = new Map(cabinetFrontBoards(data, layout, measures).map(part => [part.key, part]));
   function addFronts(parent, division) {
     for (const cell of division.cells) {
       if (!cell) continue;
@@ -115,14 +86,43 @@ export function createCabinet(data) {
         const child = addGroup(parent, 'fronts/division/' + cell.id, 'Podział Frontu', { section: 'front', frontId: cell.id });
         addFronts(child, cell);
       } else {
-        const mesh = addBox(parent, 'fronts/' + cell.id, 'Front ' + ++frontCount, front,
-          cell.width, cell.height, facade.thickness, cell.x, cell.y, frontInnerZ + facade.thickness / 2);
-        Object.assign(mesh.userData.sceneNode, { section: 'front', frontId: cell.id });
+        const key = 'fronts/' + cell.id;
+        const mesh = addCabinetBoard(frontParts.get(key), parent, key, front);
+        Object.assign(mesh.userData.sceneNode, { section: 'front', frontId: cell.id, cabinetBoard: key });
       }
     }
   }
-  addFronts(frontGroup, layout);
-  if (!frontCount) front.dispose();
+
+  const bodyParts = cabinetBodyBoards(data, measures);
+  try {
+    for (const part of bodyParts.filter(part => part.axis === 'x')) {
+      const side = addGroup(body, part.sceneKey, part.name, { section: 'layout', cabinetBoard: part.key });
+      addCabinetBoard(part, side, null);
+    }
+
+    for (const [end, name] of [['bottom', 'Wieniec dolny'], ['top', 'Wieniec górny']]) {
+      const key = 'body/' + end;
+      const parts = bodyParts.filter(part => part.parentKey === key);
+      const crown = addGroup(body, key, name, { section: 'crowns', ...(data[end].type === 'full' && { cabinetBoard: key }) });
+      for (const part of parts) {
+        addCabinetBoard(part, crown, part.sceneKey);
+        crown.children.at(-1).userData.sceneNode.cabinetBoard = part.key;
+      }
+    }
+
+    const back = bodyParts.find(part => part.key === 'body/back');
+    if (back) {
+      const mesh = addCabinetBoard(back, body, back.sceneKey, backMaterial);
+      Object.assign(mesh.userData.sceneNode, { section: 'back', cabinetBoard: back.key });
+    }
+    addFronts(frontGroup, layout);
+  } catch (error) {
+    disposeCabinet({ group }, [board, front, backMaterial, leg, edges]);
+    throw error;
+  }
+
+  if (!frontParts.size) front.dispose();
+  if (data.back.type === 'none') backMaterial.dispose();
   let divisionMaterial;
   function drawDivisionLine(parent, key, part, axis) {
     const { left, right, bottom, top, rear, front } = part;
@@ -187,28 +187,11 @@ export function createCabinet(data) {
     addEquipment(interior, 'interior/item', data.interior.items, interiorBounds(data), []);
   }
 
-  const { back } = data;
-  if (back.type === 'overlay') {
-    const { left, right } = back.margins;
-    const { bottom, top } = overlayBackBounds(height, legHeight, back);
-    addBox(body, 'body/back', 'Plecy', backMaterial, width - left - right, top - bottom, back.thickness,
-      (left - right) / 2, (top + bottom) / 2, rear - back.thickness / 2);
-  } else if (back.type === 'inset') {
-    const opening = insetOpening(uppers, lowers, boardThickness);
-    const backHeight = bodyHeight - opening.top - opening.bottom;
-    addBox(body, 'body/back', 'Plecy', backMaterial, innerWidth, backHeight, back.thickness,
-      0, legHeight + opening.bottom + backHeight / 2, rear + back.thickness / 2);
-  } else {
-    backMaterial.dispose();
-  }
-  const backNode = body.children.find((child) => child.userData.sceneNode.key === 'body/back');
-  if (backNode) backNode.userData.sceneNode.section = 'back';
-
   if (legHeight > 0) {
     const { radius, sideX, rearZ: legRear, frontZ: legFront } = cabinetLegLayout(data, measures);
     const geometry = new THREE.CylinderGeometry(radius, radius, legHeight, 12);
     const legs = addGroup(group, 'legs', 'Nóżki', { section: 'legs' });
-    for (const x of [-sideX, sideX]) {
+    for (const x of [measures.innerX - sideX, measures.innerX + sideX]) {
       for (const z of [legRear, legFront]) {
         const mesh = new THREE.Mesh(geometry, leg);
         const index = legs.children.length;
@@ -224,9 +207,9 @@ export function createCabinet(data) {
   return { data, group, frontGroup };
 }
 
-export function disposeCabinet({ group }) {
+export function disposeCabinet({ group }, extraResources = []) {
   group.removeFromParent();
-  const resources = new Set();
+  const resources = new Set(extraResources);
   group.traverse(({ geometry, material }) => {
     if (geometry) resources.add(geometry);
     if (material) resources.add(material);

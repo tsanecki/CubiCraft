@@ -23,11 +23,11 @@ export function sideProfile(width, bodyTop, bodyBottom, thickness, heights, join
   return [...top, ...bottom.reverse()];
 }
 
-export function panelProfile(width, y, thickness, height, joints, end) {
+export function panelProfile(width, y, thickness, height, joints, end, rightThickness = thickness) {
   const sign = end === 'top' ? -1 : 1;
   const left = panelCorner(joints[end + 'Left'], thickness, height)
     .map(([u, v]) => [-width / 2 + u, y + sign * v]);
-  const right = panelCorner(joints[end + 'Right'], thickness, height)
+  const right = panelCorner(joints[end + 'Right'], rightThickness, height)
     .map(([u, v]) => [width / 2 - u, y + sign * v]);
   return [...left, ...right.reverse()];
 }

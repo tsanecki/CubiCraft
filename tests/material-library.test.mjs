@@ -7,6 +7,7 @@ import { materialGroups, catalogAssets, wallTextures, defaultMaterials, defaultT
   materialOpacity, validMaterial, filterMaterials, mergeMaterials, newMaterial, imageDataInfo } from '../src/material-data.mjs';
 import store from '../src/material-library-store.cjs';
 
+const defaultCount = defaultMaterials().length;
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
 const dataUrl = 'data:image/png;base64,'+png;
 const texture = { source:'file', fileName:'test.png',dataUrl,pixelWidth:1,pixelHeight:1,widthMm:100,heightMm:200 };
@@ -28,7 +29,7 @@ test('przezroczystosc przeliczana na opacity',()=>{
   assert.equal(materialOpacity(0),1); assert.equal(materialOpacity(100),0); assert.equal(materialOpacity(85),0.15000000000000002);
 });
 test('katalog ma unikalne, poprawne identyfikatory i pięć grup',()=>{
-  const all=defaultMaterials(); assert.equal(all.length,46); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
+  const all=defaultMaterials(); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
   assert.ok(all.every(validMaterial)); assert.deepEqual(filterMaterials(all,'').map(g=>g.id),Object.keys(materialGroups));
   assert.equal(filterMaterials(all,'DAB HALIFAX')[0].items[0].id,'boards-h1180');
   assert.equal(filterMaterials(all,'H1180 ST37').flatMap(g=>g.items).length,2);
@@ -49,10 +50,10 @@ test('walidacja nie dopuszcza niebezpiecznych formatow, zlych skal lub identyfik
 });
 test('edycja wpisu katalogowego zastepuje domyslny bez duplikacji',()=>{
   const initial=defaultMaterials()[0]; const changed={...initial,name:'Mój dąb',color:'#abcdef'};
-  const merged=mergeMaterials([changed]); assert.equal(merged.length,46); assert.deepEqual(merged.find(m=>m.id===initial.id),changed);
+  const merged=mergeMaterials([changed]); assert.equal(merged.length, defaultCount); assert.deepEqual(merged.find(m=>m.id===initial.id),changed);
 });
 test('zapis i odczyt materialu z grafika, skala i przezroczystoscia',()=>withStore(async root=>{
-  assert.equal((await store.listMaterials(root)).length,46);
+  assert.equal((await store.listMaterials(root)).length, defaultCount);
   const record={...newMaterial('custom-glass'),name:'Moje szkło',category:'other',transparency:80,texture};
   assert.equal(await store.saveMaterial(root,record),true);
   assert.deepEqual((await store.listMaterials(root)).find(m=>m.id===record.id),record);
@@ -65,7 +66,7 @@ test('zapis odrzuca zafalszowana grafike i nieprawidlowy identyfikator',()=>with
   const record=newMaterial('custom-bad');
   await assert.rejects(store.saveMaterial(root,{...record,texture:{...texture,dataUrl:'data:image/png;base64,AAAA'}}));
   await assert.rejects(store.saveMaterial(root,{...record,id:'../bad'}));
-  assert.equal((await store.listMaterials(root)).length,46);
+  assert.equal((await store.listMaterials(root)).length, defaultCount);
 }));
 test('pobieranie z katalogu ograniczone do znanych adresow, cache dziala offline',()=>withStore(async root=>{
   let requests=0;
@@ -94,4 +95,45 @@ test('built-in wall textures are bundled and their scales can be saved locally',
   assert.equal(await store.saveMaterial(root, record), true);
   assert.deepEqual((await store.listMaterials(root)).find(item => item.id === record.id), record);
   assert.equal(validMaterial({ ...record, texture: { ...record.texture, textureId: '../../test' } }), false);
+}));
+
+
+test('REHAU acrylic decors are searchable by code and available offline as board materials', () => withStore(async root => {
+  const rehau = filterMaterials(await store.listMaterials(root), 'rehau');
+  assert.equal(rehau.length, 1);
+  assert.equal(rehau[0].id, 'boards');
+  const boards = rehau[0].items;
+  assert.equal(boards.length, 52);
+  assert.equal(filterMaterials(boards, 'noble matt')[0].items.length, 21);
+
+  const [gloss] = filterMaterials(boards, 'neve 1644L')[0].items;
+  const [matt] = filterMaterials(boards, 'neve 2262L')[0].items;
+  assert.equal(gloss.texture, null);
+  assert.equal(matt.texture, null);
+  assert.ok(gloss.roughness < matt.roughness);
+  assert.equal(filterMaterials(boards, 'luna')[0].items.length, 1);
+
+  const edited = { ...gloss, color: '#f3f3f3' };
+  await store.saveMaterial(root, edited);
+  assert.deepEqual((await store.listMaterials(root)).find(item => item.id === edited.id), edited);
+  assert.equal(validMaterial({ ...edited, roughness: 1.1 }), false);
+}));
+
+test('EGGER W960 ST7 is searchable as a board and its official scan can be cached', () => withStore(async root => {
+  const groups = filterMaterials(await store.listMaterials(root), 'W960 ST7');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].id, 'boards');
+  const [record] = groups[0].items;
+  assert.equal(record.name, 'EGGER W960 ST7 – Biały klasyczny');
+  assert.equal(record.id, 'boards-w960');
+  assert.equal(record.texture.source, 'egger');
+  const request = async (url, options) => {
+    const scan = new URL(url);
+    assert.equal(scan.origin, 'https://cdn.egger.com');
+    assert.equal(scan.searchParams.get('width'), '1024');
+    assert.equal(options.redirect, 'error');
+    return new Response(Buffer.from(png, 'base64'), { headers: { 'content-type': 'image/png' } });
+  };
+  assert.equal(await store.catalogImage(root, record.texture.catalogId, request), dataUrl);
+  assert.equal(await store.catalogImage(root, record.texture.catalogId, () => { throw new Error('offline'); }), dataUrl);
 }));

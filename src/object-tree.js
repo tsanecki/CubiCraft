@@ -19,10 +19,29 @@ function icon(path) {
 const eye = 'M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z';
 const eyeOff = 'M3 3l18 18 M10 6.2A12 12 0 0 1 12 6c6.3 0 10 6 10 6a16 16 0 0 1-3.3 3.4 M14.8 17.6a11 11 0 0 1-2.8.4c-6.3 0-10-6-10-6a16 16 0 0 1 4.1-4';
 
+export const objectTreeKey = object => object.userData.treeKey ?? object.uuid;
+
 export function setupObjectTree(container, { select, edit, toggle, assign, canEdit }) {
   const expansion = new Map();
   const rows = new Map();
-  let selected;
+  let selected = new Set();
+  let anchor;
+
+  function selectRow(object, event) {
+    let range = [];
+    if (event.shiftKey && anchor) {
+      const visible = [...container.querySelectorAll('.object-tree-name')]
+        .filter(button => !button.closest('[hidden]'));
+      const first = visible.indexOf(anchor);
+      const last = visible.indexOf(event.currentTarget);
+      if (first >= 0 && last >= 0) {
+        const byName = new Map([...rows.values()].map(row => [row.name, row.object]));
+        range = visible.slice(Math.min(first, last), Math.max(first, last) + 1).map(button => byName.get(button));
+      }
+    }
+    if (!range.length) anchor = event.currentTarget;
+    select(object, { range, toggle: event.ctrlKey || event.metaKey, shift: event.shiftKey });
+  }
 
   function refreshMaterials() {
     const ids = new Set();
@@ -45,7 +64,7 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
 
   function refreshVisibility() {
     for (const { object, visibility, label, name } of rows.values()) {
-      name.setAttribute('aria-pressed', object === selected);
+      name.setAttribute('aria-pressed', selected.has(object));
       if (!visibility) continue;
       const inherited = object.visible && !visibleInScene(object);
       visibility.classList.toggle('tree-inherited', inherited);
@@ -70,11 +89,13 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     name.textContent = dimension ? 'Wymiar · ' + dimensionDisplayLabel(object, { ...object.style, unit: lengthUnit() }) : object.name;
     name.title = name.textContent + ' · Delete, aby usunąć';
     name.setAttribute('aria-keyshortcuts', 'Delete');
-    name.addEventListener('click', () => select(object));
+    name.addEventListener('click', event => selectRow(object, event));
     if (canEdit(object)) {
       name.title += ' · Dwuklik lub F2, aby edytować';
       name.setAttribute('aria-keyshortcuts', 'Delete F2');
-      name.addEventListener('dblclick', () => edit(object));
+      name.addEventListener('dblclick', event => {
+        if (!event.shiftKey && !event.ctrlKey && !event.metaKey) edit(object);
+      });
       name.addEventListener('keydown', (event) => {
         if (event.key === 'F2') {
           event.preventDefault();
@@ -111,15 +132,18 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
         branch.hidden = !expanded;
       };
       disclosure.addEventListener('click', () => setExpanded(branch.hidden));
-      branch.append(...children.map((child) => buildNode(child, prefix)));
-      setExpanded(expansion.get(key) ?? root);
+      branch.append(...children.map(child => {
+        const childPrefix = object.userData.objectGroup ? key + ':' + objectTreeKey(child) : prefix;
+        return buildNode(child, childPrefix);
+      }));
+      setExpanded(expansion.get(key) ?? (root || Boolean(object.userData.objectGroup)));
     } else {
       disclosure = document.createElement('span');
     }
     label.append(disclosure, name, visibility);
     let badge, clear;
     let hasSurface = false;
-    object.traverse(child => { if (child.isMesh) hasSurface = true; });
+    if (!object.userData.objectGroup) object.traverse(child => { if (child.isMesh) hasSurface = true; });
     if (hasSurface || object.userData.materialId) {
       badge = document.createElement('span');
       badge.className = 'tree-material';
@@ -160,16 +184,18 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     rebuild(roots, reset = false) {
       const previousFocus = [...rows].find(([, row]) => [row.name, row.visibility, row.disclosure].includes(document.activeElement));
       const control = previousFocus && Object.keys(previousFocus[1]).find((name) => previousFocus[1][name] === document.activeElement);
+      const anchorKey = !reset && [...rows].find(([, row]) => row.name === anchor)?.[0];
       if (reset) expansion.clear();
       rows.clear();
       container.replaceChildren(...roots.map(({ object, key }) => buildNode(object, key, true)));
+      anchor = rows.get(anchorKey)?.name;
       for (const key of expansion.keys()) if (!rows.has(key)) expansion.delete(key);
       refreshVisibility();
       refreshMaterials();
       if (previousFocus && !reset) rows.get(previousFocus[0])?.[control]?.focus();
     },
-    update(object) {
-      selected = object;
+    update(objects) {
+      selected = new Set(objects);
       refreshVisibility();
       refreshMaterials();
     },

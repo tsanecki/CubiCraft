@@ -10,13 +10,15 @@ Biblioteka znajduje się na prawo od inspektora. Rozwija się strzałką i domy�
 - Opcjonalna tekstura z pliku PNG, JPEG lub WebP, skan dekoru EGGER albo jedna z wbudowanych tekstur ściennych.
 - Szerokość i wysokość jednego powtórzenia tekstury, w mm, niezależne od rozdzielczości obrazu. Domyślna skala prostokąta odpowiada dłuższemu bokowi 2800 mm i zachowuje proporcje. Dla kwadratu 1 px odpowiada 1 mm. Można zmienić oba wymiary niezależnie i przywrócić skalę domyślną.
 
-Podgląd edytora reprezentuje powierzchnię 600 × 400 mm. Tekstura powtarza się zgodnie ze skalą, a szachownica pozwala ocenić przezroczystość. Nie ma ustawień metaliczności, połysku, odbić ani innych parametrów PBR. Lustro ma poglądowy kolor, nie odbija sceny.
+Podgląd edytora reprezentuje powierzchnię 600 × 400 mm. Tekstura powtarza się zgodnie ze skalą, a szachownica pozwala ocenić przezroczystość. Edytor udostępnia kolor i przezroczystość. Wpisy REHAU mają również wbudowany parametr chropowatości powierzchni używany w renderingu 3D. Lustro ma poglądowy kolor, nie odbija sceny.
 
 ## Zapis i źródła
 
 Biblioteka jest globalna dla instalacji CubiCraft, niezależna od aktualnego projektu. Nadpisania materiałów katalogowych oraz własne materiały (łącznie z obrazem) zapisywane są atomowo w katalogu `material-library/records` pod ścieżką Electron `app.getPath('userData')`. Zapis własnego materiału nie modyfikuje źródłowej grafiki. Limity: 8 MiB na grafikę, maksymalnie 8192 px na bok i 32 Mi pikseli; maksymalnie 500 zapisanych rekordów i 128 MiB łącznie w katalogu rekordów. Podglądy są generowane w mniejszej rozdzielczości; skala domyślna wynika z oryginalnego rozmiaru grafiki.
 
 Wbudowane wpisy EGGER wskazują oficjalne adresy skanów katalogowych, zebrane w `src/material-data.mjs` (również odnośniki do stron dekorów). Skan jest pobierany z `cdn.egger.com` przy pierwszym wyświetleniu na liście, w edytorze lub w widoku sceny, następnie zapisywany w `material-library/egger-cache`. Żądania sieciowe są ograniczone do zdefiniowanych adresów katalogowych. Jeśli skan jest niedostępny, lista pokazuje przybliżony kolor i odpowiednią informację; można spróbować pobrania ponownie lub wgrać własny plik. Nie są to skalibrowane próbki koloru ani pełny katalog EGGER; dobór dekoru warto zweryfikować na fizycznej próbce. Patch nie dystrybuuje plików graficznych EGGER.
+
+W grupie **Materiały płyt** znajdują się akrylowe dekory REHAU RAUVISIO brilliant noble matt i brilliant. Wyszukiwanie obsługuje nazwy i kody producenta. Kolory RGB oraz wygląd matu i połysku są poglądowe i dostępne bez sieci. [Polski katalog powierzchni REHAU](https://interior.rehau.com/downloads/1748646/powierzchnie-rauvisio.pdf)
 
 ## Przypisywanie materiałów w inspektorze
 

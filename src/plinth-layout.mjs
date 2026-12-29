@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import { cabinetMeasures } from './project-data.mjs';
 import { plinthError, maxPlinthSegment } from './scene-object-data.mjs';
 
 const EPS = 1e-7;
@@ -35,6 +36,26 @@ function plinthObstacles(data) {
     return [{ axes: box.axes, half: [length / 2, box.half[1], box.half[2]],
       center: box.center.clone().addScaledVector(box.axes[0], offset) }];
   });
+}
+
+function floorSideObstacles(cabinet) {
+  const { floorSides, legHeight, dimensions: { width }, removedParts } = cabinet;
+  if (legHeight <= 0 || (!floorSides?.left && !floorSides?.right) || removedParts?.includes('body')) return [];
+
+  const axes = axesOf(cabinet);
+  const { rear, frontZ, leftThickness, rightThickness } = cabinetMeasures(cabinet);
+  const base = originOf(cabinet)
+    .addScaledVector(axes[1], legHeight / 2)
+    .addScaledVector(axes[2], (rear + frontZ) / 2);
+  return [
+    { side: 'left', thickness: leftThickness, direction: -1 },
+    { side: 'right', thickness: rightThickness, direction: 1 }
+  ].filter(({ side }) => floorSides[side] && !removedParts?.includes('body/' + side))
+    .map(({ thickness, direction }) => ({
+      axes,
+      half: [thickness / 2, legHeight / 2, (frontZ - rear) / 2],
+      center: base.clone().addScaledVector(axes[0], direction * (width - thickness) / 2)
+    }));
 }
 
 // Find the forbidden interval along the new board using the separating axes
@@ -176,7 +197,8 @@ export function planPlinth(seed, cabinets, plinths, { height, setback, limitLabe
   }
 
   const leftEdge = extend(initial.left, -1), rightEdge = extend(initial.right, 1);
-  const collisions = obstacles.map(obstacle => intersectionInterval(section, obstacle)).filter(Boolean);
+  const sides = [...new Set([seed, ...cabinets])].flatMap(floorSideObstacles);
+  const collisions = [...obstacles, ...sides].map(obstacle => intersectionInterval(section, obstacle)).filter(Boolean);
   const span = freeSpan(leftEdge, rightEdge, initial, collisions);
   if (!span) return { error: 'Brak miejsca na cokół pod wybraną szafką.' };
   const { start: left, end: right } = span;

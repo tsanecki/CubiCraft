@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { createCabinet, disposeCabinet } from '../src/cabinet.js';
 import { bandingFor } from '../src/edge-banding-data.mjs';
-import { cabinetIssue, defaultCabinet, frontDivision, frontLayout, validateProject } from '../src/project-data.mjs';
+import { cabinetBodyBoards, cabinetFrontBoards } from '../src/cabinet-body.mjs';
+import { cabinetIssue, cabinetLegLayout, defaultCabinet, frontDivision, frontLayout, interiorBounds, validateProject } from '../src/project-data.mjs';
 import files from '../src/project-file.js';
 
 function dividedCabinet() {
@@ -95,4 +96,74 @@ test('new cabinets use a 2 mm front gap while explicit zero gaps remain unchange
   data.front.innerGap = 0;
   assert.ok(Math.abs(gap()) < 1e-10);
   assert.equal(frontDivision(data.front).gap, 0);
+});
+
+test('inset fronts fit between the sides and can cover either crown independently', t => {
+  const data = defaultCabinet();
+  data.legHeight = 10;
+  data.front.inset = { overlayTop: false, overlayBottom: false };
+  data.front.bodyGap = 0.2;
+  data.top = {
+    type: 'rail',
+    front: { width: 7, orientation: 'vertical' },
+    rear: { width: 10, orientation: 'horizontal' }
+  };
+  data.bodyBoards = { 'body/left': { thickness: 2 }, 'body/bottom': { thickness: 2.5 } };
+  data.frontBoards = { 'fronts/0': { thickness: 2.2 } };
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, actual + ' != ' + expected);
+
+  for (const overlayTop of [false, true]) {
+    for (const overlayBottom of [false, true]) {
+      data.front.inset = { overlayTop, overlayBottom };
+      assert.equal(cabinetIssue(data), null);
+      const { x, y, width, height } = frontLayout(data).cells[0];
+      near(x - width / 2, -28);
+      near(x + width / 2, 28.2);
+      near(y + height / 2, overlayTop ? 82 : 75);
+      near(y - height / 2, overlayBottom ? 10 : 12.5);
+
+      const body = cabinetBodyBoards(data);
+      const frontEdge = key => Math.max(...body.find(part => part.key === key).profiles.map(profile => profile.end));
+      near(frontEdge('body/left'), 30);
+      near(frontEdge('body/right'), 30);
+      near(frontEdge('body/top/0'), overlayTop ? 27.6 : 30);
+      near(frontEdge('body/bottom'), overlayBottom ? 27.6 : 30);
+      const [{ profiles: [front] }] = cabinetFrontBoards(data);
+      near(front.start, 27.8);
+      near(front.end, 30);
+      near(interiorBounds(data).front, 27.6);
+      const legs = cabinetLegLayout(data);
+      near(legs.frontZ + legs.radius + legs.insets.front, frontEdge('body/bottom'));
+    }
+  }
+  const scene = createCabinet(data);
+  t.after(() => disposeCabinet(scene));
+  const [mesh] = scene.frontGroup.children;
+  near(mesh.position.z + mesh.geometry.parameters.depth / 2, 30);
+  near(mesh.geometry.parameters.width, 56.2);
+  near(mesh.geometry.parameters.height, 72);
+});
+
+test('CUBI 35 saves inset fronts and preserves overlay fronts alongside them', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cubi-inset-fronts-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'fronts.cubi');
+  const data = defaultCabinet();
+  data.front.inset = { overlayTop: true, overlayBottom: false };
+  const objects = [defaultCabinet(), data];
+  await files.writeProject(file, objects);
+  const project = JSON.parse(new TextDecoder().decode(unzipSync(await readFile(file))['project.json']));
+  assert.equal(project.version, 35);
+  assert.deepEqual(await files.readProject(file), objects);
+  assert.throws(() => validateProject({ ...project, version: 34 }), /CUBI 35/);
+
+  data.legHeight = 10;
+  data.front.toFloor = true;
+  assert.equal(cabinetIssue(data).section, 'legs');
+  data.front.inset.overlayBottom = true;
+  assert.equal(cabinetIssue(data), null);
+  const { thickness, bodyGap, toFloor, inset } = data.front;
+  data.front = { thickness, bodyGap, toFloor, inset, division: frontDivision(data.front) };
+  data.front.division.margins.left = -0.2;
+  assert.equal(cabinetIssue(data).section, 'front');
 });

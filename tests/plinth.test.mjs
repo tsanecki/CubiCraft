@@ -84,6 +84,38 @@ test('rotated cabinet rows use their own front planes and stop at misaligned cab
   assert.deepEqual(data.rotation, rotation);
 });
 
+test('a plinth fits between floor-length sides using the actual thickness of each side', () => {
+  const seed = cabinet(0, { rotation: yaw(Math.PI / 2) });
+  seed.floorSides = { left: true, right: true };
+  seed.bodyBoards = { 'body/left': { thickness: 2.4 }, 'body/right': { thickness: 3 } };
+  const { data, error } = planPlinth(seed, [seed], [], settings);
+  assert.equal(error, undefined);
+  near(data.position.z + data.dimensions.length / 2, 27.6);
+  near(data.position.z - data.dimensions.length / 2, -27);
+  near(data.position.x, 22.1);
+});
+
+test('a floor-length side stops the row on the side of the selected cabinet', () => {
+  const row = [cabinet(0), cabinet(60), cabinet(120)];
+  row[1].floorSides.left = true;
+  const left = planPlinth(row[0], row, [], settings).data;
+  near(left.position.x + left.dimensions.length / 2, 30);
+
+  const right = planPlinth(row[1], row, [], settings).data;
+  near(right.position.x - right.dimensions.length / 2, 31.8);
+  near(right.position.x + right.dimensions.length / 2, 150);
+});
+
+test('floor-length sides only stop a plinth where they overlap its depth and still exist', () => {
+  const seed = cabinet(0);
+  seed.floorSides.right = true;
+  const forward = planPlinth(seed, [seed], [], { ...settings, setback: 0 }).data;
+  near(forward.dimensions.length, 60);
+  seed.removedParts = ['body/right'];
+  const removed = planPlinth(seed, [seed], [], settings).data;
+  near(removed.dimensions.length, 60);
+});
+
 test('plinth segments survive project save and appear separately in the cut list', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cubi-plinth-'));
   t.after(() => rm(dir, {recursive:true, force:true}));

@@ -1,4 +1,4 @@
-import { cornerNames, jointTypes, frontBounds, frontLayout, overlayBackBounds } from './project-data.mjs';
+import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
@@ -35,11 +35,12 @@ function draw(svg, { joints, heights, floorSides }, { top, bottom, origin, showT
     svg.append(polygon(sideProfile(width, top, bottom, thickness, heights, joints, side,
       !showTop && floorSides[side.toLowerCase()]), 'side'));
   }
-  svg.append(polygon(panelProfile(width, bottom, thickness, heights.bottom, joints, 'bottom'), 'panel'));
-  if (showTop) svg.append(polygon(panelProfile(width, top, thickness, heights.top, joints, 'top'), 'panel'));
+  if (heights.bottom) svg.append(polygon(panelProfile(width, bottom, thickness, heights.bottom, joints, 'bottom'), 'panel'));
+  if (showTop && heights.top) svg.append(polygon(panelProfile(width, top, thickness, heights.top, joints, 'top'), 'panel'));
 }
 
-function drawSide(svg, { height, depth, legHeight, legLayout, floorSides, front, back, canExtendBack }) {
+function drawSide(svg, { cabinet, measures, legLayout, floorSides, canExtendFront, canExtendBack }) {
+  const { dimensions: { height, depth }, legHeight, front, back } = cabinet;
   const floor = 108;
   const top = 14;
   const bodyBottom = legHeight > 0 ? Math.min(87, top + (floor - top) * (1 - legHeight / height)) : floor;
@@ -56,16 +57,16 @@ function drawSide(svg, { height, depth, legHeight, legLayout, floorSides, front,
   };
   const clampedY = (value, fallback) => Number.isFinite(value)
     ? y(Math.max(0, Math.min(height, value))) : fallback;
-  function drawFacing(part, x, bounds, extendedBounds, canExtend) {
+  function drawFacing(part, x, bounds, extendedBounds, canExtend, facingWidth = 11) {
     const upper = clampedY(bounds.top, top);
     const lower = clampedY(bounds.bottom, bodyBottom);
     const extendedLower = clampedY(extendedBounds.bottom, floor);
     const group = element('g', canExtend ? { ['data-' + part + '-toggle']: '' } : {});
     if (canExtend) {
       group.append(element('rect', { x: x - 8, y: top, width: 34, height: floor - top, fill: 'transparent' }));
-      if (extendedLower > lower) group.append(rect(part + '-extension', x, lower, 11, extendedLower));
+      if (extendedLower > lower) group.append(rect(part + '-extension', x, lower, facingWidth, extendedLower));
     }
-    group.append(rect(part, x, upper, 11, lower));
+    group.append(rect(part, x, upper, facingWidth, lower));
     svg.append(group);
   }
   svg.replaceChildren(
@@ -73,31 +74,57 @@ function drawSide(svg, { height, depth, legHeight, legLayout, floorSides, front,
     label('Front', 69), label('Tył', 271)
   );
   const gap = front.bodyGap > 0 ? Math.max(2, Math.min(163, 184 * front.bodyGap / depth)) : 0;
-  const sideLeft = 78 + gap;
+  const sideLeft = front.inset ? 67 : 78 + gap;
   const sideWidth = 262 - sideLeft;
-  const { bodyDepth, radius, insets } = legLayout;
-  if (legHeight > 0 && radius > 0 && Number.isFinite(insets.front + insets.rear)) {
-    const scale = sideWidth / bodyDepth;
-    const legWidth = 2 * radius * scale;
-    svg.append(rect('leg', sideLeft + insets.front * scale, bodyBottom, legWidth, floor),
-      rect('leg', 262 - insets.rear * scale - legWidth, bodyBottom, legWidth, floor));
+  const scale = sideWidth / measures.bodyDepth;
+  const x = z => 262 - (z - measures.rear) * scale;
+  const { radius, frontZ, rearZ } = legLayout;
+  if (legHeight > 0 && radius > 0 && Number.isFinite(frontZ + rearZ)) {
+    svg.append(rect('leg', x(frontZ + radius), bodyBottom, 2 * radius * scale, floor),
+      rect('leg', x(rearZ + radius), bodyBottom, 2 * radius * scale, floor));
   }
   svg.append(rect('side', sideLeft, top, sideWidth, floorSides.right ? floor : bodyBottom));
-  drawFacing('front', 67, frontBounds(height, legHeight, front),
-    frontBounds(height, legHeight, { ...front, toFloor: true }), legHeight > 0);
+  const grooved = back.type === 'grooved';
+  const uppers = cabinetCrownMembers(cabinet, 'top', measures);
+  const lowers = cabinetCrownMembers(cabinet, 'bottom', measures);
+  const validScale = Number.isFinite(scale) && scale > 0;
+  if ((front.inset || grooved || cabinet.top.type === 'rail' || cabinet.bottom.type === 'rail') && validScale) {
+    for (const [end, members] of [['top', uppers], ['bottom', lowers]]) {
+      for (const member of members) {
+        const upper = end === 'top' ? height : legHeight + member.height;
+        const lower = end === 'top' ? height - member.height : legHeight;
+        svg.append(rect('panel', x(member.front), clampedY(upper, top),
+          (member.front - member.rear) * scale, clampedY(lower, bodyBottom)));
+      }
+    }
+  }
+  const facingWidth = front.inset && Number.isFinite(scale) && scale > 0
+    ? Math.max(1, Math.min(sideWidth, front.thickness * scale)) : 11;
+  drawFacing('front', 67, frontBounds(cabinet),
+    frontBounds({ ...cabinet, front: { ...front, toFloor: true } }), canExtendFront, facingWidth);
   if (back.type === 'inset') {
     svg.append(rect('back', 250, top + 8, 8, bodyBottom - 8));
   } else if (back.type === 'overlay') {
     drawFacing('back', 262, overlayBackBounds(height, legHeight, back),
       overlayBackBounds(height, legHeight, { ...back, toFloor: true }), canExtendBack);
+  } else if (grooved && validScale) {
+    const { cut, panel } = groovedBackLayout(cabinet, measures, uppers, lowers);
+    if (!Object.values(panel).every(Number.isFinite) || panel.end > measures.frontZ) return;
+    const facingWidth = Math.max(1, (panel.end - panel.start) * scale);
+    const left = x(panel.start) - facingWidth;
+    svg.append(
+      rect('back-groove', left, clampedY(cut.top, top), facingWidth, clampedY(cut.bottom, bodyBottom)),
+      rect('back', left, clampedY(panel.top, top), facingWidth, clampedY(panel.bottom, bodyBottom))
+    );
   }
 }
 
 // Render actual leaf rectangles (including negative margins and empty cells).
-function drawFronts(svg, { width, height, legHeight, front }) {
+function drawFronts(svg, cabinet) {
+  const { dimensions: { width, height }, legHeight } = cabinet;
   svg.replaceChildren();
   const layout = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
-    ? frontLayout({ dimensions: { width, height }, legHeight, front }) : null;
+    ? frontLayout(cabinet) : null;
   if (!layout) {
     const message = element('text', { class: 'diagram-caption', x: 170, y: 113, 'text-anchor': 'middle' });
     message.textContent = 'Nieprawidłowe wymiary lub podział frontów';
@@ -135,7 +162,7 @@ function drawFronts(svg, { width, height, legHeight, front }) {
   }
 }
 
-export function setupCabinetDiagrams({ layout, fronts, legs, side }, onJoint) {
+export function setupCabinetDiagrams({ layout, fronts, legs, side, backPreview }, onJoint) {
   const shapes = element('g', { 'aria-hidden': 'true' });
   layout.append(shapes);
   const controls = cornerNames.map((name, index) => {
@@ -157,11 +184,13 @@ export function setupCabinetDiagrams({ layout, fronts, legs, side }, onJoint) {
     return { control, label };
   });
 
-  return ({ joints, floorSides, legHeight, legLayout, verticalFrontRails, width, height, depth, front, back, canExtendBack }) => {
-    const heights = {
-      top: verticalFrontRails.top ? 28 : thickness,
-      bottom: verticalFrontRails.bottom ? 28 : thickness
+  return ({ cabinet, measures, joints, floorSides, legLayout, canExtendFront, canExtendBack }) => {
+    const height = panel => {
+      if (panel.type === 'full') return thickness;
+      if (panel.front.enabled === false) return 0;
+      return panel.front.orientation === 'vertical' ? 28 : thickness;
     };
+    const heights = { top: height(cabinet.top), bottom: height(cabinet.bottom) };
     draw(shapes, { joints, heights, floorSides }, { top: 198, bottom: 30, origin: 224, showTop: true });
     cornerNames.forEach((name, index) => {
       const current = joints[name];
@@ -171,8 +200,9 @@ export function setupCabinetDiagrams({ layout, fronts, legs, side }, onJoint) {
       controls[index].label.textContent = label;
     });
     draw(legs, { joints, heights: { top: 0, bottom: heights.bottom }, floorSides },
-      { top: 83, bottom: legHeight > 0 ? 39 : 0, origin: 108, showTop: false });
-    drawFronts(fronts, { width, height, legHeight, front });
-    drawSide(side, { height, depth, legHeight, legLayout, floorSides, front, back, canExtendBack });
+      { top: 83, bottom: cabinet.legHeight > 0 ? 39 : 0, origin: 108, showTop: false });
+    drawFronts(fronts, cabinet);
+    drawSide(side, { cabinet, measures, legLayout, floorSides, canExtendFront, canExtendBack });
+    drawSide(backPreview, { cabinet, measures, legLayout, floorSides });
   };
 }

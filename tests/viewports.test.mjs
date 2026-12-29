@@ -189,3 +189,24 @@ test('textured 3D views outline each visible front even without a gap, but photo
     disposeCabinet(cabinet);
   }
 });
+
+test('REHAU board finish changes render roughness without modifying the source material', () => {
+  const cabinet = createCabinet(defaultCabinet());
+  const scene = new THREE.Scene();
+  scene.add(cabinet.group);
+  const front = cabinet.frontGroup.children[0];
+  const sourceRoughness = front.material.roughness;
+  const [gloss, matt] = ['boards-rehau-1644l', 'boards-rehau-2262l'].map(id =>
+    previewFinish(defaultMaterials().find(record => record.id === id), null));
+  const view = { type: 'orbit', detail: 'photo' };
+  try {
+    for (const finish of [gloss, matt, null]) {
+      const shown = displayScene(scene, view, null, slot => slot === 'front' ? finish : null);
+      const rendered = shown.objects.find(({ object }) => object === front).mesh;
+      assert.equal(rendered.material.roughness, finish?.roughness ?? sourceRoughness);
+      assert.equal(front.material.roughness, sourceRoughness);
+    }
+  } finally {
+    disposeCabinet(cabinet);
+  }
+});

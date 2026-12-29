@@ -8,6 +8,10 @@ export const minExternalObjectSize = 0.001;
 export const maxPlinthSegment = 280;
 export const identityRotation = () => ({ x: 0, y: 0, z: 0, w: 1 });
 
+export function validObjectDisplayName(name) {
+  return typeof name === 'string' && Boolean(name.trim()) && name.length <= 255 && !/[\x00-\x1f\x7f]/.test(name);
+}
+
 function hasFields(value, fields) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).length === fields.length
@@ -143,6 +147,21 @@ function validBooleanMachining(operations, budget) {
   });
 }
 
+export function validBoardBooleanOperations(operations) {
+  return validBooleanMachining(operations, { remaining: 100 });
+}
+
+export function boardOperationsError(data) {
+  if (Object.hasOwn(data, 'machining')) {
+    const error = machiningError(data.dimensions, data.machining);
+    if (error) return error;
+  }
+  if (Object.hasOwn(data, 'booleanMachining') && !validBoardBooleanOperations(data.booleanMachining)) {
+    return 'Nieprawidłowe dane obróbki boolowskiej lub przekroczony limit 100 operacji wraz z obróbkami narzędzi.';
+  }
+  return '';
+}
+
 export function basicBoardError(data) {
   const fields = Object.keys(defaultBasicBoard());
   const machined = data && Object.hasOwn(data, 'machining');
@@ -158,14 +177,7 @@ export function basicBoardError(data) {
   }
   if (!validScenePosition(data.position) || !validRotation(data.rotation)) return 'Nieprawidłowe położenie lub obrót płyty.';
   if (!validEdgeBanding(data.edgeBanding) || !validHiddenParts(data.hiddenParts)) return 'Nieprawidłowe dane części płyty.';
-  if (machined) {
-    const error = machiningError(d, data.machining);
-    if (error) return error;
-  }
-  if (boolean && !validBooleanMachining(data.booleanMachining, { remaining: 100 })) {
-    return 'Nieprawidłowe dane obróbki boolowskiej lub przekroczony limit 100 operacji wraz z obróbkami narzędzi.';
-  }
-  return '';
+  return boardOperationsError(data);
 }
 
 export function radiusError({ depth, thickness, topRadius, bottomRadius }) {

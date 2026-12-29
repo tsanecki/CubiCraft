@@ -3,9 +3,24 @@ import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
 import { nearestSnap } from './corner-snap.mjs';
+import { visibleInScene } from './scene-nodes.js';
+import { writeItemPose } from './selection-transform.mjs';
 
 // Nominal oriented envelope: corners remain attached to the object after rotation.
 function cornersOf(item) {
+  if (item.members) {
+    item.group.updateMatrixWorld(true);
+    const inverse = item.group.matrixWorld.clone().invert();
+    const bounds = new THREE.Box3();
+    for (const member of item.members.filter(visible)) {
+      for (const point of cornersOf(member)) bounds.expandByPoint(point.applyMatrix4(inverse));
+    }
+    return Array.from({ length: 8 }, (_, i) => new THREE.Vector3(
+      i & 1 ? bounds.max.x : bounds.min.x,
+      i & 2 ? bounds.max.y : bounds.min.y,
+      i & 4 ? bounds.max.z : bounds.min.z
+    ).applyMatrix4(item.group.matrixWorld));
+  }
   const d = item.dimensions ?? item.data.dimensions;
   const w = d.length ?? d.width ?? d.diameter, h = d.height ?? d.thickness ?? d.diameter, depth = d.depth ?? d.width ?? d.diameter;
   item.group.updateMatrixWorld(true);
@@ -14,8 +29,10 @@ function cornersOf(item) {
   ).applyMatrix4(item.group.matrixWorld));
 }
 const visible = item => {
+  if (item?.members) return item.members.some(visible);
+  if (!item || !visibleInScene(item.group)) return false;
   let mesh = false;
-  item?.group.traverseVisible(node => { if (node.isMesh) mesh = true; });
+  item.group.traverseVisible(node => { if (node.isMesh) mesh = true; });
   return mesh;
 };
 
@@ -32,6 +49,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   scene.add(helper);
   const axes = ['x','y','z'];
   const fields = [...panel.querySelectorAll('input')];
+  const rotationLabel = panel.querySelector('[data-rotation-label]');
   const markers = Array.from({length:8},()=>{
     const marker = document.createElement('span');
     marker.className = 'corner-handle'; layer.append(marker); return marker;
@@ -79,6 +97,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     hint.classList.toggle('hidden',mode!=='rotate');
     moveHint.classList.toggle('hidden',mode!=='move');
     panel.classList.toggle('hidden',mode==='select'||mode==='dimension'||!available);
+    rotationLabel.textContent = selected?.members ? 'Obrót względem wyboru XYZ (°)' : 'Obrót XYZ (°)';
     if (available) refreshFields();
     update();
   }
@@ -102,11 +121,18 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   window.addEventListener('keyup',event=>snap(event.shiftKey));
   window.addEventListener('blur',()=>{snap(false);finish();});
   function saveTransform() {
-    const {x,y,z}=selected.group.position;
-    const q=selected.group.quaternion;
-    selected.data.position={x,y,z};
-    selected.data.rotation={x:q.x,y:q.y,z:q.z,w:q.w};
-    selected.group.updateMatrixWorld(true);
+    if (selected.members) {
+      const position = selected.group.position.clone();
+      if (!selected.apply()) {
+        const { position: p, rotation: q } = selected.data;
+        selected.group.position.set(p.x, p.y, p.z);
+        selected.group.quaternion.set(q.x, q.y, q.z, q.w);
+        selected.group.updateMatrixWorld(true);
+      }
+      if (!selected.group.position.equals(position)) target = null;
+    } else {
+      writeItemPose(selected);
+    }
     refreshFields(); update(); onChange();
   }
   panel.addEventListener('submit',event=>{
@@ -126,7 +152,11 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     }
     saveTransform();
   });
-  transform.addEventListener('objectChange',()=>{if(selected && gesture?.kind==='rotate') saveTransform();});
+  transform.addEventListener('objectChange', () => {
+    if (!selected || gesture?.kind !== 'rotate') return;
+    if (selected.members) selected.group.position.copy(gesture.position);
+    saveTransform();
+  });
   function acquire(event,kind,extra={}) {
     gesture={kind,id:event.pointerId,position:selected.group.position.clone(),quaternion:selected.group.quaternion.clone(),...extra};
     controls.enabled=false;
@@ -160,7 +190,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(!start) return false;
     const corners=[],edges=[];
     for(const item of getItems()) {
-      if(item===selected||!visible(item)) continue;
+      if(item===selected||selected.members?.includes(item)||!visible(item)) continue;
       const pts=cornersOf(item).map(v=>v.toArray()); corners.push(...pts);
       for(let i=0;i<8;i++) for(const bit of [1,2,4]) if(!(i&bit)) edges.push([pts[i],pts[i|bit]]);
     }
@@ -216,8 +246,16 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       update();
     },
     get active(){return mode!=='select';}, get dragging(){return Boolean(gesture);},
-    select(item){if(!gesture){selected=item;sync();}},
-    pickHandle, move, update, refreshFields,
+    select(item) {
+      if (gesture) return;
+      if (selected !== item) {
+        if (selected?.members) selected.group.removeFromParent();
+        if (item?.members) scene.add(item.group);
+        selected = item;
+      }
+      sync();
+    },
+    pickHandle, move, update, refreshFields, finish,
     finishPointer(event){if(gesture?.id!==event.pointerId)return false;finish();return true;}
   };
 }

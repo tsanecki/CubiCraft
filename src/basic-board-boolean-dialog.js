@@ -3,7 +3,10 @@ import { booleanBoardError, booleanBoardOutline, captureBooleanTool } from './so
 
 const names = { subtract: 'Odjęcie', intersect: 'Część wspólna' };
 
-export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPreview, validDimensions }) {
+export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPreview, validDimensions,
+  validate = data => basicBoardError(data) || booleanBoardError(data),
+  projectOutline = data => data.booleanMachining?.length ? booleanBoardOutline(data) : []
+}) {
   const editor = dialog.querySelector('[data-boolean-editor]');
   const find = name => editor.querySelector('[data-boolean-' + name + ']');
   const mode = find('mode'), tool = find('tool'), list = find('list'), add = find('add'), error = find('error');
@@ -42,7 +45,7 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
     const board = readBoard();
     const operation = captureBooleanTool(board, source.data, mode.value, source.group.name);
     const candidate = { ...board, booleanMachining: [...operations, operation] };
-    const message = basicBoardError(candidate) || booleanBoardError(candidate);
+    const message = validate(candidate);
     report(message);
     if (message) return;
     operations = candidate.booleanMachining;
@@ -53,6 +56,7 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
   return {
     load(saved, candidates) {
       operations = saved ?? [];
+      rendered = undefined;
       sources = candidates ?? [];
       editor.hidden = !candidates;
       mode.value = 'subtract';
@@ -67,15 +71,12 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
     },
     values: () => operations,
     outline(dimensions, machining) {
-      if (!operations.length) return [];
       const key = [dimensions.length, dimensions.width, dimensions.thickness].join('/');
       if (rendered?.key !== key || rendered.operations !== operations || rendered.machining !== machining) {
         const data = { ...readBoard(), dimensions, machining };
         let outline = [];
-        if (!basicBoardError(data)) {
-          try { outline = booleanBoardOutline(data); }
-          catch { /* The machining can be corrected before saving. */ }
-        }
+        try { outline = projectOutline(data); }
+        catch { /* The machining can be corrected before saving. */ }
         rendered = { key, operations, machining, outline };
       }
       return rendered.outline;

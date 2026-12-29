@@ -2,21 +2,39 @@ import { displayLength, readLength } from './display-units.js';
 import { basicBoardError, defaultBasicBoard } from './scene-object-data.mjs';
 import { setupBoardMachining } from './basic-board-machining-dialog.js';
 import { setupBoardBoolean } from './basic-board-boolean-dialog.js';
-import { booleanBoardError } from './solid-machining.mjs';
+import { booleanBoardError, booleanBoardOutline } from './solid-machining.mjs';
 
 export function setupBasicBoardDialog(dialog) {
   const form = dialog.querySelector('form');
   const field = name => form.elements.namedItem(name);
   const message = form.querySelector('[data-error]');
   const fields = ['length', 'width', 'thickness'];
-  let original, save;
+  const override = field('overrideThickness');
+  const thicknessInput = field('thickness');
+  let original, save, part;
   const machining = setupBoardMachining(dialog, readDimensions, (dimensions, operations) => boolean.outline(dimensions, operations));
   const boolean = setupBoardBoolean(dialog, {
     readBoard, commitManual: machining.commit, renderPreview: machining.renderPreview,
-    validDimensions: () => fields.every(name => field(name).reportValidity())
+    validDimensions: () => fields.every(name => field(name).reportValidity()),
+    validate,
+    projectOutline: data => part ? part.outline(data, thicknessOverride())
+      : data.booleanMachining?.length && !basicBoardError(data) ? booleanBoardOutline(data) : []
   });
 
+  function thicknessOverride() {
+    if (!part || !override.checked) return undefined;
+    const value = thicknessInput.valueAsNumber;
+    const previous = part.thickness ?? part.inheritedThickness;
+    return value === displayLength(previous) ? previous : readLength(thicknessInput);
+  }
+
+  function validate(data) {
+    return part ? part.validate(data, thicknessOverride()) : basicBoardError(data) || booleanBoardError(data);
+  }
+
   function readDimensions() {
+    if (part) return part.stock(thicknessOverride())?.dimensions
+      ?? { ...original.dimensions, thickness: readLength(thicknessInput) };
     return Object.fromEntries(fields.map(name => [name, readLength(field(name))]));
   }
 
@@ -26,7 +44,7 @@ export function setupBasicBoardDialog(dialog) {
   }
 
   function readBoard() {
-    const data = { ...original, dimensions: readDimensions() };
+    const data = { ...original, dimensions: readDimensions(), ...part?.stock(thicknessOverride())?.pose };
     const operations = machining.values();
     if (operations.length) data.machining = operations;
     else delete data.machining;
@@ -39,24 +57,42 @@ export function setupBasicBoardDialog(dialog) {
   for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
   form.addEventListener('input', event => {
     report();
-    if (fields.some(name => event.target === field(name))) machining.renderPreview();
+    if (part && event.target === thicknessInput) override.checked = true;
+    if (part && event.target === override) {
+      thicknessInput.value = displayLength(part.inheritedThickness);
+    }
+    if (event.target === override || fields.some(name => event.target === field(name))) {
+      if (part) showStockSize();
+      machining.renderPreview();
+    }
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (!dialog.open || dialog.inert) return;
     if (!machining.commit()) return;
     const data = readBoard();
-    const error = basicBoardError(data) || booleanBoardError(data) || save(data);
+    const error = validate(data) || save(data, thicknessOverride());
     if (error) report(error);
     else dialog.close();
   });
 
-  return (onSave, data, sources) => {
+  function showStockSize() {
+    const { length, width } = readDimensions();
+    field('length').value = displayLength(length);
+    field('width').value = displayLength(width);
+  }
+
+  return (onSave, data, sources, bodyPart) => {
+    part = bodyPart;
     original = data ?? defaultBasicBoard();
     save = onSave;
-    dialog.querySelector('h2').textContent = data ? 'Edytuj płytę podstawową' : 'Nowa płyta podstawowa';
+    dialog.querySelector('h2').textContent = part ? 'Edytuj płytę · ' + part.name : data ? 'Edytuj płytę podstawową' : 'Nowa płyta podstawowa';
     form.querySelector('[type=submit]').textContent = data ? 'Zapisz zmiany' : 'Wstaw płytę';
+    override.closest('label').hidden = !part;
+    override.checked = part?.thickness !== undefined;
+    field('length').readOnly = field('width').readOnly = Boolean(part);
     for (const name of fields) field(name).value = displayLength(original.dimensions[name]);
+    if (part) thicknessInput.value = displayLength(part.thickness ?? part.inheritedThickness);
     boolean.load(original.booleanMachining, sources);
     machining.load(original.machining);
     report();

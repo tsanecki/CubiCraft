@@ -1,9 +1,10 @@
+import { operationError } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
-import { basicBoardError, basicShapeError, countertopError, externalObjectError, identityRotation, plinthError, scenePositionLimit, validFittedCuts, validScenePosition, validRotation } from './scene-object-data.mjs';
+import { basicBoardError, validBoardBooleanOperations, basicShapeError, countertopError, externalObjectError, identityRotation, plinthError, scenePositionLimit, validFittedCuts, validObjectDisplayName, validScenePosition, validRotation } from './scene-object-data.mjs';
 
 import { materialIdPattern } from './material-data.mjs';
 import { outlineWallId, validRoomOutline } from './room-outline.mjs';
@@ -11,6 +12,7 @@ import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
+const groupableTypes = new Set(['cabinet', 'countertop', 'plinth', 'basicBoard', 'basicShape', 'externalObject', 'group']);
 const dimensionRanges = {
   length: [1, 2000],
   width: [1, 2000],
@@ -29,10 +31,32 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
+    if (project.version >= 40) {
+      const grouped = new Set();
+      objects.forEach((object, index) => {
+        if (object?.type !== 'group') return;
+        if (!hasFields(object, ['type', 'name', 'visible', 'members'])
+          || typeof object.name !== 'string' || !object.name.trim() || object.name.length > 255
+          || typeof object.visible !== 'boolean' || !Array.isArray(object.members) || !object.members.length) {
+          throw new Error('Nieprawidłowa grupa obiektów w pliku CUBI.');
+        }
+        for (const member of object.members) {
+          if (!Number.isInteger(member) || member < 0 || member >= index
+            || !groupableTypes.has(objects[member]?.type) || grouped.has(member)) {
+            throw new Error('Nieprawidłowa lista obiektów grupy w pliku CUBI.');
+          }
+          grouped.add(member);
+        }
+      });
+      const validated = validateSceneData({ format: project.format, version: 29,
+        objects: objects.filter(object => object?.type !== 'group') }, project.version);
+      let next = 0;
+      return objects.map(object => object?.type === 'group' ? object : validated[next++]);
+    }
     return validateSceneData({ format: project.format, version: 29, objects }, project.version);
   }
   return validateSceneData(project);
@@ -44,8 +68,13 @@ function validateSceneData(project, archiveVersion = 0) {
     // Validate scene metadata separately from the geometry schemas.
     const metadata = [];
     const geometry = project.objects.map(object => {
-      const { materials, removedParts, fittedCuts, ...rest } = object ?? {};
+      const { materials, removedParts, fittedCuts, displayName, ...rest } = object ?? {};
       const fields = {};
+      if (object && Object.hasOwn(object, 'displayName')) {
+        if (archiveVersion < 41 || (!groupableTypes.has(object.type) && object.type !== 'room')
+          || !validObjectDisplayName(displayName)) throw new Error('Nieprawidłowa nazwa obiektu w pliku CUBI.');
+        fields.displayName = displayName;
+      }
       if (object && Object.hasOwn(object, 'materials')) {
         if (object.type === 'dimension') throw new Error('Wymiar nie może mieć materiałów.');
         if (!materials || typeof materials !== 'object' || Array.isArray(materials)
@@ -70,13 +99,13 @@ function validateSceneData(project, archiveVersion = 0) {
       metadata.push(fields);
       return Object.keys(fields).length ? rest : object;
     });
-    const objects = validateGeometry({ ...project, objects: geometry }, archiveVersion >= 31);
+    const objects = validateGeometry({ ...project, objects: geometry }, archiveVersion);
     return objects.map((object, i) => ({ ...object, ...metadata[i] }));
   }
   return validateGeometry(project);
 }
 
-function validateGeometry(project, allowExternalObjects) {
+function validateGeometry(project, archiveVersion = 0) {
   if (!Number.isInteger(project.version) || project.version < 1 || project.version > 29) {
     throw new Error('Ta wersja formatu CUBI nie jest obsługiwana.');
   }
@@ -88,7 +117,7 @@ function validateGeometry(project, allowExternalObjects) {
   const externalIds = new Set();
   let hasRoom = false;
   for (const object of project.objects) {
-    if (allowExternalObjects && object?.type === 'externalObject') {
+    if (archiveVersion >= 31 && object?.type === 'externalObject') {
       const error = externalObjectError(object);
       if (error) throw new Error(error);
       if (externalIds.has(object.assetId)) throw new Error('Projekt zawiera powtórzony identyfikator siatki.');
@@ -184,6 +213,29 @@ function validateGeometry(project, allowExternalObjects) {
       if (project.version < 14 && Array.isArray(cabinet.interior?.items)) {
         cabinet = { ...cabinet, interior: { ...cabinet.interior,
           items: upgradeShelfClearance(cabinet.interior.items) } };
+      }
+      if (archiveVersion < 33 && Object.hasOwn(cabinet, 'bodyBoards')) {
+        throw new Error('Edycja płyt korpusu wymaga formatu CUBI 33.');
+      }
+      if (archiveVersion < 34 && Object.hasOwn(cabinet, 'frontBoards')) {
+        throw new Error('Edycja pojedynczych frontów wymaga formatu CUBI 34.');
+      }
+      if (archiveVersion < 35 && cabinet.front?.inset !== undefined) {
+        throw new Error('Front wewnętrzny wymaga formatu CUBI 35.');
+      }
+      if (archiveVersion < 36 && cabinet.back?.type === 'grooved') {
+        throw new Error('Plecy nutowane wymagają formatu CUBI 36.');
+      }
+      if (archiveVersion < 37 && cabinet.back?.type === 'grooved'
+        && (Object.hasOwn(cabinet.back, 'rebateDepths') || Object.hasOwn(cabinet.back, 'margins'))) {
+        throw new Error('Indywidualne głębokości wybrań i marginesy pleców nutowanych wymagają formatu CUBI 37.');
+      }
+      if (archiveVersion < 38 && ['top', 'bottom'].some(end =>
+        cabinet[end]?.type === 'rail' && railEnds.some(rail => cabinet[end][rail]?.enabled === false))) {
+        throw new Error('Wyłączanie trawers wymaga formatu CUBI 38.');
+      }
+      if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
+        throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
       }
       const issue = cabinetIssue(cabinet);
       if (issue) throw new Error(issue.message);
@@ -283,7 +335,7 @@ export function defaultCabinet() {
     },
     top: { type: 'full' },
     bottom: { type: 'full' },
-    back: { type: 'overlay', thickness: 1.8, margins: zeroMargins(), toFloor: false },
+    back: { type: 'overlay', thickness: 0.3, margins: zeroMargins(), toFloor: false },
     interior: emptyInterior(),
     hiddenParts: [],
     position: { x: 0, y: 0, z: 0 },
@@ -326,24 +378,50 @@ function upgradeCabinet(legacy) {
   return cabinet;
 }
 
-export function cabinetMeasures({ dimensions, legHeight, front, boardThickness, back }) {
-  const bodyDepth = dimensions.depth - front.thickness - front.bodyGap;
-  const overlay = back.type === 'overlay' ? back.thickness : 0;
+export function bodyBoardThickness(cabinet, key) {
+  return cabinet.bodyBoards?.[key]?.thickness ?? (key === 'body/back' ? cabinet.back.thickness : cabinet.boardThickness);
+}
+
+export function cabinetMeasures(cabinet) {
+  const { dimensions, legHeight, front, back } = cabinet;
+  const leftThickness = bodyBoardThickness(cabinet, 'body/left');
+  const rightThickness = bodyBoardThickness(cabinet, 'body/right');
+  const backThickness = bodyBoardThickness(cabinet, 'body/back');
+  const overlay = back.type === 'overlay' ? backThickness : 0;
   const rear = -dimensions.depth / 2 + overlay;
-  const frontInnerZ = dimensions.depth / 2 - front.thickness;
+  const backRearZ = rear - overlay + (back.type === 'grooved' ? back.grooveDepth : 0);
+  const backFrontZ = back.type === 'inset' || back.type === 'grooved' ? backRearZ + backThickness : rear;
+  const outerFrontZ = dimensions.depth / 2;
+  const frontInnerZ = outerFrontZ - front.thickness;
+  const setbackZ = outerFrontZ - insetFrontThickness(cabinet) - front.bodyGap;
+  const frontZ = front.inset ? outerFrontZ : setbackZ;
   return {
-    bodyDepth: bodyDepth - overlay,
+    bodyDepth: frontZ - rear,
     bodyHeight: dimensions.height - legHeight,
-    innerWidth: dimensions.width - 2 * boardThickness,
-    rear,
-    rearRailZ: rear + (back.type === 'inset' ? back.thickness : 0),
-    frontZ: frontInnerZ - front.bodyGap,
-    frontInnerZ
+    innerWidth: dimensions.width - leftThickness - rightThickness,
+    innerX: (leftThickness - rightThickness) / 2,
+    leftThickness, rightThickness, backThickness,
+    rear, backRearZ, backFrontZ,
+    rearRailZ: back.type === 'inset' ? backFrontZ : rear,
+    frontZ, frontInnerZ, setbackZ
   };
 }
 
+function insetFrontThickness(cabinet) {
+  const { front, frontBoards } = cabinet;
+  if (!front.inset || !frontBoards) return front.thickness;
+  function thickness(cell) {
+    if (!cell) return front.thickness;
+    if (cell.type === 'front') return frontBoards['fronts/' + cell.id]?.thickness ?? front.thickness;
+    return cell.cells.reduce((max, child) => Math.max(max, thickness(child)), front.thickness);
+  }
+  return thickness(frontLayout(cabinet));
+}
+
 export function cabinetLegLayout(cabinet, measures = cabinetMeasures(cabinet)) {
-  const { bodyDepth, innerWidth, rear, frontZ } = measures;
+  const { innerWidth, rear } = measures;
+  const frontZ = cabinet.front.inset?.overlayBottom ? measures.setbackZ : measures.frontZ;
+  const bodyDepth = frontZ - rear;
   const radius = Math.min(2.5, innerWidth / 10, bodyDepth / 10);
   // Earlier projects placed the center two radii from either edge.
   const edgeInset = cabinet.legHeight > 0 ? radius : 5;
@@ -362,31 +440,113 @@ export function overlayBackBounds(height, legHeight, back) {
   };
 }
 
-export function frontBounds(height, legHeight, front) {
-  const margins = front.division?.margins ?? front.margins;
+export function frontOpening(cabinet) {
+  const { dimensions: { width, height }, legHeight, front } = cabinet;
+  const { inset } = front;
+  const crownHeight = end => {
+    const key = 'body/' + end;
+    const panel = cabinet[end];
+    if (panel.type === 'full') return bodyBoardThickness(cabinet, key);
+    if (panel.front.enabled === false) return 0;
+    return panel.front.orientation === 'vertical' ? panel.front.width : bodyBoardThickness(cabinet, key + '/0');
+  };
   return {
-    bottom: (front.toFloor ? 0 : legHeight) + margins.bottom,
-    top: height - margins.top
+    left: -width / 2 + (inset ? bodyBoardThickness(cabinet, 'body/left') : 0),
+    right: width / 2 - (inset ? bodyBoardThickness(cabinet, 'body/right') : 0),
+    top: height - (inset && !inset.overlayTop ? crownHeight('top') : 0),
+    bottom: (front.toFloor ? 0 : legHeight) + (inset && !inset.overlayBottom ? crownHeight('bottom') : 0)
   };
 }
 
-export function cabinetMembers(panel, thickness, { rear, rearRailZ, frontZ }) {
+export function frontBounds(cabinet) {
+  const { front } = cabinet;
+  const margins = front.division?.margins ?? front.margins;
+  const opening = frontOpening(cabinet);
+  return {
+    bottom: opening.bottom + margins.bottom,
+    top: opening.top - margins.top
+  };
+}
+
+export function cabinetMembers(panel, thickness, { rear, rearRailZ, frontZ }, railThicknesses = []) {
   if (panel.type === 'full') return [{ name: '', rear, front: frontZ, height: thickness }];
-  return railEnds.map((end) => {
+  return railEnds.flatMap((end, index) => {
+    if (panel[end].enabled === false) return [];
+    const stock = railThicknesses[index] ?? thickness;
     const { width, orientation } = panel[end];
-    const depth = orientation === 'horizontal' ? width : thickness;
-    return {
+    const depth = orientation === 'horizontal' ? width : stock;
+    return [{
+      rail: end,
       name: end === 'front' ? ' — przednia trawersa' : ' — tylna trawersa',
       rear: end === 'front' ? frontZ - depth : rearRailZ,
       front: end === 'front' ? frontZ : rearRailZ + depth,
-      height: orientation === 'horizontal' ? thickness : width
-    };
+      height: orientation === 'horizontal' ? stock : width,
+      vertical: orientation === 'vertical'
+    }];
   });
 }
 
+function backCoversCrown(back, end) {
+  return back.type === 'grooved' && back.overlayCrowns?.includes(end);
+}
+
+export function cabinetCrownMembers(cabinet, end, measures) {
+  const key = 'body/' + end;
+  const frontCovered = cabinet.front.inset?.[end === 'top' ? 'overlayTop' : 'overlayBottom'];
+  const backCovered = backCoversCrown(cabinet.back, end);
+  return cabinetMembers(cabinet[end], bodyBoardThickness(cabinet, key),
+    {
+      ...measures,
+      frontZ: frontCovered ? measures.setbackZ : measures.frontZ,
+      rear: backCovered ? measures.backFrontZ : measures.rear,
+      rearRailZ: backCovered ? measures.backFrontZ : measures.rearRailZ
+    },
+    [bodyBoardThickness(cabinet, key + '/0'), bodyBoardThickness(cabinet, key + '/1')]);
+}
+
+export function rearCrownMember(members) {
+  return members.find(member => member.rail !== 'front');
+}
+
 export function insetOpening(top, bottom, boardThickness) {
-  const edgeHeight = (members) => Math.max(boardThickness, members.at(-1).height);
+  const edgeHeight = members => {
+    const rear = rearCrownMember(members);
+    if (!rear) return 0;
+    return rear.vertical ? Math.max(boardThickness, rear.height) : rear.height;
+  };
   return { top: edgeHeight(top), bottom: edgeHeight(bottom) };
+}
+
+export function groovedBackLayout(cabinet, measures, uppers, lowers) {
+  const { innerX, innerWidth, leftThickness, rightThickness, backRearZ, backFrontZ } = measures;
+  const supports = {
+    top: backCoversCrown(cabinet.back, 'top') ? undefined : rearCrownMember(uppers),
+    bottom: backCoversCrown(cabinet.back, 'bottom') ? undefined : rearCrownMember(lowers)
+  };
+  const top = supports.top?.height ?? 0;
+  const bottom = supports.bottom?.height ?? 0;
+  const stock = { left: leftThickness, right: rightThickness, top, bottom };
+  const defaultDepth = Math.min(0.5, Math.min(...Object.values(stock).filter(height => height > 0)) / 2);
+  const depths = Object.fromEntries(marginEdges.map(edge => [
+    edge, stock[edge] === 0 ? 0 : cabinet.back.rebateDepths?.[edge] ?? defaultDepth
+  ]));
+  const cut = {
+    left: innerX - innerWidth / 2 - depths.left,
+    right: innerX + innerWidth / 2 + depths.right,
+    bottom: cabinet.legHeight + bottom - depths.bottom,
+    top: cabinet.dimensions.height - top + depths.top,
+    start: backRearZ,
+    end: backFrontZ
+  };
+  const { margins } = cabinet.back;
+  const panel = margins ? {
+    ...cut,
+    left: cut.left + margins.left,
+    right: cut.right - margins.right,
+    bottom: cut.bottom + margins.bottom,
+    top: cut.top - margins.top
+  } : cut;
+  return { cut, panel, depths, defaultDepth, stock, supports };
 }
 
 function fitSpans(sizes, available, allowEmpty) {
@@ -411,7 +571,10 @@ export function frontDivision(front) {
   };
 }
 
-export function frontLayout({ dimensions, legHeight, front }) {
+export function frontLayout(cabinet) {
+  const { front } = cabinet;
+  const opening = frontOpening(cabinet);
+  if (!Object.values(opening).every(Number.isFinite)) return null;
   const ids = new Set();
   function claim(id) {
     if (typeof id !== 'string' || !/^[a-z0-9]{1,32}$/.test(id) || ids.has(id)) return false;
@@ -447,6 +610,9 @@ export function frontLayout({ dimensions, legHeight, front }) {
         cells.push(null);
       } else if (hasFields(cell, ['type', 'id']) && cell.type === 'front') {
         if (!claim(cell.id)) return null;
+        const tolerance = 1e-8;
+        if (front.inset && (space.left < opening.left - tolerance || space.right > opening.right + tolerance
+          || space.top > opening.top + tolerance || space.bottom < opening.bottom - tolerance)) return null;
         cells.push({ ...cell, width: space.right - space.left, height: space.top - space.bottom,
           x: (space.left + space.right) / 2, y: (space.top + space.bottom) / 2 });
       } else {
@@ -458,26 +624,23 @@ export function frontLayout({ dimensions, legHeight, front }) {
     return { type: division.type, id: division.id, cells };
   }
 
-  return layout(frontDivision(front), {
-    left: -dimensions.width / 2, right: dimensions.width / 2,
-    top: dimensions.height, bottom: front.toFloor ? 0 : legHeight
-  });
+  return layout(frontDivision(front), opening);
 }
 
 export function interiorBounds(cabinet) {
-  const { dimensions, legHeight, boardThickness, top, bottom, interior } = cabinet;
+  const { dimensions, legHeight, interior } = cabinet;
   const measures = cabinetMeasures(cabinet);
   const { margins } = interior;
-  const rear = measures.rearRailZ + margins.rear;
-  const front = measures.frontZ - margins.front;
-  const crownHeight = (crown) => Math.max(0, ...cabinetMembers(crown, boardThickness, measures)
+  const rear = measures.backFrontZ + margins.rear;
+  const front = measures.setbackZ - margins.front;
+  const crownHeight = end => Math.max(0, ...cabinetCrownMembers(cabinet, end, measures)
     .filter((member) => member.rear < front && member.front > rear)
     .map((member) => member.height));
   return {
-    top: dimensions.height - crownHeight(top) - margins.top,
-    bottom: legHeight + crownHeight(bottom) + margins.bottom,
-    left: -measures.innerWidth / 2 + margins.left,
-    right: measures.innerWidth / 2 - margins.right,
+    top: dimensions.height - crownHeight('top') - margins.top,
+    bottom: legHeight + crownHeight('bottom') + margins.bottom,
+    left: measures.innerX - measures.innerWidth / 2 + margins.left,
+    right: measures.innerX + measures.innerWidth / 2 - margins.right,
     rear,
     front
   };
@@ -635,9 +798,28 @@ function validMargins(value, min = 0) {
 function validPanel(panel) {
   if (panel?.type === 'full') return hasFields(panel, ['type']);
   return panel?.type === 'rail' && hasFields(panel, ['type', ...railEnds])
-    && railEnds.every((end) => hasFields(panel[end], ['width', 'orientation'])
-      && inRange(panel[end].width, 0.1, 2000)
-      && ['horizontal', 'vertical'].includes(panel[end].orientation));
+    && railEnds.every(end => {
+      const rail = panel[end];
+      return hasFields(rail, rail?.enabled === false ? ['width', 'orientation', 'enabled'] : ['width', 'orientation'])
+        && inRange(rail.width, 0.1, 2000) && ['horizontal', 'vertical'].includes(rail.orientation);
+    });
+}
+
+function validCabinetBoards(boards, keyPattern) {
+  return boards && typeof boards === 'object' && !Array.isArray(boards)
+    && Object.entries(boards).every(([key, board]) => {
+      if (!keyPattern.test(key)
+        || !board || typeof board !== 'object' || Array.isArray(board)) return false;
+      const fields = Object.keys(board);
+      return fields.length > 0 && fields.every(field => {
+        if (field === 'thickness') return inRange(board.thickness, 0.1, 200);
+        if (field === 'machining') {
+          return Array.isArray(board.machining) && inRange(board.machining.length, 1, 100)
+            && Array.from(board.machining).every(operation => !operationError(operation, board.thickness ?? 200));
+        }
+        return field === 'booleanMachining' && validBoardBooleanOperations(board.booleanMachining);
+      });
+    });
 }
 
 export function cabinetIssue(cabinet) {
@@ -645,6 +827,10 @@ export function cabinetIssue(cabinet) {
   const fields = Object.keys(defaultCabinet());
   const hasLegInsets = cabinet != null && Object.hasOwn(cabinet, 'legInsets');
   if (hasLegInsets) fields.push('legInsets');
+  const hasBodyBoards = cabinet != null && Object.hasOwn(cabinet, 'bodyBoards');
+  if (hasBodyBoards) fields.push('bodyBoards');
+  const hasFrontBoards = cabinet != null && Object.hasOwn(cabinet, 'frontBoards');
+  if (hasFrontBoards) fields.push('frontBoards');
   if (!hasFields(cabinet, fields) || cabinet.type !== 'cabinet') {
     return issue('dimensions', 'Szafka zawiera nieprawidłowe dane.');
   }
@@ -677,6 +863,7 @@ export function cabinetIssue(cabinet) {
   }
   const dividedFront = front && Object.hasOwn(front, 'division');
   const frontFields = ['thickness', 'bodyGap', 'toFloor'];
+  if (front && Object.hasOwn(front, 'inset')) frontFields.push('inset');
   const layoutFields = dividedFront ? ['division'] : ['margins', 'innerGap', 'direction', 'sizes'];
   if (!hasFields(front, [...frontFields, ...layoutFields])
     || typeof front.toFloor !== 'boolean' || !inRange(front.thickness, 0.1, 200)
@@ -686,29 +873,81 @@ export function cabinetIssue(cabinet) {
         || !Array.from(front.sizes).every(span => span === '*' || inRange(span, 0.001, 2000)))) {
     return issue('front', 'Podaj poprawną grubość, marginesy i wymiary części frontu.');
   }
+  if (frontFields.includes('inset') && (!hasFields(front.inset, ['overlayTop', 'overlayBottom'])
+    || typeof front.inset.overlayTop !== 'boolean' || typeof front.inset.overlayBottom !== 'boolean')) {
+    return issue('front', 'Wybierz prawidłowe ustawienia frontu wewnętrznego.');
+  }
   if (front.toFloor && legHeight === 0) {
     return issue('legs', 'Front do podłogi można przedłużyć w szafce z nóżkami.');
   }
-  if (!['none', 'overlay', 'inset'].includes(back?.type)
-    || !hasFields(back, back.type === 'overlay' ? ['type', 'thickness', 'margins', 'toFloor']
-      : back.type === 'inset' ? ['type', 'thickness'] : ['type'])
+  if (front.toFloor && front.inset && !front.inset.overlayBottom) {
+    return issue('legs', 'Przedłużenie frontu wewnętrznego do podłogi wymaga zakrycia dolnego wieńca.');
+  }
+  const backFields = {
+    none: ['type'],
+    overlay: ['type', 'thickness', 'margins', 'toFloor'],
+    inset: ['type', 'thickness'],
+    grooved: ['type', 'thickness', 'grooveDepth']
+  };
+  if (back?.type === 'grooved') {
+    for (const field of ['rebateDepths', 'margins', 'overlayCrowns']) {
+      if (Object.hasOwn(back, field)) backFields.grooved.push(field);
+    }
+  }
+  if (!Object.hasOwn(backFields, back?.type)
+    || !hasFields(back, backFields[back.type])
     || (back.type !== 'none' && !inRange(back.thickness, 0.1, 200))
     || (back.type === 'overlay' && (!validMargins(back.margins) || typeof back.toFloor !== 'boolean'))) {
     return issue('back', 'Podaj grubość i marginesy pleców.');
   }
+  if (back.type === 'grooved' && !inRange(back.grooveDepth, 0, 2000)) {
+    return issue('back', 'Podaj głębokość nuty. Wartość 0 oznacza wręg.');
+  }
+  if (back.type === 'grooved' && Object.hasOwn(back, 'overlayCrowns')) {
+    const ends = back.overlayCrowns;
+    if (!Array.isArray(ends) || ends.length < 1 || ends.length > 2 || new Set(ends).size !== ends.length
+      || !Array.from(ends).every(end => end === 'top' || end === 'bottom')) {
+      return issue('back', 'Wybierz, które wieńce mają być zakryte przez plecy.');
+    }
+  }
+  if (back.type === 'grooved' && Object.hasOwn(back, 'rebateDepths')) {
+    const depths = back.rebateDepths;
+    if (!hasFields(depths, marginEdges.filter(edge => Object.hasOwn(depths ?? {}, edge)))
+      || !Object.values(depths).every(depth => inRange(depth, 0, 2000))) {
+      return issue('back', 'Podaj poprawne głębokości wybrań przy krawędziach pleców.');
+    }
+  }
+  if (back.type === 'grooved' && Object.hasOwn(back, 'margins') && !validMargins(back.margins)) {
+    return issue('back', 'Podaj poprawne marginesy pleców nutowanych.');
+  }
   if (back.type === 'overlay' && back.toFloor && legHeight === 0) {
     return issue('legs', 'Plecy do podłogi można przedłużyć w szafce z nóżkami.');
   }
-  if (!validPanel(top) || !validPanel(bottom)) return issue('crowns', 'Podaj szerokość i orientację obu trawers.');
+  if (!validPanel(top) || !validPanel(bottom)) return issue('crowns', 'Podaj poprawne wymiary i orientację trawers.');
+
+  if (hasBodyBoards && !validCabinetBoards(cabinet.bodyBoards, /^body\/(left|right|back|(top|bottom)(\/[01])?)$/)) {
+    return issue('dimensions', 'Nieprawidłowe ustawienia płyt korpusu.');
+  }
+
+  if (hasFrontBoards && !validCabinetBoards(cabinet.frontBoards, /^fronts\/[a-z0-9]{1,32}$/)) {
+    return issue('front', 'Nieprawidłowe ustawienia płyt frontów.');
+  }
 
   const measures = cabinetMeasures(cabinet);
   const { bodyHeight, innerWidth, bodyDepth } = measures;
   if (innerWidth <= 0) return issue('dimensions', 'Szerokość szafki musi pomieścić obie płyty boczne.');
-  if (bodyHeight <= 2 * boardThickness) return issue('legs', 'Wysokość korpusu musi pomieścić wieńce i wnętrze szafki.');
-  if (dimensions.depth <= front.thickness + front.bodyGap) {
+  const baseCrownHeight = end => {
+    const panel = cabinet[end];
+    if (panel.type === 'full') return bodyBoardThickness(cabinet, 'body/' + end);
+    return railEnds.some(rail => panel[rail].enabled !== false) ? boardThickness : 0;
+  };
+  if (bodyHeight <= baseCrownHeight('top') + baseCrownHeight('bottom')) {
+    return issue('legs', 'Wysokość korpusu musi pomieścić wieńce i wnętrze szafki.');
+  }
+  if (measures.setbackZ <= -dimensions.depth / 2) {
     return issue('front', 'Grubość frontu i jego odstęp od korpusu muszą pozostawić miejsce na korpus.');
   }
-  if (bodyDepth <= 0 || (back.type === 'inset' && back.thickness >= bodyDepth)) {
+  if (bodyDepth <= 0 || measures.setbackZ <= measures.backFrontZ) {
     return issue('back', 'Plecy i front muszą pozostawić miejsce wewnątrz korpusu.');
   }
   if (legHeight > 0 && hasLegInsets) {
@@ -718,7 +957,9 @@ export function cabinetIssue(cabinet) {
     }
   }
   if ((!dividedFront && dimensions.height - front.margins.top <= legHeight) || !frontLayout(cabinet)) {
-    return issue('front', 'Części każdego podziału i odstępy muszą wypełniać obszar po uwzględnieniu marginesów.');
+    return issue('front', front.inset
+      ? 'Sprawdź wymiary części, odstępy i marginesy. Fronty wewnętrzne muszą mieścić się w otworze.'
+      : 'Części każdego podziału i odstępy muszą wypełniać obszar po uwzględnieniu marginesów.');
   }
   if (back.type === 'overlay') {
     const bounds = overlayBackBounds(dimensions.height, legHeight, back);
@@ -728,20 +969,49 @@ export function cabinetIssue(cabinet) {
     }
   }
 
-  const uppers = cabinetMembers(top, boardThickness, measures);
-  const lowers = cabinetMembers(bottom, boardThickness, measures);
+  const uppers = cabinetCrownMembers(cabinet, 'top', measures);
+  const lowers = cabinetCrownMembers(cabinet, 'bottom', measures);
+  const hasInsetBack = back.type === 'inset' || back.type === 'grooved';
+  for (const [end, members] of [['top', uppers], ['bottom', lowers]]) {
+    if (cabinet[end].type !== 'rail') continue;
+    const forward = members.find(member => member.rail === 'front');
+    const rearward = rearCrownMember(members);
+    const covered = front.inset?.[end === 'top' ? 'overlayTop' : 'overlayBottom'];
+    const limit = front.inset && (covered || !forward) ? measures.setbackZ : measures.frontZ;
+    if ((forward && forward.rear < measures.rear - 1e-8) || (rearward && rearward.front > limit + 1e-8)) {
+      return issue('crowns', 'Trawersa musi mieścić się w głębokości korpusu.');
+    }
+    if (forward && rearward && forward.rear <= rearward.front) {
+      return issue('crowns', back.type === 'inset'
+        ? 'Po odsunięciu tylnej trawersy o grubość pleców musi zostać miejsce między trawersami.'
+        : 'Między przednią i tylną trawersą musi zostać miejsce.');
+    }
+    if (hasInsetBack && forward && !rearward && forward.rear < measures.backFrontZ - 1e-8) {
+      return issue('crowns', 'Przednia trawersa wchodzi w plecy. Zmniejsz jej szerokość lub grubość.');
+    }
+  }
   if (back.type === 'inset') {
     const opening = insetOpening(uppers, lowers, boardThickness);
     if (opening.top + opening.bottom >= bodyHeight) {
       return issue('back', 'Między wieńcami musi zostać miejsce na plecy wewnętrzne.');
     }
   }
-  for (const members of [uppers, lowers]) {
-    const [forward, rearward] = members;
-    if (rearward && forward.rear <= rearward.front) {
-      return issue('crowns', back.type === 'inset'
-        ? 'Po odsunięciu tylnej trawersy o grubość pleców musi zostać miejsce między trawersami.'
-        : 'Między przednią i tylną trawersą musi zostać miejsce.');
+  if (back.type === 'grooved') {
+    const { depths, stock, panel, supports } = groovedBackLayout(cabinet, measures, uppers, lowers);
+    if (stock.top + stock.bottom >= bodyHeight) {
+      return issue('back', 'Między wieńcami musi zostać miejsce na plecy nutowane.');
+    }
+    if (Object.values(supports).some(member => member && measures.backFrontZ >= member.front - 1e-8)) {
+      return issue('back', 'Zmniejsz głębokość nuty lub grubość pleców, aby obróbka zmieściła się w tylnych elementach wieńców.');
+    }
+    if (marginEdges.some(edge => stock[edge] > 0 && depths[edge] >= stock[edge] - 1e-8)) {
+      return issue('back', 'Głębokość każdego wybrania musi być mniejsza niż grubość płyty w tym miejscu.');
+    }
+    if (back.margins && marginEdges.some(edge => stock[edge] > 0 && back.margins[edge] > depths[edge] + 1e-8)) {
+      return issue('back', 'Margines pleców przy każdej krawędzi może mieć najwyżej głębokość wybrania po tej stronie.');
+    }
+    if (panel.top <= panel.bottom) {
+      return issue('back', 'Po odjęciu marginesów plecy muszą mieć dodatnią wysokość.');
     }
   }
   for (const upper of uppers) {

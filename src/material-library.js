@@ -233,7 +233,8 @@ function initializeMaterialLibrary(workspace,api) {
   function draft() {
     const texture=state.texture?{...state.texture,widthMm:numberOrNull('widthMm'),heightMm:numberOrNull('heightMm')}:null;
     return { id:state.id,name:field('name').value.trim(),category:field('category').value,
-      color:field('color').value.toLowerCase(),transparency:field('transparency').valueAsNumber,texture };
+      color:field('color').value.toLowerCase(),transparency:field('transparency').valueAsNumber,texture,
+      ...(state.roughness !== undefined && { roughness: state.roughness }) };
   }
   function setScale(scale) {
     field('widthMm').value=displayLength(scale?.widthMm??'', 'mm');
@@ -276,7 +277,7 @@ function initializeMaterialLibrary(workspace,api) {
     if(!records||editor.open||document.querySelector('dialog[open]')) return;
     const newId=()=> 'custom-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     const initial=record??newMaterial(newId());
-    state={id:initial.id,texture:initial.texture,image:null,imageLoading:false,imageError:'',uploading:false,saving:false,request:0};
+    state={id:initial.id,texture:initial.texture,roughness:initial.roughness,image:null,imageLoading:false,imageError:'',uploading:false,saving:false,request:0};
     form.reset(); showError('');
     const previewLabel = 'Podgląd ' + formatSize([600, 400], 'mm');
     preview.setAttribute('aria-label', previewLabel);

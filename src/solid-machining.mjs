@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import ManifoldModule from 'manifold-3d';
 import { boardMachining } from './board-machining.mjs';
+import { boardOperationsError } from './scene-object-data.mjs';
+import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { countertopProfile } from './countertop-profile.mjs';
 import { externalMeshFloats, meshChannels } from './external-mesh-data.mjs';
 
@@ -93,8 +95,11 @@ export function captureBooleanTool(board, source, mode, label) {
 }
 
 function boardSolid(data, keep) {
-  let board = stockSolid(data, keep);
-  for (const [index, operation] of (data.booleanMachining ?? []).entries()) {
+  return applyBooleanMachining(stockSolid(data, keep), data.booleanMachining, keep);
+}
+
+function applyBooleanMachining(board, operations, keep) {
+  for (const [index, operation] of (operations ?? []).entries()) {
     const source = operation.tool.type === 'basicShape' ? shapeSolid(operation.tool, keep) : boardSolid(operation.tool, keep);
     const positioned = keep(source.transform(pose(operation).elements));
     const [overlap, remainder] = board.split(positioned).map(keep);
@@ -104,14 +109,16 @@ function boardSolid(data, keep) {
     board = operation.mode === 'subtract' ? remainder : overlap;
     if (board.volume() <= 0) throw new Error(label + '. Operacja usunęłaby całą płytę.');
   }
-  if (data.booleanMachining?.length) {
-    const parts = board.decompose().map(keep);
-    // An enclosed cavity contributes a separate inward-facing shell with negative volume.
-    if (parts.filter(part => part.volume() > 0).length !== 1) {
-      throw new Error('Obróbki boolowskie rozdzielają płytę na osobne części.');
-    }
-  }
+  if (operations?.length) checkOnePiece(board, keep);
   return board;
+}
+
+function checkOnePiece(board, keep) {
+  const parts = board.decompose().map(keep);
+  // An enclosed cavity contributes a separate inward-facing shell with negative volume.
+  if (parts.filter(part => part.volume() > 0).length !== 1) {
+    throw new Error('Obróbki rozdzielają płytę na osobne części albo usuwają ją w całości.');
+  }
 }
 
 export function booleanBoardError(data) {
@@ -124,14 +131,79 @@ export function booleanBoardError(data) {
   }
 }
 
+function boardOutline(board, { length, width }, keep) {
+  const horizontal = keep(board.rotate([90, 0, 0]));
+  const projection = keep(horizontal.project());
+  return projection.toPolygons().map(ring => ring.map(([x, z]) => [x + length / 2, width / 2 - z]));
+}
+
 export function booleanBoardOutline(data) {
-  return withSolids(keep => {
-    const board = boardSolid(data, keep);
-    const horizontal = keep(board.rotate([90, 0, 0]));
-    const projection = keep(horizontal.project());
-    const { length, width } = data.dimensions;
-    return projection.toPolygons().map(ring => ring.map(([x, z]) => [x + length / 2, width / 2 - z]));
+  return withSolids(keep => boardOutline(boardSolid(data, keep), data.dimensions, keep));
+}
+
+function cabinetBoardSolid(board, data, frame, keep) {
+  const slices = board.profiles.map(({ points, start, end }, index) => {
+    const next = board.profiles[index + 1];
+    // Ensure adjacent profiles overlap despite roundoff at their shared Z plane.
+    const overlap = next ? Math.min((next.end - next.start) / 2, 1e-7) : 0;
+    const solid = extrudeRings([points], end - start + overlap, keep);
+    return keep(solid.translate([0, 0, start]));
   });
+  let stock = slices.length === 1 ? slices[0] : keep(Manifold.union(slices));
+  if (board.backGroove) {
+    const { left, right, bottom, top, start, end } = board.backGroove;
+    const cutter = keep(Manifold.cube([right - left, top - bottom, end - start]));
+    stock = keep(stock.subtract(keep(cutter.translate([left, bottom, start]))));
+  }
+  let part = keep(stock.transform(frame.clone().invert().elements));
+  if (data.machining?.length) {
+    const machined = keep(part.intersect(stockSolid(data, keep)));
+    if (part.volume() - machined.volume() <= 1e-8) throw new Error('Obróbka nie zachodzi na płytę.');
+    checkOnePiece(machined, keep);
+    part = machined;
+  }
+  return applyBooleanMachining(part, data.booleanMachining, keep);
+}
+
+export function cabinetBoardMachiningError(board, operations, stock = cabinetBoardStock(board)) {
+  const data = { ...operations, dimensions: stock.dimensions };
+  const error = boardOperationsError(data);
+  if (error) return error;
+  if (!data.machining?.length && !data.booleanMachining?.length) return '';
+  try {
+    withSolids(keep => cabinetBoardSolid(board, data, stock.frame, keep));
+    return '';
+  } catch (error) {
+    return error.message;
+  }
+}
+
+export function cabinetBoardOutline(board, operations, stock) {
+  const data = { ...operations, dimensions: stock.dimensions };
+  return withSolids(keep => boardOutline(cabinetBoardSolid(board, data, stock.frame, keep), data.dimensions, keep));
+}
+
+export function cabinetBoardGeometry(board, operations, stock) {
+  const data = { ...operations, dimensions: stock.dimensions };
+  const error = boardOperationsError(data);
+  if (error) throw new Error(error);
+  return withSolids(keep => {
+    const part = cabinetBoardSolid(board, data, stock.frame, keep);
+    const solid = keep(part.transform(stock.frame.elements));
+    const geometry = solidGeometry(solid, keep, 25);
+    fittingMeshes.set(geometry, solid.getMesh());
+    return geometry;
+  });
+}
+
+export function validateCabinetBoardMachining(cabinet) {
+  const settings = { ...cabinet.bodyBoards, ...cabinet.frontBoards };
+  for (const board of [...cabinetBodyBoards(cabinet), ...cabinetFrontBoards(cabinet)]) {
+    const operations = settings[board.key];
+    if (!operations?.machining && !operations?.booleanMachining) continue;
+    const error = cabinetBoardMachiningError(board, operations);
+    if (error) throw new Error(board.name + '. ' + error);
+  }
 }
 
 function solidGeometry(solid, keep, sharpAngle) {
