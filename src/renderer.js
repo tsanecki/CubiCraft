@@ -1,6 +1,7 @@
 import { displayLength, formatLength, formatSize, lengthUnit, readLength, syncLengthFields } from './display-units.js';
 import * as THREE from 'three';
 import { collectCutList } from './cut-list.mjs';
+import { withGrainRotation } from './board-grain.mjs';
 import { setupDimensions } from './dimension-tool.js';
 import { dimensionDisplayLabel } from './dimension-data.mjs';
 import { setupViews } from './viewports.js';
@@ -8,12 +9,13 @@ import { createCountertop, disposeCountertop } from './countertop.js';
 import { setupCountertopDialog } from './countertop-dialog.js';
 import { createBasicBoard } from './basic-board.js';
 import { setupBasicBoardDialog } from './basic-board-dialog.js';
+import { booleanOperationRow, fittingOperationLabel } from './basic-board-boolean-dialog.js';
 import { createBasicShape } from './basic-shape.js';
 import { setupBasicShapeDialog } from './basic-shape-dialog.js';
 import { createExternalObject } from './external-object.js';
 import { setupExternalObjectDialog } from './external-object-dialog.js';
 import { maxExternalProjectBytes } from './external-mesh-data.mjs';
-import { applyFittedCuts, canFitObject, fitObject } from './furniture-fitting.js';
+import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
 import { basicShapeNames, maxPlinthSegment, validObjectDisplayName } from './scene-object-data.mjs';
 import { createPlinth } from './plinth.js';
 import { planPlinth } from './plinth-layout.mjs';
@@ -85,6 +87,8 @@ function initialize() {
   const showCountertopDialog = setupCountertopDialog(countertopDialog);
   const basicBoardDialog = byId('basicBoardModal');
   const showBasicBoardDialog = setupBasicBoardDialog(basicBoardDialog);
+  const boardGrainDialog = byId('boardGrainModal');
+  for (const button of boardGrainDialog.querySelectorAll('[data-cancel]')) button.onclick = () => boardGrainDialog.close();
   const basicShapeDialog = byId('basicShapeModal');
   const showBasicShapeDialog = setupBasicShapeDialog(basicShapeDialog);
   const externalObjectDialog = byId('externalObjectModal');
@@ -96,12 +100,7 @@ function initialize() {
   const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
   const editEquipment = setupEquipmentDialogs(shelfDialog);
   const objectTree = setupObjectTree(byId('objectTree'), {
-    assign(object, id) {
-      if (fileActionPending || editorsOpen()) return;
-      assignMaterial(object, id);
-      views.refresh();
-      renderInspector();
-    },
+    assign: setObjectMaterial,
     select(object, { range, toggle, shift }) {
       if (fileActionPending || editorsOpen()) return;
       if (!isPickingPlinth()) {
@@ -114,7 +113,8 @@ function initialize() {
     },
     edit: editSceneObject,
     toggle: toggleObject,
-    canEdit: (object) => object.type === 'dimension' || Boolean(editTarget(object))
+    canEdit: canEditSceneObject,
+    contextActions: objectContextActions
   });
   const inspector = document.querySelector('.sidebar');
   const toggle = byId('inspectorToggle');
@@ -153,6 +153,8 @@ function initialize() {
   const furniture = () => [...cabinets, ...countertops, ...basicBoards, ...plinths];
   const furnitureFactories = { cabinet: createCabinet, countertop: createCountertop, basicBoard: createBasicBoard, plinth: createPlinth };
   const fitHint = byId('fitObjectHint');
+  const fitDialog = byId('fitObjectModal');
+  const fittedCutsDialog = byId('fittedCutsModal');
   let pickingFitObject = false;
   let selectedWall = null;
   let selectedCabinet = null;
@@ -216,10 +218,11 @@ function initialize() {
   }
 
   renameButton.addEventListener('click', () => {
-    if (renameTarget) {
-      closeRename();
-      return;
-    }
+    if (renameTarget) closeRename();
+    else openRename();
+  });
+
+  function openRename() {
     if (fileActionPending || editorsOpen()) return;
     renameTarget = selectedRenameTarget();
     if (!renameTarget) return;
@@ -228,7 +231,7 @@ function initialize() {
     renameButton.setAttribute('aria-expanded', 'true');
     renameInput.focus();
     renameInput.select();
-  });
+  }
 
   renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
   renameForm.addEventListener('keydown', event => {
@@ -271,6 +274,7 @@ function initialize() {
     byId('basicShapePanel').classList.toggle('hidden', selectedBasicShape === null);
     byId('externalObjectPanel').classList.toggle('hidden', selectedExternalObject === null);
     byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
+    byId('editFittedCuts').hidden = !movable?.fittedCuts?.length;
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
     const measureTitle = dimension?.angle ? 'Kąt' : 'Wymiar';
     byId('panelTitle').textContent = dimension ? measureTitle :
@@ -539,11 +543,62 @@ function initialize() {
   }
 
   function toggleObject(object) {
+    setObjectsVisible([object], !object.visible);
+  }
+
+  function setObjectsVisible(objects, visible) {
     if (fileActionPending || editorsOpen()) return;
-    object.visible = !object.visible;
+    for (const object of objects) object.visible = visible;
     refreshSelectionBoxes();
     views.refresh();
     renderInspector();
+  }
+
+  function setObjectMaterial(object, id) {
+    if (fileActionPending || editorsOpen()) return;
+    assignMaterial(object, id);
+    views.refresh();
+    renderInspector();
+  }
+
+  function canEditSceneObject(object) {
+    return object.type === 'dimension' || Boolean(editTarget(object));
+  }
+
+  function objectContextActions(object) {
+    if (fileActionPending || editorsOpen() || isPickingPlinth() || pickingFitObject) return [];
+    if (object !== selectedObject && !selectedUnits.includes(object)) inspectObject(object);
+    const multiple = selectedUnits.length > 1;
+    const selected = multiple ? selectedUnits : [object];
+    const movable = selectedMovable();
+    const movableRoot = object === movable?.group;
+    const fronts = movableRoot && selectedCabinet?.data.interior.items.length && selectedCabinet.frontGroup;
+    const dimension = object.type === 'dimension';
+    const actions = [];
+    function add(available, label, run, shortcut) {
+      if (available) actions.push({ label, shortcut, run() {
+        if (!fileActionPending && !editorsOpen()) run();
+      } });
+    }
+
+    add(!multiple && canEditSceneObject(object), 'Edytuj…', () => editSceneObject(object), 'F2');
+    add(dimension && !object.angle, 'Odsuń wymiar', () => dimensions.offset(object));
+    add(!multiple && selectedRenameTarget(), 'Zmień nazwę…', openRename);
+    add(!dimension && selected.some(unit => unit.visible), multiple ? 'Ukryj zaznaczenie' : 'Ukryj',
+      () => setObjectsVisible(selected, false));
+    add(!dimension && selected.some(unit => !unit.visible), multiple ? 'Pokaż zaznaczenie' : 'Pokaż',
+      () => setObjectsVisible(selected, true));
+    add(multiple, 'Grupuj', groupSelection, 'Ctrl+G');
+    add(selectedUnits.some(isObjectGroup), 'Rozgrupuj', ungroupSelection, 'Ctrl+Shift+G');
+    add(room?.walls.length && (collective || movableRoot), 'Wstaw na ścianę…', showWallPlacement);
+    add(movableRoot && canFitObject(movable) && furniture().length, 'Wsadź obiekt…', startFit);
+    add(movableRoot && selectedCabinet?.data.legHeight > 0, 'Wstaw cokół…', startPlinth);
+    add(fronts?.parent, fronts?.visible ? 'Ukryj fronty' : 'Pokaż fronty', () => toggleObject(fronts));
+    add(movableRoot && movable.fittedCuts?.length, 'Obróbki boolowskie po wsadzeniu…', editFittedCuts);
+    add(!multiple && object.userData?.materialId, 'Usuń przypisanie materiału', () => setObjectMaterial(object, null));
+    add(dimension || collective || movableRoot || selectedCabinet || selectedPlinth || sceneRoot(object) === room?.group,
+      multiple ? 'Usuń zaznaczenie' : 'Usuń', deleteSelectedObject, 'Delete');
+    return actions;
   }
 
   function addObjectGroup(name, visible = true, parent = scene) {
@@ -908,15 +963,95 @@ function initialize() {
     fitHint.classList.toggle('hidden', !message);
   }
 
-  function fitSelectedObject(item) {
+  const fitForm = fitDialog.querySelector('form');
+  const fitError = fitForm.querySelector('[data-error]');
+  let fitSource;
+  for (const modal of [fitDialog, fittedCutsDialog]) {
+    for (const button of modal.querySelectorAll('[data-cancel]')) button.onclick = () => modal.close();
+  }
+
+  function showFitDialog(item) {
+    setFitHint();
+    fitSource = item;
+    byId('fitSourceName').textContent = item.group.name;
+    fitForm.elements.removeLooseFragments.checked = true;
+    fitError.hidden = true;
+    fitDialog.showModal();
+  }
+
+  fitForm.onsubmit = event => {
+    event.preventDefault();
+    if (!fitDialog.open || fileActionPending) return;
     try {
-      const count = fitObject(item, furniture());
-      inspectObject(item.group);
+      const count = fitObject(fitSource, furniture(), { removeLooseFragments: fitForm.elements.removeLooseFragments.checked });
+      fitDialog.close();
+      if (count) rebuildTree();
+      inspectObject(fitSource.group);
       setFitHint(count ? 'Wsadzono obiekt. Liczba obrobionych formatek: ' + count + '.'
         : 'Obiekt nie przecina żadnej formatki. Przesuń go w miejsce osadzenia.');
     } catch (error) {
-      setFitHint(error.message);
+      fitError.textContent = error.message;
+      fitError.hidden = false;
     }
+  };
+
+  function boardFittings(item, key) {
+    return (item.fittedCuts ?? []).flatMap((cut, index) =>
+      fittedBoardKeys(item, cut, index).includes(key) ? [{ cut, index }] : []);
+  }
+
+  function editedBoardFittings(item, key, removed) {
+    return removed.size ? withoutFittings(item, new Map([...removed].map(index => [index, new Set([key])]))) : item.fittedCuts;
+  }
+
+  byId('editFittedCuts').onclick = editFittedCuts;
+  function editFittedCuts() {
+    const item = selectedMovable();
+    if (editorsOpen() || fileActionPending || !item?.fittedCuts?.length) return;
+    const form = fittedCutsDialog.querySelector('form');
+    const list = form.querySelector('ol');
+    const message = form.querySelector('[data-error]');
+    const save = form.querySelector('[type=submit]');
+    const removed = new Map(), names = new Map();
+    item.group.traverse(mesh => {
+      if (mesh.userData.board) names.set(fittingBoardKey(mesh), mesh.name);
+    });
+
+    function render() {
+      const rows = item.fittedCuts.flatMap((cut, index) => {
+        const keys = fittedBoardKeys(item, cut, index);
+        return (keys.length ? keys : [null]).filter(key => !removed.get(index)?.has(key)).map(key => {
+          const label = fittingOperationLabel(cut) + (key ? ' · ' + (names.get(key) || key) : '');
+          return booleanOperationRow(label, event => {
+            const row = Array.from(list.children).indexOf(event.currentTarget.parentNode);
+            if (!removed.has(index)) removed.set(index, new Set());
+            removed.get(index).add(key);
+            render();
+            (list.children[Math.min(row, list.children.length - 1)]?.querySelector('button') ?? save).focus();
+          });
+        });
+      });
+      list.replaceChildren(...rows);
+      form.querySelector('[data-empty]').hidden = rows.length > 0;
+      save.disabled = !removed.size;
+      message.hidden = true;
+    }
+
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (fileActionPending || !removed.size) return;
+      const data = sceneItemData(item);
+      const cuts = withoutFittings(item, removed);
+      const error = data.type === 'cabinet' ? replaceCabinet(item, data, cuts)
+        : replacePanel(item, data, furnitureFactories[data.type], item.group.name, cuts);
+      if (error) {
+        message.textContent = error;
+        message.hidden = false;
+      } else fittedCutsDialog.close();
+    };
+    byId('fittedTargetName').textContent = item.group.name;
+    render();
+    fittedCutsDialog.showModal();
   }
 
   function restoreFittedCuts(item, cuts) {
@@ -927,11 +1062,14 @@ function initialize() {
     }
   }
 
-  function replacePanel(item, data, create, name) {
-    const replacement = create(data);
+  function replacePanel(item, data, create, name, cuts = item.fittedCuts) {
+    let replacement;
+    try { replacement = create(data); }
+    catch (error) { return error.message; }
     restoreObjectIdentity(item.group, replacement.group, name);
     applyHiddenSceneParts(replacement.group, data.hiddenParts);
-    try { restoreFittedCuts(replacement, item.fittedCuts); }
+    removeSceneParts(replacement.group, item.removedParts);
+    try { restoreFittedCuts(replacement, cuts); }
     catch (error) { return error.message; }
     rotationTool.select(null);
     restoreMaterials(replacement.group, assignments(item.group).materials);
@@ -943,7 +1081,7 @@ function initialize() {
     inspectObject(item.group);
   }
 
-  function replaceCabinet(cabinet, data) {
+  function replaceCabinet(cabinet, data, cuts = cabinet.fittedCuts) {
     const key = selectedObject?.userData.sceneNode?.key;
     let replacement;
     try { replacement = createCabinet(data); }
@@ -951,7 +1089,7 @@ function initialize() {
     restoreObjectIdentity(cabinet.group, replacement.group);
     applyHiddenSceneParts(replacement.group, data.hiddenParts);
     removeSceneParts(replacement.group, cabinet.removedParts);
-    try { restoreFittedCuts(replacement, cabinet.fittedCuts); }
+    try { restoreFittedCuts(replacement, cuts); }
     catch (error) { return error.message; }
     rotationTool.select(null);
     restoreMaterials(replacement.group, assignments(cabinet.group).materials);
@@ -969,8 +1107,8 @@ function initialize() {
 
   function editorsOpen() {
     return settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
-      || basicBoardDialog.open || basicShapeDialog.open || externalObjectDialog.open || shelfDialog.open || plinthDialog.open
-      || wallPlacementDialog.open
+      || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open || shelfDialog.open || plinthDialog.open
+      || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
   }
@@ -1025,12 +1163,16 @@ function initialize() {
     const initial = stock(saved?.thickness);
     if (initial.issue) return;
     inspectObject(object);
-    showBasicBoardDialog(({ machining, booleanMachining }, thickness) => replaceCabinet(cabinet, withBoardSettings({
-      ...(thickness !== undefined && { thickness }),
-      ...(machining && { machining }),
-      ...(booleanMachining && { booleanMachining })
-    })), { ...saved, dimensions: initial.dimensions }, [...basicBoards, ...basicShapes], {
+    showBasicBoardDialog(({ machining, booleanMachining }, thickness, removed, grainRotated) => {
+      const updated = withBoardSettings({
+        ...(thickness !== undefined && { thickness }),
+        ...(machining && { machining }),
+        ...(booleanMachining && { booleanMachining })
+      });
+      return replaceCabinet(cabinet, withGrainRotation(updated, key, grainRotated), editedBoardFittings(cabinet, key, removed));
+    }, { ...saved, dimensions: initial.dimensions }, [...basicBoards, ...basicShapes], {
       name: object.name,
+      grainRotated: data.rotatedGrain?.includes(key) ?? false,
       thickness: saved?.thickness,
       inheritedThickness,
       stock,
@@ -1038,18 +1180,44 @@ function initialize() {
         const current = stock(thickness);
         return current.issue?.message ?? cabinetBoardMachiningError(current.part, operations, current);
       },
-      outline(operations, thickness) {
+      outline(operations, thickness, cuts) {
         const current = stock(thickness);
-        return current.issue ? [] : cabinetBoardOutline(current.part, operations, current);
+        return current.issue ? [] : cabinetBoardOutline(current.part, operations, current, cuts);
       }
-    });
+    }, boardFittings(cabinet, key));
+  }
+
+  function editBoardGrain(item, object, key) {
+    inspectObject(object);
+    const data = sceneItemData(item);
+    const form = boardGrainDialog.querySelector('form');
+    const grain = form.elements.namedItem('rotateGrain');
+    const message = form.querySelector('[data-error]');
+    byId('boardGrainTitle').textContent = 'Edytuj płytę · ' + object.name;
+    grain.checked = Boolean(data.rotatedGrain?.includes(key));
+    message.hidden = true;
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!boardGrainDialog.open || boardGrainDialog.inert) return;
+      const updated = withGrainRotation(data, key, grain.checked);
+      const error = data.type === 'cabinet' ? replaceCabinet(item, updated)
+        : replacePanel(item, updated, createPlinth, item.group.name);
+      if (error) {
+        message.textContent = error;
+        message.hidden = false;
+      } else boardGrainDialog.close();
+    };
+    boardGrainDialog.showModal();
   }
 
   function editTarget(object) {
     const root = sceneRoot(object);
-    if (plinths.some(({ group }) => group === root) || externalObjects.some(({ group }) => group === root)) return null;
+    if (externalObjects.some(({ group }) => group === root)) return null;
     for (let node = object; node && node !== scene; node = node.parent) {
+      const boardKey = node.userData.board?.key;
+      if (boardKey && /^(?:interior|segments)\//.test(boardKey)) return { grainBoard: boardKey };
       const properties = node.userData.sceneNode;
+      if (node === root && plinths.some(({ group }) => group === root)) return null;
       if (properties?.cabinetBoard || properties?.itemPath || properties?.section || properties?.wallId || properties?.key === 'root') {
         return properties;
       }
@@ -1067,6 +1235,11 @@ function initialize() {
     const target = editTarget(object);
     if (!target) return;
     const root = sceneRoot(object);
+    if (target.grainBoard) {
+      const item = [...cabinets, ...plinths].find(({ group }) => group === root);
+      if (item) editBoardGrain(item, object, target.grainBoard);
+      return;
+    }
     if (room?.group === root) {
       inspectObject(object);
       showRoomDialog();
@@ -1082,7 +1255,9 @@ function initialize() {
     if (basicBoard) {
       inspectObject(basicBoard.group);
       const tools = [...basicBoards.filter(item => item !== basicBoard), ...basicShapes];
-      showBasicBoardDialog(data => replacePanel(basicBoard, data, createBasicBoard), sceneItemData(basicBoard), tools);
+      showBasicBoardDialog((data, thickness, removed) => replacePanel(basicBoard, data, createBasicBoard,
+        basicBoard.group.name, editedBoardFittings(basicBoard, 'panel', removed)),
+      sceneItemData(basicBoard), tools, undefined, boardFittings(basicBoard, 'panel'));
       return;
     }
     const basicShape = basicShapes.find(({ group }) => group === root);
@@ -1268,10 +1443,13 @@ function initialize() {
     cabinetDialog.close();
     countertopDialog.close();
     basicBoardDialog.close();
+    boardGrainDialog.close();
     basicShapeDialog.close();
     externalObjectDialog.close();
     plinthDialog.close();
     wallPlacementDialog.close();
+    fitDialog.close();
+    fittedCutsDialog.close();
     setPlinthPickHint();
     setFitHint();
     dimensions.replace(objects);
@@ -1339,12 +1517,13 @@ function initialize() {
       cabinetDialog.inert = true;
       countertopDialog.inert = true;
       basicBoardDialog.inert = true;
+      boardGrainDialog.inert = true;
       basicShapeDialog.inert = true;
       externalObjectDialog.inert = true;
       plinthDialog.inert = true;
       shelfDialog.inert = true;
       const editors = [...nestedCabinetDialogs(),
-        ...document.querySelectorAll('#settingsModal[open], #wallPlacementModal[open], dialog[data-material-editor][open]')];
+        ...document.querySelectorAll('#settingsModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], dialog[data-material-editor][open]')];
       for (const editor of editors) editor.inert = true;
       try {
         return await action(...args);
@@ -1354,6 +1533,7 @@ function initialize() {
         cabinetDialog.inert = false;
         countertopDialog.inert = false;
         basicBoardDialog.inert = false;
+        boardGrainDialog.inert = false;
         basicShapeDialog.inert = false;
         externalObjectDialog.inert = false;
         plinthDialog.inert = false;
@@ -1494,7 +1674,8 @@ function initialize() {
   fileActions.onMenu('menu:save-as', runFileAction(() => saveProject(true)));
   fileActions.onMenu('menu:cut-list', runFileAction(async () => {
     try {
-      await fileActions.exportCutList(collectCutList(sceneItems()), lengthUnit());
+      const materials = await fileActions.listMaterials();
+      await fileActions.exportCutList(collectCutList(sceneItems(), materials), lengthUnit());
     } catch (error) {
       console.error(error);
       window.alert('Nie udało się przygotować rozkroju płyt: ' + error.message);
@@ -1524,14 +1705,16 @@ function initialize() {
     await runFileAction(async () => { source = await fileActions.openExternalObject(); })();
     if (source) showExternalObjectDialog(source, insertExternalObject);
   });
-  fileActions.onMenu('menu:fit-object', () => {
+  fileActions.onMenu('menu:fit-object', startFit);
+  function startFit() {
     if (editorsOpen() || fileActionPending) return;
     byId('selectTool').click();
     const item = selectedMovable();
-    if (canFitObject(item)) fitSelectedObject(item);
+    if (canFitObject(item)) showFitDialog(item);
     else setFitHint('Wskaż importowany obiekt lub kształt podstawowy na widoku · Esc anuluje', true);
-  });
-  fileActions.onMenu('menu:plinth', () => {
+  }
+  fileActions.onMenu('menu:plinth', startPlinth);
+  function startPlinth() {
     if (editorsOpen() || fileActionPending) return;
     if (!cabinets.some(({ data }) => data.legHeight > 0)) {
       window.alert('Aby wstawić cokół, dodaj szafkę z nóżkami.');
@@ -1540,7 +1723,7 @@ function initialize() {
     byId('selectTool').click();
     if (selectedCabinet?.data.legHeight > 0) promptForPlinth(selectedCabinet);
     else setPlinthPickHint('Wskaż szafkę z nóżkami · Esc anuluje');
-  });
+  }
   document.querySelector('.tool-palette').addEventListener('click', () => {
     setPlinthPickHint();
     setFitHint();
@@ -1578,8 +1761,10 @@ function initialize() {
         angleDimensionButton: byId('angleDimensionTool'),
         seriesDimensionButton: byId('seriesDimensionTool'),
         selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
+        snapButtons: { corners: byId('snapCorners'), edges: byId('snapEdges'), surfaces: byId('snapSurfaces') },
         hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
         layer: byId('cornerLayer'), getItems: sceneItems,
+        getRoom: () => room,
         canSwitch: () => !fileActionPending && !editorsOpen(),
         onRedraw: () => views?.redraw(),
         onChange: () => {
@@ -1595,7 +1780,7 @@ function initialize() {
       if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
       if (pickingFitObject) {
         const item = pickSceneItem(event, view);
-        if (canFitObject(item)) fitSelectedObject(item);
+        if (canFitObject(item)) showFitDialog(item);
         event.stopImmediatePropagation();
         return;
       }
@@ -1689,6 +1874,13 @@ function initialize() {
       return;
     }
     const key = event.key.toLowerCase();
+    if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && key === 'g'
+      && !event.target?.closest?.('input, textarea, select, [contenteditable], dialog')
+      && !fileActionPending && !editorsOpen()) {
+      event.preventDefault();
+      if (!event.repeat) (event.shiftKey ? ungroupSelection : groupSelection)();
+      return;
+    }
     if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(key)
       && !event.target?.closest?.('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], dialog')) {
       event.preventDefault();

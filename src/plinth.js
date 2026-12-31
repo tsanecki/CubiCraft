@@ -13,7 +13,7 @@ export function createPlinth(data) {
     const mesh = sceneNode(new THREE.Mesh(geometry, material), key);
     mesh.name = 'Odcinek cokołu ' + (index + 1);
     mesh.position.set(x + length / 2, dimensions.height / 2, 0);
-    mesh.userData.board = { key, axis: 'z' };
+    mesh.userData.board = { key, axis: 'z', grainRotated: data.rotatedGrain?.includes(key) };
     mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), outline));
     group.add(mesh);
     x += length;

@@ -137,8 +137,11 @@ function boardOutline(board, { length, width }, keep) {
   return projection.toPolygons().map(ring => ring.map(([x, z]) => [x + length / 2, width / 2 - z]));
 }
 
-export function booleanBoardOutline(data) {
-  return withSolids(keep => boardOutline(boardSolid(data, keep), data.dimensions, keep));
+export function booleanBoardOutline(data, cuts = []) {
+  return withSolids(keep => {
+    const board = applyFittingToStock(boardSolid(data, keep), cuts, new THREE.Matrix4(), keep);
+    return board.isEmpty() ? null : boardOutline(board, data.dimensions, keep);
+  });
 }
 
 function cabinetBoardSolid(board, data, frame, keep) {
@@ -178,9 +181,12 @@ export function cabinetBoardMachiningError(board, operations, stock = cabinetBoa
   }
 }
 
-export function cabinetBoardOutline(board, operations, stock) {
+export function cabinetBoardOutline(board, operations, stock, cuts = []) {
   const data = { ...operations, dimensions: stock.dimensions };
-  return withSolids(keep => boardOutline(cabinetBoardSolid(board, data, stock.frame, keep), data.dimensions, keep));
+  return withSolids(keep => {
+    const part = applyFittingToStock(cabinetBoardSolid(board, data, stock.frame, keep), cuts, stock.frame, keep);
+    return part.isEmpty() ? null : boardOutline(part, data.dimensions, keep);
+  });
 }
 
 export function cabinetBoardGeometry(board, operations, stock) {
@@ -222,6 +228,33 @@ function solidGeometry(solid, keep, sharpAngle) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   return geometry;
+}
+
+export function wallGeometryWithOpenings(footprint, stockHeight, thickness, origin, frame, openings) {
+  return withSolids(keep => {
+    function prism(points, depth) {
+      const section = keep(new CrossSection([points.map(([x, z]) => [x, -z])], 'EvenOdd'));
+      const solid = keep(section.extrude(depth));
+      return keep(solid.rotate([-90, 0, 0]));
+    }
+    const stock = prism(footprint, stockHeight);
+    const cutters = openings.map(({ offset, sill, width, height }) => {
+      // Extend the cutter through both faces and past touching bottom/top edges.
+      const margin = 0.01;
+      const point = (along, normal) => {
+        const { x, z } = frame.start.clone().addScaledVector(frame.along, along).addScaledVector(frame.inward, normal);
+        return [x, z];
+      };
+      const shape = [point(offset, margin), point(offset + width, margin),
+        point(offset + width, -thickness - margin), point(offset, -thickness - margin)];
+      const bottom = sill < 1e-7 ? -margin : sill;
+      const top = sill + height > stockHeight - 1e-7 ? stockHeight + margin : sill + height;
+      return keep(prism(shape, top - bottom).translate([0, bottom, 0]));
+    });
+    const result = keep(stock.subtract(keep(Manifold.union(cutters))));
+    if (result.status() !== 'NoError') throw new Error('Nie można wykonać otworów w ścianie.');
+    return solidGeometry(result, keep, 30).translate(-origin.x, -stockHeight / 2, -origin.z);
+  });
 }
 
 export function booleanBoardGeometry(data) {
@@ -266,6 +299,24 @@ function extrudeRings(rings, depth, keep) {
   return keep(keep(new CrossSection(rings, 'EvenOdd')).extrude(depth));
 }
 
+function subtractFitting(board, tool, removeLooseFragments, keep) {
+  const [overlap, remainder] = board.split(tool).map(keep);
+  if (overlap.status() !== 'NoError' || remainder.status() !== 'NoError') throw new Error('Błąd geometrii.');
+  if (!(overlap.volume() > 0)) return undefined;
+  return removeLooseFragments && remainder.volume() > 0 ? keepLargestPiece(remainder, keep) : remainder;
+}
+
+function applyFittingToStock(board, cuts, frame, keep) {
+  const inverse = frame.clone().invert();
+  for (const cut of cuts) {
+    if (board.isEmpty()) break;
+    const cutter = fittingToolSolid(cut.tool, keep);
+    const positioned = keep(cutter.transform(inverse.clone().multiply(pose(cut)).elements));
+    board = subtractFitting(board, positioned, cut.removeLooseFragments, keep) ?? board;
+  }
+  return board;
+}
+
 function fittingBoardSolid(item, mesh, keep) {
   const { geometry } = mesh;
   if (fittingMeshes.has(geometry)) return keep(Manifold.ofMesh(fittingMeshes.get(geometry)));
@@ -300,21 +351,40 @@ export function withFittingTool(tool, use) {
     const bounds = new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max));
     return use({
       bounds,
-      subtract(item, mesh, matrix) {
+      subtract(item, meshes, matrix, removeLooseFragments) {
         return withSolids(keep => {
-          const current = fittingBoardSolid(item, mesh, keep);
+          const [mesh] = meshes;
+          const inverse = mesh.matrixWorld.clone().invert();
+          const parts = meshes.map(part => {
+            const solid = fittingBoardSolid(item, part, keep);
+            return part === mesh ? solid : keep(solid.transform(inverse.clone().multiply(part.matrixWorld).elements));
+          });
+          const current = parts.length === 1 ? parts[0] : keep(Manifold.union(parts));
           const localCutter = keep(cutter.transform(matrix.elements));
-          const [overlap, remainder] = current.split(localCutter).map(keep);
-          if (overlap.status() !== 'NoError' || remainder.status() !== 'NoError') {
+          let result;
+          try { result = subtractFitting(current, localCutter, removeLooseFragments, keep); }
+          catch {
             throw new Error('Nie udało się obrobić elementu „' + mesh.name + '” (' + item.group.name + ').');
           }
-          if (!(overlap.volume() > 0)) return undefined;
-          if (!(remainder.volume() > 0)) return null;
-          const geometry = solidGeometry(remainder, keep, 25);
-          fittingMeshes.set(geometry, remainder.getMesh());
+          if (!result) return undefined;
+          if (!(result.volume() > 0)) return null;
+          const geometry = solidGeometry(result, keep, 25);
+          fittingMeshes.set(geometry, result.getMesh());
           return geometry;
         });
       }
     });
   });
+}
+
+function keepLargestPiece(solid, keep) {
+  const pieces = solid.decompose().map(keep)
+    .map(piece => ({ piece, volume: piece.volume() }))
+    .filter(({ volume }) => volume > 0)
+    .sort((a, b) => b.volume - a.volume);
+  if (pieces.length < 2) return solid;
+  // Subtract smaller outer shells from the original, preserving cavities in the retained piece.
+  const result = keep(Manifold.difference([solid, ...pieces.slice(1).map(({ piece }) => piece)]));
+  if (result.status() !== 'NoError') throw new Error('Nie udało się usunąć luźnych fragmentów.');
+  return result;
 }

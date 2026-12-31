@@ -1,4 +1,5 @@
 import { convertLength } from './length-units.mjs';
+import { openingLengths } from './wall-openings.mjs';
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const arrayOf = convert => value => Array.isArray(value) ? value.map(convert) : value;
@@ -41,11 +42,13 @@ function convertObjects(objects, unit, reading) {
   const fittedCuts = arrayOf(item => mapFields(item, { position: records, tool: object }));
   const rail = item => mapFields(item, { width: cm });
   const crown = item => mapFields(item, { front: rail, rear: rail });
+  const wallOpeningFields = Object.fromEntries(openingLengths.map(name => [name, cm]));
 
   function object(item) {
     const common = { dimensions: records, position: records, fittedCuts };
     switch (item?.type) {
-      case 'room': return mapFields(item, { dimensions: records, outline: points });
+      case 'room': return mapFields(item, { dimensions: records, outline: points,
+        wallOpenings: arrayOf(opening => mapFields(opening, wallOpeningFields)) });
       case 'cabinet':
         return mapFields(item, {
           ...common, bodyBoards: boardSettings, frontBoards: boardSettings, boardThickness: cm, legHeight: cm, legInsets: records, top: crown, bottom: crown,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { inheritedMaterial } from './material-assignments.js';
+import { boardGrainAxes } from './board-grain.mjs';
 import { viewFinish } from './view-library.js';
 
 export function surfaceSlot(object) {
@@ -64,9 +65,31 @@ const masked = new THREE.LineDashedMaterial({
   depthFunc: THREE.GreaterDepth, dashSize: 4, gapSize: 4
 });
 
+function mappedBoardGeometry(mesh, board) {
+  const geometry = mesh.geometry.clone();
+  const { position, normal, uv } = geometry.attributes;
+  const axes = ['x', 'y', 'z'];
+  const [height, width] = boardGrainAxes(board).map(axis => axes.indexOf(axis));
+  const thickness = axes.indexOf(board.axis);
+  for (let i = 0; i < position.count; i++) {
+    const along = Math.abs(normal.getComponent(i, height));
+    const across = Math.abs(normal.getComponent(i, width));
+    const face = Math.abs(normal.getComponent(i, thickness));
+    const u = across > face && across >= along ? thickness : width;
+    const v = along > face && along > across ? thickness : height;
+    const uDirection = board.grainRotated && u === width ? -1 : 1;
+    uv.setXY(i, uDirection * (position.getComponent(i, u) + mesh.position.getComponent(u)),
+      position.getComponent(i, v) + mesh.position.getComponent(v));
+  }
+  return geometry;
+}
+
 function texturedGeometry(mesh, surface) {
-  return surface?.map ? geometryFor(mesh.geometry, 'uv',
-    () => mappedGeometry(mesh.geometry, mesh.userData.sceneNode?.wallAlong)) : mesh.geometry;
+  if (!surface?.map) return mesh.geometry;
+  const board = mesh.userData.board;
+  if (board) return geometryFor(mesh.geometry, `uv:${mesh.id}:${Boolean(board.grainRotated)}`,
+    () => mappedBoardGeometry(mesh, board));
+  return geometryFor(mesh.geometry, 'uv', () => mappedGeometry(mesh.geometry, mesh.userData.sceneNode?.wallAlong));
 }
 
 function finish(mesh, textured, surface, opaque, wallsXray) {
@@ -141,7 +164,7 @@ export function displayScene(source, view, room, lookup = viewFinish) {
       if (!wire && !(photo && object.isHemisphereLight)) scene.add(object.clone());
       return;
     }
-    if (!object.isMesh) return;
+    if (!object.isMesh || !object.geometry.getAttribute('position')?.count) return;
     const wall = walls.get(object);
     if (wall && !shownWall(view, wall)) return;
     const slot = textured ? surfaceSlot(object) : null;

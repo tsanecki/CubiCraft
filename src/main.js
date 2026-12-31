@@ -297,7 +297,7 @@ handleProjectCommand('project:confirm-changes', async (window, closing) => {
   return ['save', 'discard', 'cancel'][response] ?? 'cancel';
 });
 
-handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => {
+handleProjectCommand('export:cut-list', async (window, session, rows, unit) => {
   try {
     const { validateRows, writeCutList } = require('./cut-list-ods.cjs');
     validateRows(rows);
@@ -306,7 +306,8 @@ handleProjectCommand('export:cut-list', async (window, _session, rows, unit) => 
       return false;
     }
     const result = await dialog.showSaveDialog(window, {
-      title: 'Eksport rozkroju płyt', defaultPath: 'Rozkrój płyt.ods',
+      title: 'Eksport rozkroju płyt',
+      defaultPath: session.filePath ? `${path.parse(session.filePath).name} - Rozkrój.ods` : 'Rozkrój płyt.ods',
       filters: [{ name: 'Arkusz OpenDocument (LibreOffice Calc)', extensions: ['ods'] }]
     });
     if (result.canceled || window.isDestroyed()) return false;
@@ -383,9 +384,11 @@ function buildMenu() {
       ]
     },
     { label: 'Obiekt', submenu: [
-      { label: 'Grupuj', id: 'group-objects', enabled: previous?.getMenuItemById('group-objects')?.enabled ?? false,
+      { label: macMenu ? 'Grupuj (⌘G)' : 'Grupuj', id: 'group-objects', enabled: previous?.getMenuItemById('group-objects')?.enabled ?? false,
+        accelerator: macMenu ? undefined : 'CmdOrCtrl+G', registerAccelerator: false,
         click: () => sendToRenderer('menu:group') },
-      { label: 'Rozgrupuj', id: 'ungroup-objects', enabled: previous?.getMenuItemById('ungroup-objects')?.enabled ?? false,
+      { label: macMenu ? 'Rozgrupuj (⇧⌘G)' : 'Rozgrupuj', id: 'ungroup-objects', enabled: previous?.getMenuItemById('ungroup-objects')?.enabled ?? false,
+        accelerator: macMenu ? undefined : 'CmdOrCtrl+Shift+G', registerAccelerator: false,
         click: () => sendToRenderer('menu:ungroup') },
       { type: 'separator' },
       { label: 'Wstaw na ścianę', id: 'place-on-wall', enabled: previous?.getMenuItemById('place-on-wall')?.enabled ?? false,

@@ -219,6 +219,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       ...(legInsets && { legInsets }),
       ...(original.bodyBoards && { bodyBoards: original.bodyBoards }),
       ...(original.frontBoards && { frontBoards: original.frontBoards }),
+      ...(original.rotatedGrain && { rotatedGrain: original.rotatedGrain }),
       floorSides: floorSides(),
       joints: { ...draftJoints },
       front: frontPanel(),

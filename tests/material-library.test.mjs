@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { materialGroups, catalogAssets, wallTextures, defaultMaterials, defaultTextureScale, resolvedTextureScale, textureRepeat,
@@ -28,9 +28,11 @@ test('proporcje i wlasna skala zachowane',()=>{
 test('przezroczystosc przeliczana na opacity',()=>{
   assert.equal(materialOpacity(0),1); assert.equal(materialOpacity(100),0); assert.equal(materialOpacity(85),0.15000000000000002);
 });
-test('katalog ma unikalne, poprawne identyfikatory i pięć grup',()=>{
+test('katalog ma unikalne, poprawne identyfikatory i sześć grup',()=>{
   const all=defaultMaterials(); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
   assert.ok(all.every(validMaterial)); assert.deepEqual(filterMaterials(all,'').map(g=>g.id),Object.keys(materialGroups));
+  assert.equal(filterMaterials(all, 'plyty laminowane')[0].id, 'laminated');
+  assert.equal(filterMaterials(all, 'plyty akrylowe')[0].id, 'acrylic');
   assert.equal(filterMaterials(all,'DAB HALIFAX')[0].items[0].id,'boards-h1180');
   assert.equal(filterMaterials(all,'H1180 ST37').flatMap(g=>g.items).length,2);
   assert.equal(filterMaterials(all,'szklo bezbarwne')[0].items[0].id,'other-glass');
@@ -101,7 +103,7 @@ test('built-in wall textures are bundled and their scales can be saved locally',
 test('REHAU acrylic decors are searchable by code and available offline as board materials', () => withStore(async root => {
   const rehau = filterMaterials(await store.listMaterials(root), 'rehau');
   assert.equal(rehau.length, 1);
-  assert.equal(rehau[0].id, 'boards');
+  assert.equal(rehau[0].id, 'acrylic');
   const boards = rehau[0].items;
   assert.equal(boards.length, 52);
   assert.equal(filterMaterials(boards, 'noble matt')[0].items.length, 21);
@@ -119,10 +121,43 @@ test('REHAU acrylic decors are searchable by code and available offline as board
   assert.equal(validMaterial({ ...edited, roughness: 1.1 }), false);
 }));
 
+test('previous board records retain their edits when moved to the new categories', () => withStore(async root => {
+  const rehau = { ...defaultMaterials().find(record => record.id === 'boards-rehau-1644l'),
+    category: 'boards', name: 'Moja płyta', color: '#f3f3f3' };
+  const custom = { ...newMaterial('custom-panel'), category: 'boards', texture };
+  const records = join(root, 'records');
+  await mkdir(records);
+  await writeFile(join(records, `${rehau.id}.json`), JSON.stringify(rehau));
+  await writeFile(join(records, `${custom.id}.json`), JSON.stringify(custom));
+
+  const materials = await store.listMaterials(root);
+  assert.deepEqual(materials.find(record => record.id === rehau.id), { ...rehau, category: 'acrylic' });
+  assert.deepEqual(materials.find(record => record.id === custom.id), { ...custom, category: 'laminated' });
+
+  const reassigned = { ...rehau, category: 'laminated' };
+  await store.saveMaterial(root, reassigned);
+  assert.deepEqual((await store.listMaterials(root)).find(record => record.id === rehau.id), reassigned);
+}));
+
+test('Hubertus board palettes are available offline and searchable by finish and code', () => withStore(async root => {
+  const materials = await store.listMaterials(root);
+  const [{ id, items }] = filterMaterials(materials, 'hubertus design');
+  assert.equal(id, 'acrylic');
+  assert.equal(filterMaterials(items, 'super polysk')[0].items.length, 17);
+  assert.equal(filterMaterials(items, 'super mat')[0].items.length, 21);
+  assert.ok(items.every(record => record.texture === null));
+
+  const [gloss] = filterMaterials(items, 'super polysk 1982')[0].items;
+  const [matt] = filterMaterials(items, 'super mat 1982')[0].items;
+  assert.notEqual(gloss.id, matt.id);
+  assert.ok(gloss.roughness < matt.roughness);
+  assert.equal(filterMaterials(items, '7648')[0].items[0].id, 'acrylic-hubertus-matt-7649-7648');
+}));
+
 test('EGGER W960 ST7 is searchable as a board and its official scan can be cached', () => withStore(async root => {
   const groups = filterMaterials(await store.listMaterials(root), 'W960 ST7');
   assert.equal(groups.length, 1);
-  assert.equal(groups[0].id, 'boards');
+  assert.equal(groups[0].id, 'laminated');
   const [record] = groups[0].items;
   assert.equal(record.name, 'EGGER W960 ST7 – Biały klasyczny');
   assert.equal(record.id, 'boards-w960');

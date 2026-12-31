@@ -170,12 +170,13 @@ export function setupDimensions({ scene, getRoom, changed, canUse, historyDepth 
     selected.angle.exterior = selectedExterior.checked;
     changed(selected);
   };
-  offsetButton.onclick = () => {
-    if (!selected || selected.angle || !canUse()) return;
+  function offset(item) {
+    if (!items.includes(item) || item.angle || !canUse()) return;
     if (!mode) document.getElementById('dimensionTool').click();
     reset();
-    beginPlacement(selected, selected);
-  };
+    beginPlacement(item, item);
+  }
+  offsetButton.onclick = () => offset(selected);
   function remove(item) {
     const index = items.indexOf(item);
     if (index < 0 || !canUse()) return false;
@@ -445,7 +446,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse, historyDepth 
   }
 
   return {
-    bind, draw, edit, remove, select,
+    bind, draw, edit, remove, select, offset,
     pickSaved(view, event) {
       if (view.panel.hidden || (mode && (start || pending))) return;
       const { drawings, pressedDimension } = layers.get(view);

@@ -1,4 +1,5 @@
 import { defaultBanding, validEdgeBanding } from './edge-banding-data.mjs';
+import { validGrainRotation } from './board-grain.mjs';
 import { boardMachining } from './board-machining.mjs';
 import { externalAssetId } from './external-mesh-data.mjs';
 
@@ -98,9 +99,18 @@ export function externalObjectError(data) {
   return '';
 }
 
-export function validFittedCuts(operations) {
+export function validFittedCuts(operations, targeted = false) {
   return Array.isArray(operations) && Array.from(operations).every(operation => {
-    if (!hasFields(operation, ['label', 'position', 'rotation', 'tool'])
+    const fields = ['label', 'position', 'rotation', 'tool'];
+    if (targeted && Object.hasOwn(operation ?? {}, 'boardKeys')) {
+      if (!validHiddenParts(operation.boardKeys) || !operation.boardKeys.length) return false;
+      fields.push('boardKeys');
+      if (Object.hasOwn(operation, 'removeLooseFragments')) {
+        if (typeof operation.removeLooseFragments !== 'boolean') return false;
+        fields.push('removeLooseFragments');
+      }
+    }
+    if (!hasFields(operation, fields)
       || typeof operation.label !== 'string' || !operation.label.trim() || operation.label.length > 255
       || !hasFields(operation.position, ['x', 'y', 'z'])
       || !Object.values(operation.position).every(value => inRange(value, -3 * scenePositionLimit, 3 * scenePositionLimit))
@@ -164,6 +174,7 @@ export function boardOperationsError(data) {
 
 export function basicBoardError(data) {
   const fields = Object.keys(defaultBasicBoard());
+  if (data && Object.hasOwn(data, 'rotatedGrain') && validGrainRotation(data)) fields.push('rotatedGrain');
   const machined = data && Object.hasOwn(data, 'machining');
   if (machined) fields.push('machining');
   const boolean = data && Object.hasOwn(data, 'booleanMachining');
@@ -192,7 +203,9 @@ export function radiusError({ depth, thickness, topRadius, bottomRadius }) {
 }
 
 export function countertopError(data) {
-  if (!hasFields(data, Object.keys(defaultCountertop())) || data.type !== 'countertop') {
+  const fields = Object.keys(defaultCountertop());
+  if (data && Object.hasOwn(data, 'rotatedGrain') && validGrainRotation(data)) fields.push('rotatedGrain');
+  if (!hasFields(data, fields) || data.type !== 'countertop') {
     return 'Nieprawidłowe dane blatu.';
   }
   const d = data.dimensions;
@@ -216,8 +229,9 @@ function validHiddenParts(parts) {
 }
 
 export function plinthError(data) {
-  if (!hasFields(data, ['type', 'dimensions', 'segments', 'position', 'rotation', 'hiddenParts', 'edgeBanding'])
-    || data.type !== 'plinth') return 'Nieprawidłowe dane cokołu.';
+  const fields = ['type', 'dimensions', 'segments', 'position', 'rotation', 'hiddenParts', 'edgeBanding'];
+  if (data && Object.hasOwn(data, 'rotatedGrain') && validGrainRotation(data)) fields.push('rotatedGrain');
+  if (!hasFields(data, fields) || data.type !== 'plinth') return 'Nieprawidłowe dane cokołu.';
   const { dimensions, segments } = data;
   if (!hasFields(dimensions, ['length', 'height', 'depth']) || !inRange(dimensions.height, 0.1, 2000)
     || !inRange(dimensions.depth, 0.1, 200) || !Number.isFinite(dimensions.length) || dimensions.length <= 0

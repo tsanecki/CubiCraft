@@ -13,7 +13,8 @@ export function createBasicBoard(data) {
   const panel = sceneNode(new THREE.Mesh(geometry, material), 'panel');
   panel.name = 'Płyta';
   panel.position.y = thickness / 2;
-  panel.userData.board = { key: 'panel', axis: 'y', stockSize: { x: length, y: thickness, z: width } };
+  panel.userData.board = { key: 'panel', axis: 'y', grainRotated: data.rotatedGrain?.includes('panel'),
+    stockSize: { x: length, y: thickness, z: width } };
   const outline = new THREE.LineBasicMaterial({ color: 0x35414b, transparent: true, opacity: 0.7 });
   panel.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), outline));
   group.add(panel);

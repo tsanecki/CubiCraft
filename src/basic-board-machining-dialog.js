@@ -116,10 +116,11 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
     const transform = previewTransform(dimensions);
     const { project } = transform;
     renderSurface(dimensions, transform);
-    const path = booleanOutline(dimensions, operations).map(ring => pathData(ring, project)).join(' ');
+    const rings = booleanOutline(dimensions, operations);
+    const path = rings?.map(ring => pathData(ring, project)).join('') ?? '';
     outline.setAttribute('d', path);
     booleanClip.setAttribute('d', path);
-    if (path) surface.setAttribute('clip-path', 'url(#boardBooleanStock)');
+    if (path || rings === null) surface.setAttribute('clip-path', 'url(#boardBooleanStock)');
     else surface.removeAttribute('clip-path');
     const [x0, y0] = project([0, 0]);
     const origin = find('machining-origin');

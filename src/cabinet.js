@@ -30,12 +30,12 @@ export function createCabinet(data) {
   const leg = new THREE.MeshStandardMaterial({ color: 0x343d49, roughness: 0.75 });
   const edges = new THREE.LineBasicMaterial({ color: 0x35414b, transparent: true, opacity: 0.7 });
 
-  function addBox(parent, key, name, material, sizeX, sizeY, sizeZ, x, y, z) {
+  function addBox(parent, key, name, material, sizeX, sizeY, sizeZ, x, y, z, part) {
     const geometry = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
-    return addMesh(parent, key, name, material, geometry, x, y, z);
+    return addMesh(parent, key, name, material, geometry, x, y, z, true, part);
   }
 
-  function addMesh(parent, key, name, material, geometry, x, y, z, outline = true) {
+  function addMesh(parent, key, name, material, geometry, x, y, z, outline = true, part) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
     mesh.position.set(x, y, z);
@@ -44,12 +44,8 @@ export function createCabinet(data) {
       let axis = 'y';
       if (material === front || material === backMaterial || /\/(back|front)$/.test(boardKey)) axis = 'z';
       else if (/^body\/(left|right)$|\/side\/(left|right)$/.test(boardKey)) axis = 'x';
-      else if (/^body\/(top|bottom)\//.test(boardKey)) {
-        const [, end, index] = boardKey.split('/');
-        const member = data[end];
-        if (member.type === 'rail' && member[index === '0' ? 'front' : 'rear'].orientation === 'vertical') axis = 'z';
-      }
-      mesh.userData.board = { key: boardKey, axis };
+      mesh.userData.board = { key: boardKey, axis: part?.axis ?? axis,
+        grainRotated: data.rotatedGrain?.includes(part?.key ?? boardKey) };
     }
     if (outline) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges));
     parent.add(key ? sceneNode(mesh, key) : mesh);
@@ -57,24 +53,24 @@ export function createCabinet(data) {
   }
 
   function addCabinetBoard(part, parent, key, material = board) {
-    const { name, profiles, axis } = part;
+    const { name, profiles } = part;
     const operations = material === front ? data.frontBoards?.[part.key] : data.bodyBoards?.[part.key];
     if (part.backGroove || operations?.machining?.length || operations?.booleanMachining?.length) {
       const stock = cabinetBoardStock(part);
       const geometry = cabinetBoardGeometry(part, operations, stock);
-      const mesh = addMesh(parent, key, name, material, geometry, 0, 0, 0);
-      Object.assign(mesh.userData.board, { axis, stockSize: stock.size });
+      const mesh = addMesh(parent, key, name, material, geometry, 0, 0, 0, true, part);
+      mesh.userData.board.stockSize = stock.size;
       return mesh;
     }
     if (part.box) {
       const { frame, size } = cabinetBoardStock(part);
       const { x, y, z } = new THREE.Vector3().setFromMatrixPosition(frame);
-      return addBox(parent, key, name, material, size.x, size.y, size.z, x, y, z + size.z / 2);
+      return addBox(parent, key, name, material, size.x, size.y, size.z, x, y, z + size.z / 2, part);
     }
     for (const { points, start, end } of profiles) {
       const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
       const geometry = new THREE.ExtrudeGeometry(shape, { depth: end - start, bevelEnabled: false });
-      addMesh(parent, key, name, material, geometry, 0, 0, start, profiles.length === 1);
+      addMesh(parent, key, name, material, geometry, 0, 0, start, profiles.length === 1, part);
     }
   }
 

@@ -21,11 +21,75 @@ const eyeOff = 'M3 3l18 18 M10 6.2A12 12 0 0 1 12 6c6.3 0 10 6 10 6a16 16 0 0 1-
 
 export const objectTreeKey = object => object.userData.treeKey ?? object.uuid;
 
-export function setupObjectTree(container, { select, edit, toggle, assign, canEdit }) {
+export function setupObjectTree(container, { select, edit, toggle, assign, canEdit, contextActions }) {
   const expansion = new Map();
   const rows = new Map();
   let selected = new Set();
-  let anchor;
+  let anchor, menuAnchor;
+  const menu = document.createElement('div');
+  menu.id = 'objectContextMenu';
+  menu.className = 'object-context-menu';
+  menu.hidden = true;
+  menu.setAttribute('role', 'menu');
+  document.body.append(menu);
+
+  function closeMenu(restoreFocus = false) {
+    if (!menuAnchor) return;
+    const source = menuAnchor;
+    menuAnchor = null;
+    source.setAttribute('aria-expanded', 'false');
+    menu.hidden = true;
+    menu.replaceChildren();
+    if (restoreFocus && source.isConnected) source.focus({ preventScroll: true });
+  }
+
+  function showMenu(object, name, x, y) {
+    closeMenu();
+    const actions = contextActions(object);
+    if (!actions.length) return;
+    anchor = menuAnchor = name;
+    name.setAttribute('aria-expanded', 'true');
+    menu.setAttribute('aria-label', name.textContent);
+    for (const { label, shortcut, run } of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.setAttribute('role', 'menuitem');
+      button.append(label);
+      if (shortcut) {
+        const key = document.createElement('kbd');
+        key.textContent = shortcut;
+        button.append(key);
+      }
+      button.onclick = () => { closeMenu(true); run(); };
+      menu.append(button);
+    }
+    menu.hidden = false;
+    const margin = 4;
+    menu.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - menu.offsetWidth - margin))}px`;
+    menu.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - menu.offsetHeight - margin))}px`;
+    menu.firstElementChild.focus({ preventScroll: true });
+  }
+
+  menu.addEventListener('keydown', event => {
+    const items = [...menu.children];
+    const index = items.indexOf(document.activeElement);
+    switch (event.key) {
+      case 'ArrowDown': items[(index + 1) % items.length].focus(); break;
+      case 'ArrowUp': items[(index + items.length - 1) % items.length].focus(); break;
+      case 'Home': items[0].focus(); break;
+      case 'End': items.at(-1).focus(); break;
+      case 'Escape': closeMenu(true); break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) closeMenu(); });
+  document.addEventListener('pointerdown', event => { if (!menu.contains(event.target)) closeMenu(); }, true);
+  window.addEventListener('scroll', event => { if (event.target !== menu) closeMenu(); }, true);
+  window.addEventListener('resize', () => closeMenu());
+  window.addEventListener('blur', () => closeMenu());
 
   function selectRow(object, event) {
     let range = [];
@@ -86,11 +150,23 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'object-tree-name';
+    name.setAttribute('aria-haspopup', 'menu');
+    name.setAttribute('aria-expanded', 'false');
     name.textContent = dimension ? (object.angle ? 'Kąt · ' : 'Wymiar · ')
       + dimensionDisplayLabel(object, { ...object.style, unit: lengthUnit() }) : object.name;
     name.title = name.textContent + ' · Delete, aby usunąć';
     name.setAttribute('aria-keyshortcuts', 'Delete');
     name.addEventListener('click', event => selectRow(object, event));
+    label.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      showMenu(object, name, event.clientX, event.clientY);
+    });
+    name.addEventListener('keydown', event => {
+      if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+      event.preventDefault();
+      const { left, bottom } = name.getBoundingClientRect();
+      showMenu(object, name, left, bottom);
+    });
     if (canEdit(object)) {
       name.title += ' · Dwuklik lub F2, aby edytować';
       name.setAttribute('aria-keyshortcuts', 'Delete F2');
@@ -183,6 +259,7 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
 
   return {
     rebuild(roots, reset = false) {
+      closeMenu();
       const previousFocus = [...rows].find(([, row]) => [row.name, row.visibility, row.disclosure].includes(document.activeElement));
       const control = previousFocus && Object.keys(previousFocus[1]).find((name) => previousFocus[1][name] === document.activeElement);
       const anchorKey = !reset && [...rows].find(([, row]) => row.name === anchor)?.[0];
@@ -196,6 +273,7 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
       if (previousFocus && !reset) rows.get(previousFocus[0])?.[control]?.focus();
     },
     update(objects) {
+      closeMenu();
       selected = new Set(objects);
       refreshVisibility();
       refreshMaterials();

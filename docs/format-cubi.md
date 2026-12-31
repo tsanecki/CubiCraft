@@ -198,3 +198,7 @@ CUBI 29 dodaje opcjonalne pole `removedParts` do obiektów `room`, `cabinet` i `
 CUBI 31 zapisuje importowane modele DAE i OBJ jako statyczne siatki. Rekord zawiera `type`, `name`, `assetId`, `size`, `position`, `rotation` i `hiddenParts`. `size` to największy wymiar siatki w jednostce `unit`. Punktem odniesienia pozycji jest środek podstawy modelu. Materiały sceny można przypisać do klucza `root` lub `mesh`.
 
 Siatka znajduje się w osobnym wpisie `models/<assetId>.bin`. Identyfikator składa się z 32 małych znaków szesnastkowych. Wpis zawiera trzy równej długości bloki liczb Float32 w porządku little-endian. Są to kolejno znormalizowane pozycje XYZ, normalne XYZ i kolory RGB w liniowej przestrzeni barw. Każde trzy kolejne wierzchołki tworzą trójkąt. Pozycje używają zakresów X i Z od −0,5 do 0,5 oraz Y od 0 do 1. Ich przemnożenie przez `size` daje lokalne współrzędne w jednostce projektu. Odtworzenie projektu korzysta z osadzonej siatki, także po przeniesieniu archiwum.
+
+### Obrót usłojenia
+
+CUBI 45 dodaje opcjonalne pole `rotatedGrain` w obiektach `cabinet`, `basicBoard`, `countertop` i `plinth`. Pole zawiera unikalne klucze płyt z usłojeniem obróconym o 90° względem kierunku domyślnego, np. `fronts/0`, `panel`, `board` lub `segments/0`. Obrót wpływa na mapowanie tekstury i kolejność wymiarów formatki w rozkroju.

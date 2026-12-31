@@ -1,4 +1,5 @@
 import { displayLength, readLength } from './display-units.js';
+import { withGrainRotation } from './board-grain.mjs';
 import { basicBoardError, defaultBasicBoard } from './scene-object-data.mjs';
 import { setupBoardMachining } from './basic-board-machining-dialog.js';
 import { setupBoardBoolean } from './basic-board-boolean-dialog.js';
@@ -10,6 +11,7 @@ export function setupBasicBoardDialog(dialog) {
   const message = form.querySelector('[data-error]');
   const fields = ['length', 'width', 'thickness'];
   const override = field('overrideThickness');
+  const grain = field('rotateGrain');
   const thicknessInput = field('thickness');
   let original, save, part;
   const machining = setupBoardMachining(dialog, readDimensions, (dimensions, operations) => boolean.outline(dimensions, operations));
@@ -17,8 +19,8 @@ export function setupBasicBoardDialog(dialog) {
     readBoard, commitManual: machining.commit, renderPreview: machining.renderPreview,
     validDimensions: () => fields.every(name => field(name).reportValidity()),
     validate,
-    projectOutline: data => part ? part.outline(data, thicknessOverride())
-      : data.booleanMachining?.length && !basicBoardError(data) ? booleanBoardOutline(data) : []
+    projectOutline: (data, cuts) => part ? part.outline(data, thicknessOverride(), cuts)
+      : (data.booleanMachining?.length || cuts.length) && !basicBoardError(data) ? booleanBoardOutline(data, cuts) : []
   });
 
   function thicknessOverride() {
@@ -51,7 +53,7 @@ export function setupBasicBoardDialog(dialog) {
     const solidOperations = boolean.values();
     if (solidOperations.length) data.booleanMachining = solidOperations;
     else delete data.booleanMachining;
-    return data;
+    return part ? data : withGrainRotation(data, 'panel', grain.checked);
   }
 
   for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
@@ -71,7 +73,7 @@ export function setupBasicBoardDialog(dialog) {
     if (!dialog.open || dialog.inert) return;
     if (!machining.commit()) return;
     const data = readBoard();
-    const error = validate(data) || save(data, thicknessOverride());
+    const error = validate(data) || save(data, thicknessOverride(), boolean.removedFittings(), grain.checked);
     if (error) report(error);
     else dialog.close();
   });
@@ -82,7 +84,7 @@ export function setupBasicBoardDialog(dialog) {
     field('width').value = displayLength(width);
   }
 
-  return (onSave, data, sources, bodyPart) => {
+  return (onSave, data, sources, bodyPart, fittedOperations) => {
     part = bodyPart;
     original = data ?? defaultBasicBoard();
     save = onSave;
@@ -90,10 +92,11 @@ export function setupBasicBoardDialog(dialog) {
     form.querySelector('[type=submit]').textContent = data ? 'Zapisz zmiany' : 'Wstaw płytę';
     override.closest('label').hidden = !part;
     override.checked = part?.thickness !== undefined;
+    grain.checked = part ? part.grainRotated : Boolean(original.rotatedGrain?.includes('panel'));
     field('length').readOnly = field('width').readOnly = Boolean(part);
     for (const name of fields) field(name).value = displayLength(original.dimensions[name]);
     if (part) thicknessInput.value = displayLength(part.thickness ?? part.inheritedThickness);
-    boolean.load(original.booleanMachining, sources);
+    boolean.load(original.booleanMachining, sources, fittedOperations);
     machining.load(original.machining);
     report();
     dialog.showModal();

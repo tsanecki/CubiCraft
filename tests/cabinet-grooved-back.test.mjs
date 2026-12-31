@@ -159,7 +159,7 @@ test('a grooved back can cover either full crown and shorten its rear edge to th
   t.after(() => disposeCabinet(scene));
   const crownRows = collectCutList([scene]).filter(row => row[1] === 'Pełny wieniec');
   assert.equal(crownRows.length, 2);
-  for (const row of crownRows) assert.deepEqual(row.slice(2, 5), [18, 569, 564]);
+  for (const row of crownRows) assert.deepEqual(row.slice(2, 5), [18, 564, 569]);
 });
 
 test('a covered rear rail keeps its stock and CUBI 39 saves the selected crown', async t => {

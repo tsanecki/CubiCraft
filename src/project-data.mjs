@@ -1,6 +1,7 @@
 import { operationError } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
+import { validGrainRotation } from './board-grain.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
@@ -10,6 +11,7 @@ import { materialIdPattern } from './material-data.mjs';
 import { outlineWallId, validRoomOutline } from './room-outline.mjs';
 import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
+import { roomOpeningsError } from './wall-openings.mjs';
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const groupableTypes = new Set(['cabinet', 'countertop', 'plinth', 'basicBoard', 'basicShape', 'externalObject', 'group']);
@@ -31,7 +33,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -68,7 +70,7 @@ function validateSceneData(project, archiveVersion = 0) {
     // Validate scene metadata separately from the geometry schemas.
     const metadata = [];
     const geometry = project.objects.map(object => {
-      const { materials, removedParts, fittedCuts, displayName, ...rest } = object ?? {};
+      const { materials, removedParts, fittedCuts, displayName, wallOpenings, ...rest } = object ?? {};
       const fields = {};
       if (object && Object.hasOwn(object, 'displayName')) {
         if (archiveVersion < 41 || (!groupableTypes.has(object.type) && object.type !== 'room')
@@ -93,14 +95,25 @@ function validateSceneData(project, archiveVersion = 0) {
       }
       if (object && Object.hasOwn(object, 'fittedCuts')) {
         if (archiveVersion < 32 || !['cabinet', 'countertop', 'basicBoard', 'plinth'].includes(object.type)
-          || !validFittedCuts(fittedCuts)) throw new Error('Nieprawidłowa obróbka po osadzeniu obiektu.');
+          || !validFittedCuts(fittedCuts, archiveVersion >= 44)) throw new Error('Nieprawidłowa obróbka po osadzeniu obiektu.');
         fields.fittedCuts = fittedCuts;
+      }
+      if (object && Object.hasOwn(object, 'wallOpenings')) {
+        if (archiveVersion < 46 || object.type !== 'room') throw new Error('Elementy ścian wymagają pomieszczenia w formacie CUBI 46.');
+        fields.wallOpenings = wallOpenings;
       }
       metadata.push(fields);
       return Object.keys(fields).length ? rest : object;
     });
     const objects = validateGeometry({ ...project, objects: geometry }, archiveVersion);
-    return objects.map((object, i) => ({ ...object, ...metadata[i] }));
+    return objects.map((object, i) => {
+      const fields = metadata[i];
+      if (Object.hasOwn(fields, 'wallOpenings')) {
+        const error = roomOpeningsError(fields.wallOpenings, object.dimensions, object.outline, fields.removedParts);
+        if (error) throw new Error(error);
+      }
+      return { ...object, ...fields };
+    });
   }
   return validateGeometry(project);
 }
@@ -117,6 +130,9 @@ function validateGeometry(project, archiveVersion = 0) {
   const externalIds = new Set();
   let hasRoom = false;
   for (const object of project.objects) {
+    if (archiveVersion < 45 && object && Object.hasOwn(object, 'rotatedGrain')) {
+      throw new Error('Obrót usłojenia wymaga formatu CUBI 45.');
+    }
     if (archiveVersion >= 31 && object?.type === 'externalObject') {
       const error = externalObjectError(object);
       if (error) throw new Error(error);
@@ -833,6 +849,7 @@ export function cabinetIssue(cabinet) {
   if (hasBodyBoards) fields.push('bodyBoards');
   const hasFrontBoards = cabinet != null && Object.hasOwn(cabinet, 'frontBoards');
   if (hasFrontBoards) fields.push('frontBoards');
+  if (cabinet && Object.hasOwn(cabinet, 'rotatedGrain') && validGrainRotation(cabinet)) fields.push('rotatedGrain');
   if (!hasFields(cabinet, fields) || cabinet.type !== 'cabinet') {
     return issue('dimensions', 'Szafka zawiera nieprawidłowe dane.');
   }

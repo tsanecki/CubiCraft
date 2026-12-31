@@ -1,8 +1,9 @@
-import { displayLength, readLength } from './display-units.js';
+import { readLength } from './display-units.js';
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
 import { nearestSnap } from './corner-snap.mjs';
+import { roomSnapSurfaces, snapToRoom } from './room-snap.mjs';
 import { visibleInScene } from './scene-nodes.js';
 import { writeItemPose } from './selection-transform.mjs';
 
@@ -38,7 +39,7 @@ const visible = item => {
 
 export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
   dimensionButton, freeDimensionButton, angleDimensionButton, seriesDimensionButton, dimensionOptions, dimensions,
-  hint, moveHint, panel, layer, getItems, canSwitch, onChange, onRedraw }) {
+  hint, moveHint, panel, layer, snapButtons, getItems, getRoom, canSwitch, onChange, onRedraw }) {
   const transform = new TransformControls(camera, canvas);
   // Own pointer routing: orbit controls must never handle a gizmo gesture.
   transform.disconnect();
@@ -49,7 +50,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   const helper = transform.getHelper();
   scene.add(helper);
   const axes = ['x','y','z'];
-  const fields = [...panel.querySelectorAll('input')];
+  const [displacement, angles] = Array.from(panel.querySelectorAll('fieldset'), fieldset => [...fieldset.querySelectorAll('input')]);
   const rotationLabel = panel.querySelector('[data-rotation-label]');
   const markers = Array.from({length:8},()=>{
     const marker = document.createElement('span');
@@ -88,9 +89,12 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   function refreshFields() {
     if (!selected) return;
     const e = new THREE.Euler().setFromQuaternion(selected.group.quaternion,'XYZ');
-    const values = [...axes.map(a=>selected.data.position[a]),...axes.map(a=>THREE.MathUtils.radToDeg(e[a]))];
-    baseline = values.map((value, i) => String(i < 3 ? displayLength(value) : Number(value.toFixed(5))));
-    fields.forEach((field,i)=>field.value=baseline[i]);
+    baseline = axes.map(axis => String(Number(THREE.MathUtils.radToDeg(e[axis]).toFixed(5))));
+    angles.forEach((field, i) => { field.value = baseline[i]; });
+    for (const field of displacement) {
+      field.value = '0';
+      field.setCustomValidity('');
+    }
   }
   function sync() {
     const available = visible(selected);
@@ -134,6 +138,15 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   }
   selectButton.addEventListener('click',()=>switchTool('select'));
   moveButton.addEventListener('click',()=>switchTool('move'));
+  const snapping = Object.fromEntries(Object.entries(snapButtons).map(([kind, button]) =>
+    [kind, button.getAttribute('aria-pressed') === 'true']));
+  for (const [kind, button] of Object.entries(snapButtons)) {
+    button.addEventListener('click', () => {
+      if (gesture || !canSwitch()) return;
+      snapping[kind] = !snapping[kind];
+      button.setAttribute('aria-pressed', String(snapping[kind]));
+    });
+  }
   dimensionButton.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     openedOnHold = false;
@@ -169,6 +182,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   rotateButton.addEventListener('click',()=>switchTool('rotate'));
   window.addEventListener('keydown',event=>{
     snap(event.shiftKey);
+    if (event.key === 'Alt' && gesture?.lastPointer) move(gesture.lastPointer, true);
     if (event.key==='Escape' && gesture) { finish(true); return; }
     if (event.key === 'Escape' && !dimensionOptions.hidden) {
       event.preventDefault();
@@ -185,7 +199,10 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     const next={v:'select',g:'move',r:'rotate',d:'dimension'}[event.key.toLowerCase()];
     if(next) switchTool(next);
   });
-  window.addEventListener('keyup',event=>snap(event.shiftKey));
+  window.addEventListener('keyup',event=>{
+    snap(event.shiftKey);
+    if (event.key === 'Alt' && gesture?.lastPointer) move(gesture.lastPointer, false);
+  });
   window.addEventListener('blur',()=>{closeDimensionOptions();snap(false);finish();});
   function saveTransform() {
     if (selected.members) {
@@ -202,19 +219,27 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     }
     refreshFields(); update(); onChange();
   }
+  panel.addEventListener('input', () => {
+    for (const field of displacement) field.setCustomValidity('');
+  });
   panel.addEventListener('submit',event=>{
     event.preventDefault();
     if (!selected || !visible(selected) || gesture || !canSwitch() || mode==='select' || measuring()) return;
-    const values=fields.map((field, i)=>i < 3 ? readLength(field) : field.valueAsNumber);
-    const p=Object.fromEntries(axes.map((a,i)=>[a,values[i]]));
-    if (!values.every(Number.isFinite)||!validScenePosition(p)) return;
-    const changed=i=>fields[i].value!==baseline[i];
-    if (axes.some((_,i)=>changed(i))) {
-      axes.forEach((a,i)=>{if(changed(i)) selected.group.position[a]=values[i];});
+    const delta = displacement.map(field => readLength(field));
+    const values = angles.map(field => field.valueAsNumber);
+    if (![...delta, ...values].every(Number.isFinite)) return;
+    const position = selected.group.position.clone().add(new THREE.Vector3(...delta));
+    if (!validScenePosition(position)) {
+      const axis = axes.findIndex(a => position[a] < (a === 'y' ? 0 : -scenePositionLimit) || position[a] > scenePositionLimit);
+      displacement[axis].setCustomValidity('Przesunięcie wykracza poza zakres położenia w projekcie.');
+      displacement[axis].reportValidity();
+      return;
     }
-    if (axes.some((_,i)=>changed(i+3))) {
+    selected.group.position.copy(position);
+    const changed = i => angles[i].value !== baseline[i];
+    if (axes.some((_,i)=>changed(i))) {
       const e=new THREE.Euler().setFromQuaternion(selected.group.quaternion,'XYZ');
-      axes.forEach((a,i)=>{if(changed(i+3)) e[a]=THREE.MathUtils.degToRad(values[i+3]);});
+      axes.forEach((a,i)=>{if(changed(i)) e[a]=THREE.MathUtils.degToRad(values[i]);});
       selected.group.quaternion.setFromEuler(e).normalize();
     }
     saveTransform();
@@ -259,30 +284,49 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     const start=raycaster.ray.intersectPlane(plane,new THREE.Vector3());
     if(!start) return false;
     const corners=[],edges=[];
-    for(const item of getItems()) {
-      if(item===selected||selected.members?.includes(item)||!visible(item)) continue;
-      const pts=cornersOf(item).map(v=>v.toArray()); corners.push(...pts);
-      for(let i=0;i<8;i++) for(const bit of [1,2,4]) if(!(i&bit)) edges.push([pts[i],pts[i|bit]]);
+    if (snapping.corners || snapping.edges) {
+      for (const item of getItems()) {
+        if (item === selected || selected.members?.includes(item) || !visible(item)) continue;
+        const points = cornersOf(item).map(point => point.toArray());
+        if (snapping.corners) corners.push(...points);
+        if (snapping.edges) {
+          for (let i = 0; i < 8; i++) {
+            for (const bit of [1, 2, 4]) if (!(i & bit)) edges.push([points[i], points[i | bit]]);
+          }
+        }
+      }
     }
-    acquire(event,'move',{anchor,plane,start,corners,edges});
+    const surfaces = snapping.surfaces && roomSnapSurfaces((selected.members ?? [selected]).map(item => item.group), getRoom());
+    acquire(event,'move',{anchor,plane,start,corners,edges,surfaces});
     return true;
   }
-  function move(event) {
+  function move(event, suppressSnap = event.altKey) {
     if (!gesture) {
       if (mode==='rotate'&&transform.enabled) {helper.updateMatrixWorld(true);transform.pointerHover(pointer(event));}
       return false;
     }
     if(event.pointerId!==gesture.id) return false;
     if(gesture.kind==='rotate') {snap(event.shiftKey);transform.pointerMove({...pointer(event),button:-1});return true;}
+    gesture.lastPointer = event;
     raycaster.setFromCamera(pointer(event),camera);
     const hit=raycaster.ray.intersectPlane(gesture.plane,new THREE.Vector3());
     if(!hit) return true;
-    const raw=gesture.anchor.clone().add(hit.sub(gesture.start));
-    const projected=project(raw);
+    const offset = hit.sub(gesture.start);
+    const raw = gesture.anchor.clone().add(offset);
+    const projected = !suppressSnap && project(raw);
     // Screen tolerance plus a world-space limit avoids snapping to distant objects behind the cursor.
-    const result=!event.altKey&&projected ? nearestSnap(raw.toArray(),gesture.corners,gesture.edges,15,
-      p=>project(new THREE.Vector3(...p)),projected) : null;
-    target=result ? new THREE.Vector3(...result.point) : null;
+    const tolerance = 15, pixels = 14;
+    const result = projected && nearestSnap(raw.toArray(), gesture.corners, gesture.edges, tolerance,
+      p => project(new THREE.Vector3(...p)), projected, pixels);
+    target = result ? new THREE.Vector3(...result.point) : null;
+    if (projected && !target) {
+      const correction = snapToRoom(gesture.surfaces, offset, shift => {
+        if (shift.lengthSq() > tolerance ** 2) return false;
+        const screen = project(raw.clone().add(shift));
+        return screen && Math.hypot(screen[0] - projected[0], screen[1] - projected[1]) <= pixels;
+      });
+      if (correction) target = raw.clone().add(correction);
+    }
     const destination=target??raw;
     const p=gesture.position.clone().add(destination.clone().sub(gesture.anchor));
     const clamped=new THREE.Vector3(THREE.MathUtils.clamp(p.x,-scenePositionLimit,scenePositionLimit),

@@ -1,18 +1,17 @@
 import { bandingFor } from './edge-banding-data.mjs';
+import { boardAxes, boardGrainAxes } from './board-grain.mjs';
+import { inheritedMaterial } from './material-assignments.js';
 
-const axesFor = axis => axis === 'x' ? ['y', 'z'] : axis === 'z' ? ['x', 'y'] : ['x', 'z'];
 const mm = cm => Math.round(cm * 10000) / 1000;
 
 // left/right are the ends of the first in-plane axis, so their edges run
 // along the second axis. front/rear run along the first axis.
-export function boardDimensions(size, axis, flags) {
-  if (!['x', 'y', 'z'].includes(axis)) throw new Error('Nieznana oś grubości płyty.');
-  const [a, b] = axesFor(axis);
-  const alongA = Number(flags.front) + Number(flags.rear);
-  const alongB = Number(flags.left) + Number(flags.right);
-  const aIsLength = size[a] >= size[b];
-  return [mm(size[axis]), mm(size[aIsLength ? a : b]), mm(size[aIsLength ? b : a]),
-    aIsLength ? alongA : alongB, aIsLength ? alongB : alongA];
+export function boardDimensions(size, board, flags) {
+  const [height, width] = boardGrainAxes(board);
+  const [first, second] = boardAxes[board.axis];
+  const banding = { [first]: Number(flags.front) + Number(flags.rear),
+    [second]: Number(flags.left) + Number(flags.right) };
+  return [mm(size[board.axis]), mm(size[height]), mm(size[width]), banding[height], banding[width]];
 }
 
 // Local bounds, independent of the scene position/orientation. Multiple
@@ -29,7 +28,8 @@ export function localBounds(mesh, root) {
   return bounds.applyMatrix4(matrix);
 }
 
-export function collectCutList(items) {
+export function collectCutList(items, materials = []) {
+  const names = new Map(materials.map(({ id, name }) => [id, name]));
   const sorted = [...items].sort((a, b) => a.group.name.localeCompare(b.group.name, 'pl', { numeric: true }));
   const rows = [];
   for (const { group, data } of sorted) {
@@ -41,17 +41,18 @@ export function collectCutList(items) {
       if (bounds.isEmpty()) return;
       const previous = boards.get(meta.key);
       if (previous) previous.bounds.union(bounds);
-      else boards.set(meta.key, { ...meta, bounds, name: mesh.name || meta.key });
+      else boards.set(meta.key, { ...meta, bounds, name: mesh.name || meta.key, materialId: inheritedMaterial(mesh) });
     });
     let first = true;
     for (const board of boards.values()) {
       const { min, max } = board.bounds;
       const size = board.stockSize ?? { x: max.x-min.x, y: max.y-min.y, z: max.z-min.z };
-      const dimensions = boardDimensions(size, board.axis, bandingFor(data, board.key));
+      const dimensions = boardDimensions(size, board, bandingFor(data, board.key));
       if (dimensions.slice(0, 3).some(value => !Number.isFinite(value) || value <= 0)) {
         throw new Error('Nieprawidłowe wymiary formatki: ' + board.name);
       }
-      rows.push([first ? group.name : '', board.name, ...dimensions, '']);
+      const material = board.materialId ? names.get(board.materialId) ?? board.materialId : 'Bez przypisania';
+      rows.push([first ? group.name : '', board.name, ...dimensions, material]);
       first = false;
     }
   }

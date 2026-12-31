@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { cameraChoices, details, finishes, fitCamera, layouts, makeCamera, resizeProjection, types } from './view-cameras.mjs';
 import { drawColors, displayScene, drawProjection, shownWall, syncPositions } from './view-materials.js';
+import { setupViewSplitters } from './view-splitters.js';
 
 function field(bar, name) {
   const label = document.createElement('label');
@@ -23,9 +24,10 @@ const defaults = [
   ['plan', 'east', 'dashed'], ['axon', 'se', 'texture']
 ];
 
-function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, wallsXray) {
+function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray) {
   const panel = document.createElement('section');
   panel.className = 'view';
+  panel.id = 'cameraView' + (index + 1);
   panel.setAttribute('aria-label', 'Widok ' + (index + 1));
   const bar = document.createElement('div');
   bar.className = 'view-bar';
@@ -34,10 +36,16 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, wa
   const detail = field(bar, 'Wyświetlanie');
   detail.setAttribute('aria-description', 'W trybie Druciany + ukryte zasłonięte krawędzie są rysowane przerywaną linią.');
   const fit = document.createElement('button');
+  fit.type = 'button';
   fit.title = 'Dopasuj widok';
   fit.setAttribute('aria-label', fit.title);
   fit.textContent = '⛶';
-  bar.append(fit);
+  const maximize = document.createElement('button');
+  maximize.type = 'button';
+  maximize.title = 'Zmaksymalizuj widok';
+  maximize.setAttribute('aria-label', maximize.title);
+  maximize.textContent = '⤢';
+  bar.append(fit, maximize);
   const surface = document.createElement('div');
   surface.className = 'view-surface';
   const note = document.createElement('div');
@@ -130,6 +138,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, wa
     changed = true;
   };
   fit.onclick = frame;
+  maximize.onclick = () => { if (maximizeView(view)) fit.focus({ preventScroll: true }); };
   resize();
   configure(!getRoom() && preferred === 'east' ? 'side' : preferred, finish);
   canvas.addEventListener('pointerenter', () => activate(view));
@@ -208,8 +217,9 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, wa
     redraw() { redraw = true; },
     refresh() { display = null; changed = true; },
     move() { moved = true; },
-    show(visible) {
+    show(visible, split) {
       panel.hidden = !visible;
+      maximize.hidden = !split;
       if (visible) { resize(); changed = true; }
     },
     roomChanged() {
@@ -239,13 +249,21 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
   const grid = document.getElementById('viewGrid');
   const buttons = document.querySelectorAll('[data-layout]');
   const views = [];
-  function layout(count) {
-    if (!layouts.includes(count) || dragging()) return;
+  const splitters = setupViewSplitters(grid, dragging);
+  function maximizeView(view) { return layout(1, view); }
+  function layout(count, single = active) {
+    if (!layouts.includes(count) || dragging() || splitters.resizing) return false;
     grid.dataset.count = count;
-    while (views.length < count) views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, wallsXray));
-    views.forEach((view, index) => view.show(index < count));
-    if (!active || active.panel.hidden) activate(views[0].view);
+    splitters.layout(count);
+    while (views.length < count) {
+      views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray));
+    }
+    const shown = count === 1 ? [views.find(pane => pane.view === single) ?? views[0]] : views.slice(0, count);
+    for (const pane of views) if (!shown.includes(pane)) pane.show(false, count > 1);
+    for (const pane of shown) pane.show(true, count > 1);
+    if (count === 1 || !active || active.panel.hidden) activate(shown[0].view);
     for (const button of buttons) button.setAttribute('aria-pressed', Number(button.dataset.layout) === count);
+    return true;
   }
   for (const button of buttons) button.onclick = () => layout(Number(button.dataset.layout));
   layout(1);
@@ -257,7 +275,8 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
   function animate() {
     requestAnimationFrame(animate);
     tools.update();
-    for (const view of views) view.render(dragging());
+    const interacting = dragging() || splitters.resizing;
+    for (const view of views) view.render(interacting);
   }
   requestAnimationFrame(animate);
   return {

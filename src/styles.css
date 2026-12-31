@@ -91,6 +91,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .scene-tool:hover { background: #203653; }
 .scene-tool[aria-pressed="true"] { border-color: #4f9cf9; background: #203653; color: #b8dbff; }
 .scene-tool svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.snap-tools { display: grid; grid-template-columns: repeat(2, 19px); gap: 3px; }
+.snap-tools .scene-tool { width: 19px; height: 19px; padding: 0; border-radius: 3px; }
+.snap-tools .scene-tool svg { width: 11px; height: 11px; }
 .dimension-tool-group { position: relative; }
 #dimensionTool { position: relative; touch-action: manipulation; }
 #dimensionTool::after {
@@ -267,6 +270,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .object-tree-row:hover, .object-tree-row:has([aria-pressed="true"].object-tree-name) { background: #203653; border-radius: 5px; }
 .object-tree-name, .object-tree-icon { background: transparent; padding: 0; min-height: 26px; }
 .object-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 12px; }
+.object-context-menu { position: fixed; z-index: 20; min-width: 185px; max-width: calc(100vw - 8px);
+  max-height: calc(100vh - 8px); overflow: auto; padding: 4px; background: #19263a; border: 1px solid #3c516f;
+  border-radius: 6px; box-shadow: 0 6px 20px #080f1ba6; }
+.object-context-menu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%;
+  padding: 5px 8px; background: transparent; text-align: left; font-size: 12px; }
+.object-context-menu button:is(:hover, :focus) { background: #284365; outline: none; }
+.object-context-menu kbd { color: var(--muted); font: inherit; white-space: nowrap; }
 .object-tree-icon { display: grid; place-items: center; color: #a7bad1; }
 .object-tree-icon:hover { color: #b8dbff; }
 .object-tree-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -492,21 +502,35 @@ button:disabled { opacity: .6; cursor: default; }
 .layouts button[aria-pressed="true"] { color: #96c8ff; background: #1c3b61; border-color: var(--blue); }
 .viewport { display: flex; flex-direction: column; }
 #viewGrid {
-  display: grid; flex: 1; min-height: 0; gap: 2px; background: #3b506b;
-  grid-template: minmax(0,1fr) / minmax(0,1fr);
+  display: grid; flex: 1; min-height: 0; background: #3b506b;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-#viewGrid[data-count="3"], #viewGrid[data-count="4"] {
-  grid-template: repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr));
+#viewGrid:is([data-count="3"], [data-count="4"]) {
+  --view-divider-size: 8px;
+  grid-template:
+    minmax(0, var(--view-row-first, 1fr)) var(--view-divider-size) minmax(0, var(--view-row-second, 1fr)) /
+    minmax(0, var(--view-column-first, 1fr)) var(--view-divider-size) minmax(0, var(--view-column-second, 1fr));
 }
-#viewGrid[data-count="3"] .view:first-child { grid-row: span 2; }
+#viewGrid[data-count="3"] #cameraView1 { grid-area: 1 / 1 / 4 / 2; }
+#viewGrid[data-count="3"] #cameraView3, #viewGrid[data-count="4"] #cameraView4 { grid-area: 3 / 3; }
+#viewGrid:is([data-count="3"], [data-count="4"]) #cameraView2 { grid-area: 1 / 3; }
+#viewGrid[data-count="4"] #cameraView1 { grid-area: 1 / 1; }
+#viewGrid[data-count="4"] #cameraView3 { grid-area: 3 / 1; }
+.view-divider { touch-action: none; user-select: none; background: #293a52; }
+.view-divider[data-axis="column"] { grid-area: 1 / 2 / 4 / 3; cursor: col-resize; }
+.view-divider[data-axis="row"] { grid-area: 2 / 1 / 3 / 4; cursor: row-resize; }
+#viewGrid[data-count="3"] .view-divider[data-axis="row"] { grid-column-start: 3; }
+.view-divider:hover, .view-divider:active, .view-divider:focus-visible { background: #5387be; }
+.view-divider:focus-visible { outline: 1px solid #80baff; outline-offset: -1px; }
 .view { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #111827; container-type: inline-size; }
-.view[hidden], .view-note:empty { display: none; }
+.view[hidden], .view-divider[hidden], .view-note:empty { display: none; }
 .view-bar { gap: 5px; padding: 7px 9px; background: #182337; border-bottom: 1px solid var(--line); }
 .view-bar label { display: grid; gap: 3px; flex: 1; min-width: 0; font-size: 10px; color: #a4b7cf; }
 .view-bar label:nth-child(2) { flex-grow: 1.35; }
 .view-bar label:nth-child(3) { flex-grow: 1.4; }
 .view-bar select { min-width: 0; width: 100%; padding: 4px; font: 12px system-ui; cursor: pointer; height: 28px; }
-.view-bar button { align-self: flex-end; display: grid; place-content: center; line-height: 1; width: 29px; height: 28px; padding: 0 0 4px; font-size: 18px; }
+.view-bar button { align-self: flex-end; display: grid; place-content: center; line-height: 1; flex: none; width: 29px; height: 28px; padding: 0 0 4px; font-size: 18px; }
+.view-bar button[hidden] { display: none; }
 .view-surface { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .view-surface canvas { width: 100%; height: 100%; touch-action: none; }
 .view-note { position: absolute; top: 8px; left: 8px; right: 8px; width: fit-content; max-width: 96%; pointer-events: none;
@@ -516,7 +540,7 @@ button:disabled { opacity: .6; cursor: default; }
 @container (max-width: 460px) {
   .view-bar { flex-wrap: wrap; padding: 5px 6px; gap: 4px; }
   .view-bar label { display: block; font-size: 0; flex: 1 0 42%; }
-  .view-bar label:nth-child(3) { flex-basis: 80%; }
+  .view-bar label:nth-child(3) { flex-basis: calc(100% - 66px); }
   .view-bar select { height: 25px; padding: 1px 4px; }
   .view-bar button { height: 25px; }
 }

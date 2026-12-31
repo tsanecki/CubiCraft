@@ -3,6 +3,22 @@ import { booleanBoardError, booleanBoardOutline, captureBooleanTool } from './so
 
 const names = { subtract: 'Odjęcie', intersect: 'Część wspólna' };
 
+export function booleanOperationRow(label, onRemove) {
+  const row = document.createElement('li');
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'outline-button';
+  remove.textContent = 'Usuń';
+  remove.setAttribute('aria-label', 'Usuń obróbkę · ' + label);
+  remove.onclick = onRemove;
+  row.append(label, remove);
+  return row;
+}
+
+export function fittingOperationLabel(cut) {
+  return 'Odjęcie po wsadzeniu · ' + cut.label;
+}
+
 export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPreview, validDimensions,
   validate = data => basicBoardError(data) || booleanBoardError(data),
   projectOutline = data => data.booleanMachining?.length ? booleanBoardOutline(data) : []
@@ -10,7 +26,7 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
   const editor = dialog.querySelector('[data-boolean-editor]');
   const find = name => editor.querySelector('[data-boolean-' + name + ']');
   const mode = find('mode'), tool = find('tool'), list = find('list'), add = find('add'), error = find('error');
-  let operations = [], sources = [], rendered;
+  let operations = [], fits = [], removed = new Set(), sources = [], rendered;
 
   function report(message = '') {
     error.textContent = message;
@@ -18,24 +34,23 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
   }
 
   function renderList() {
-    list.replaceChildren(...operations.map((operation, index) => {
-      const row = document.createElement('li');
-      const label = names[operation.mode] + ' · ' + operation.label;
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'outline-button';
-      remove.textContent = 'Usuń';
-      remove.setAttribute('aria-label', 'Usuń operację ' + (index + 1) + ' · ' + label);
-      remove.onclick = () => {
+    function update(index) {
+      report();
+      renderList();
+      renderPreview();
+      (list.children[Math.min(index, list.children.length - 1)]?.querySelector('button') ?? mode).focus();
+    }
+    const manualRows = operations.map((operation, index) => booleanOperationRow(
+      names[operation.mode] + ' · ' + operation.label, () => {
         operations = operations.filter((_, i) => i !== index);
-        report();
-        renderList();
-        renderPreview();
-        (list.children[Math.min(index, list.children.length - 1)]?.querySelector('button') ?? mode).focus();
-      };
-      row.append(label, remove);
-      return row;
-    }));
+        update(index);
+      }));
+    const fittingRows = fits.filter(({ index }) => !removed.has(index)).map(({ cut, index }, row) =>
+      booleanOperationRow(fittingOperationLabel(cut), () => {
+        removed = new Set([...removed, index]);
+        update(operations.length + row);
+      }));
+    list.replaceChildren(...manualRows, ...fittingRows);
   }
 
   add.onclick = () => {
@@ -54,8 +69,10 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
   };
 
   return {
-    load(saved, candidates) {
+    load(saved, candidates, fittedOperations = []) {
       operations = saved ?? [];
+      fits = fittedOperations;
+      removed = new Set();
       rendered = undefined;
       sources = candidates ?? [];
       editor.hidden = !candidates;
@@ -70,14 +87,15 @@ export function setupBoardBoolean(dialog, { readBoard, commitManual, renderPrevi
       renderList();
     },
     values: () => operations,
+    removedFittings: () => removed,
     outline(dimensions, machining) {
       const key = [dimensions.length, dimensions.width, dimensions.thickness].join('/');
-      if (rendered?.key !== key || rendered.operations !== operations || rendered.machining !== machining) {
+      if (rendered?.key !== key || rendered.operations !== operations || rendered.machining !== machining || rendered.removed !== removed) {
         const data = { ...readBoard(), dimensions, machining };
         let outline = [];
-        try { outline = projectOutline(data); }
+        try { outline = projectOutline(data, fits.filter(({ index }) => !removed.has(index)).map(({ cut }) => cut)); }
         catch { /* The machining can be corrected before saving. */ }
-        rendered = { key, operations, machining, outline };
+        rendered = { key, operations, machining, removed, outline };
       }
       return rendered.outline;
     }

@@ -24,6 +24,17 @@
         <button data-layout="3" aria-pressed="false" title="Duży widok po lewej i dwa po prawej"><i></i>3</button>
         <button data-layout="4" aria-pressed="false" title="Cztery widoki"><i></i>4</button>
       </div>
+      <div class="snap-tools" role="group" aria-label="Przyciąganie podczas przesuwania">
+        <button id="snapCorners" type="button" class="scene-tool" aria-pressed="true" aria-label="Przyciąganie do narożników" title="Przyciąganie do narożników">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V5h14m-5 9-5-5m0 4V9h4"/><circle cx="5" cy="5" r="2" fill="currentColor"/></svg>
+        </button>
+        <button id="snapEdges" type="button" class="scene-tool" aria-pressed="true" aria-label="Przyciąganie do krawędzi" title="Przyciąganie do krawędzi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4m-1 13-5-5m0 4v-4h4"/><circle cx="4" cy="20" r="1"/><circle cx="20" cy="4" r="1"/></svg>
+        </button>
+        <button id="snapSurfaces" type="button" class="scene-tool" aria-pressed="true" aria-label="Przyciąganie do ścian i podłogi" title="Przyciąganie do ścian i podłogi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v13l6 4h10M4 17h12l4 4M16 4v13M9 10v5m-2-2 2 2 2-2"/></svg>
+        </button>
+      </div>
     </header>
     <main class="workspace">
       <nav class="tool-palette" aria-label="Narzędzia sceny">
@@ -77,10 +88,10 @@
           <button type="button" class="outline-button" id="editDimensionStyles">Edytuj style…</button>
         </div>
         <form id="transformPanel" class="transform-panel hidden" aria-label="Precyzyjne przekształcenie">
-          <fieldset><legend>Pozycja (<span data-length-unit>cm</span>)</legend><div class="transform-fields">
-            <label>X<input data-length="cm" name="px" type="number" step="any" min="-10000" max="10000" required></label>
-            <label>Y<input data-length="cm" name="py" type="number" step="any" min="0" max="10000" required></label>
-            <label>Z<input data-length="cm" name="pz" type="number" step="any" min="-10000" max="10000" required></label>
+          <fieldset><legend>Przesunięcie względne (<span data-length-unit>cm</span>)</legend><div class="transform-fields">
+            <label>ΔX<input data-length="cm" name="dx" type="number" step="any" value="0" required></label>
+            <label>ΔY<input data-length="cm" name="dy" type="number" step="any" value="0" required></label>
+            <label>ΔZ<input data-length="cm" name="dz" type="number" step="any" value="0" required></label>
           </div></fieldset>
           <fieldset><legend data-rotation-label>Obrót XYZ (°)</legend><div class="transform-fields">
             <label>X<input name="rx" type="number" step="any" required></label>
@@ -114,6 +125,7 @@
             <button type="submit" class="outline-button">Zapisz</button>
           </form>
         </div>
+        <button id="editFittedCuts" type="button" class="outline-button full" hidden>Obróbki boolowskie po wsadzeniu…</button>
         <div id="emptyPanel" class="empty-panel">
           <h2>Zacznij projekt</h2>
           <p>Dodaj pomieszczenie, aby określić przestrzeń na meble.</p>
@@ -303,7 +315,7 @@
         </section>
         <div id="objectTreePanel" class="hidden">
           <div class="section-label room-elements-label" id="objectTreeHeading">OBIEKTY</div>
-          <p class="tree-drop-hint">Shift + klik: zaznacz zakres · Ctrl + klik: zmień zaznaczenie</p>
+          <p class="tree-drop-hint">Shift + klik zaznacza zakres · Ctrl + klik zmienia zaznaczenie · Prawy klik otwiera menu</p>
           <p id="materialDropHint" class="tree-drop-hint">Przeciągnij materiał z biblioteki na obiekt lub jego część.</p>
           <ul id="objectTree" class="object-tree" aria-labelledby="objectTreeHeading"></ul>
         </div>
@@ -452,6 +464,38 @@
         </div>
       </form>
     </dialog>
+    <dialog id="fitObjectModal" class="modal" aria-labelledby="fitObjectTitle">
+      <form>
+        <div class="modal-header">
+          <h2 id="fitObjectTitle">Wsadź obiekt</h2>
+          <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+        </div>
+        <p class="modal-intro" id="fitSourceName"></p>
+        <label><input name="removeLooseFragments" type="checkbox" checked> Usuń luźne fragmenty płyt</label>
+        <p class="panel-note">Ta opcja zachowuje największą część każdej rozciętej płyty.</p>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Wsadź</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="fittedCutsModal" class="modal cabinet-modal" aria-labelledby="fittedCutsTitle">
+      <form>
+        <div class="modal-header">
+          <h2 id="fittedCutsTitle">Obróbki boolowskie po wsadzeniu</h2>
+          <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+        </div>
+        <p class="modal-intro" id="fittedTargetName"></p>
+        <ol class="board-boolean-list" aria-label="Obróbki płyt"></ol>
+        <p class="panel-note" data-empty hidden>Brak obróbek po wsadzeniu.</p>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Zapisz zmiany</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="basicBoardModal" class="modal" aria-labelledby="basicBoardTitle">
       <div class="modal-header">
         <h2 id="basicBoardTitle">Nowa płyta podstawowa</h2>
@@ -464,6 +508,7 @@
           <label>Grubość <span data-length-unit>mm</span><input data-length="mm" name="thickness" type="number" min="1" max="2000" step="any" required></label>
         </div>
         <label data-board-thickness-override hidden><input type="checkbox" name="overrideThickness"> Nadpisz grubość tej płyty</label>
+        <label><input type="checkbox" name="rotateGrain"> Obróć usłojenie o 90°</label>
         <fieldset class="board-machining">
           <legend>Obróbka</legend>
           <div class="board-machining-tools">
@@ -551,6 +596,20 @@
         </div>
       </form>
     </dialog>
+    <dialog id="boardGrainModal" class="modal" aria-labelledby="boardGrainTitle">
+      <div class="modal-header">
+        <h2 id="boardGrainTitle"></h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <label><input type="checkbox" name="rotateGrain" autofocus> Obróć usłojenie o 90°</label>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Zapisz zmiany</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="basicShapeModal" class="modal" aria-labelledby="basicShapeTitle">
       <div class="modal-header">
         <h2 id="basicShapeTitle">Nowy kształt podstawowy</h2>
@@ -625,6 +684,7 @@
           <label>Promień górny <span data-length-unit>mm</span><input data-length="mm" name="topRadius" type="number" min="0" step="any" required></label>
           <label>Promień dolny <span data-length-unit>mm</span><input data-length="mm" name="bottomRadius" type="number" min="0" step="any" required></label>
         </div>
+        <label><input type="checkbox" name="rotateGrain"> Obróć usłojenie o 90°</label>
         <p class="modal-intro" data-radius-limit></p>
         <p class="form-error" data-error role="alert" hidden></p>
         <div class="modal-actions">

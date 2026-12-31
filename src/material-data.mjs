@@ -1,5 +1,5 @@
 // All physical texture sizes are in millimetres. Transparency is a percentage.
-export const materialGroups = Object.freeze({ boards: 'Materiały płyt', worktops: 'Materiały blatów',
+export const materialGroups = Object.freeze({ laminated: 'Płyty laminowane', acrylic: 'Płyty akrylowe', worktops: 'Materiały blatów',
   walls: 'Materiały ścian', solid: 'Kolory jednolite', other: 'Inne' });
 export const maxImageBytes = 8 * 1024 * 1024;
 export const maxImageDimension = 8192;
@@ -69,7 +69,7 @@ export function textureFallback(texture) {
 
 export const wallMaterial = category => category === 'walls' || category === 'solid';
 
-const catalog = (category, catalogId, name) => ({ id: `${category}-${catalogId}`, name: `EGGER ${name}`, category,
+const catalog = (category, catalogId, name) => ({ id: `${category === 'laminated' ? 'boards' : category}-${catalogId}`, name: `EGGER ${name}`, category,
   color: '#ffffff', transparency: 0, texture: { source: 'egger', catalogId, widthMm: null, heightMm: null } });
 const solid = (id, name, color, transparency = 0, category = 'solid') => ({ id, name, category, color, transparency, texture: null });
 // REHAU Polish RAUVISIO catalogue. RGB and roughness are visual approximations.
@@ -118,7 +118,7 @@ const brilliantDecors = [
 ];
 
 function rehauBoard(code, name, color, roughness) {
-  return { ...solid('boards-rehau-' + code.toLowerCase(), 'REHAU RAUVISIO ' + name, color, 0, 'boards'), roughness };
+  return { ...solid('boards-rehau-' + code.toLowerCase(), 'REHAU RAUVISIO ' + name, color, 0, 'acrylic'), roughness };
 }
 
 function rehauMaterials() {
@@ -133,21 +133,76 @@ function rehauMaterials() {
   return [...nobleMatt, ...brilliant];
 }
 
+// Hubertus Design board palettes. RGB and roughness are visual approximations.
+const hubertusGlossDecors = [
+  ['11046', 'Biały zimny', '#f4f6f7'],
+  ['1982', 'Biały', '#f5f3ed'],
+  ['7496', 'Beż', '#e1d3bb'],
+  ['85468', 'Jasny cappuccino', '#c4b8aa'],
+  ['7498', 'Cappuccino', '#a88e7b'],
+  ['5357', 'Gołębi', '#a4aaa2'],
+  ['4670', 'Jasnoniebieski', '#a7bec9'],
+  ['85384', 'Jasny szary', '#d2d1cd'],
+  ['85383', 'Szary', '#9c9993'],
+  ['85382', 'Ciemnoszary', '#4b4c4e'],
+  ['8421', 'Czarny', '#19191a'],
+  ['11036', 'Biała perła metalik', '#ecebe6'],
+  ['7408/7499', 'Beż metalik', '#b6a58f'],
+  ['4473/4562', 'Niebieski metalik', '#8ba3b1'],
+  ['8636/85385', 'Szary srebrny metalik', '#a4a8aa'],
+  ['8855/85387', 'Grafit metalik', '#5b5e61'],
+  ['8378/8427', 'Czarny metalik', '#333436']
+];
+
+const hubertusMattDecors = [
+  ['11082', 'Biały zimny', '#f5f6f5'],
+  ['1982', 'Biały', '#f5f3ed'],
+  ['7496', 'Beż', '#e1d3bb'],
+  ['7498', 'Cappuccino', '#a88e7b'],
+  ['5357', 'Gołębi', '#a4aaa2'],
+  ['4670', 'Jasnoniebieski', '#a7bec9'],
+  ['4702', 'Granat', '#303c56'],
+  ['85468', 'Kaszmir', '#c9c4bb'],
+  ['85383', 'Szary', '#9c9993'],
+  ['85384', 'Popiel', '#d2d1cd'],
+  ['85735', 'Granit', '#a4a5a2'],
+  ['85728', 'Szary stalowy', '#777a7b'],
+  ['85382', 'Ciemnoszary', '#4b4c4e'],
+  ['8421', 'Czarny', '#19191a'],
+  ['7408/7591', 'Beż metalik', '#b6a58f'],
+  ['8855/85688', 'Grafit metalik', '#5b5e61'],
+  ['85841/85848', 'Szary metalik', '#888a8c'],
+  ['3493', 'Czerwony', '#814e48'],
+  ['5406', 'Zielony', '#536457'],
+  ['4775/4774', 'Blue metalik', '#536d82'],
+  ['7649/7648', 'Złoty', '#b69a67']
+];
+
+function hubertusMaterials(decors, finish, collection, roughness) {
+  return decors.map(([code, name, color]) => ({
+    ...solid(`acrylic-hubertus-${finish}-${code.replace('/', '-')}`,
+      `Hubertus Design ${collection} · ${code} ${name}`, color, 0, 'acrylic'),
+    roughness
+  }));
+}
+
 export function defaultMaterials() {
   return [
-    catalog('boards', 'h1180', 'H1180 ST37 – Dąb Halifax naturalny'),
-    catalog('boards', 'h1145', 'H1145 ST10 – Dąb Bardolino naturalny'),
-    catalog('boards', 'h3133', 'H3133 ST12 – Dąb Davos truflowy'),
-    catalog('boards', 'u702', 'U702 ST9 – Kaszmir'),
-    catalog('boards', 'w980', 'W980 ST7 – Biały platynowy'),
-    catalog('boards', 'u999', 'U999 ST7 – Czarny'),
+    catalog('laminated', 'h1180', 'H1180 ST37 – Dąb Halifax naturalny'),
+    catalog('laminated', 'h1145', 'H1145 ST10 – Dąb Bardolino naturalny'),
+    catalog('laminated', 'h3133', 'H3133 ST12 – Dąb Davos truflowy'),
+    catalog('laminated', 'u702', 'U702 ST9 – Kaszmir'),
+    catalog('laminated', 'w980', 'W980 ST7 – Biały platynowy'),
+    catalog('laminated', 'u999', 'U999 ST7 – Czarny'),
     ...additionalEggerBoards.map(([code, name]) =>
-      catalog('boards', eggerId(code), code.replace('_', ' ST') + ' – ' + name)),
+      catalog('laminated', eggerId(code), code.replace('_', ' ST') + ' – ' + name)),
     ...rehauMaterials(),
-    solid('boards-hdf-3mm-white', 'HDF 3 mm – Biała', '#f7f7f4', 0, 'boards'),
-    solid('boards-hdf-3mm-black', 'HDF 3 mm – Czarna', '#181818', 0, 'boards'),
-    solid('boards-hdf-3mm-gray', 'HDF 3 mm – Szara', '#8e9092', 0, 'boards'),
-    solid('boards-hdf-3mm-raw', 'HDF 3 mm – Surowa', '#ad8962', 0, 'boards'),
+    ...hubertusMaterials(hubertusGlossDecors, 'gloss', 'Super Połysk', 0.13),
+    ...hubertusMaterials(hubertusMattDecors, 'matt', 'Super Mat', 0.85),
+    solid('boards-hdf-3mm-white', 'HDF 3 mm – Biała', '#f7f7f4', 0, 'laminated'),
+    solid('boards-hdf-3mm-black', 'HDF 3 mm – Czarna', '#181818', 0, 'laminated'),
+    solid('boards-hdf-3mm-gray', 'HDF 3 mm – Szara', '#8e9092', 0, 'laminated'),
+    solid('boards-hdf-3mm-raw', 'HDF 3 mm – Surowa', '#ad8962', 0, 'laminated'),
     catalog('worktops', 'h1180', 'H1180 ST37 – Dąb Halifax naturalny'),
     catalog('worktops', 'f186', 'F186 ST9 – Beton Chicago jasnoszary'),
     catalog('worktops', 'f243', 'F243 ST76 – Marmur Candela jasnoszary'),

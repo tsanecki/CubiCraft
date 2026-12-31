@@ -67,7 +67,7 @@ async function readProject(filePath) {
   if (!json) throw new Error('Brak pliku project.json w archiwum CUBI.');
   entries.delete(projectEntry);
   const project = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
+  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
   const { validateProject } = await projectData;
   const objects = validateProject(project);
   const loaded = new Map();
@@ -148,6 +148,8 @@ async function writeProject(filePath, objects, unit) {
     };
   });
   const fitted = records.some(object => object && Object.hasOwn(object, 'fittedCuts'));
+  const targetedFitting = records.some(object => Array.isArray(object?.fittedCuts)
+    && object.fittedCuts.some(cut => cut?.boardKeys));
   const editedBody = records.some(object => object?.type === 'cabinet' && Object.hasOwn(object, 'bodyBoards'));
   const editedFronts = records.some(object => object?.type === 'cabinet' && Object.hasOwn(object, 'frontBoards'));
   const insetFronts = records.some(object => object?.type === 'cabinet' && object.front?.inset !== undefined);
@@ -160,7 +162,9 @@ async function writeProject(filePath, objects, unit) {
   const named = records.some(object => object && Object.hasOwn(object, 'displayName'));
   const axialDimensions = records.some(object => object?.type === 'dimension' && Object.hasOwn(object, 'axis'));
   const angularDimensions = records.some(object => object?.type === 'dimension' && Object.hasOwn(object, 'angle'));
-  const version = angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
+  const rotatedGrain = records.some(object => object && Object.hasOwn(object, 'rotatedGrain'));
+  const wallOpenings = records.some(object => object && Object.hasOwn(object, 'wallOpenings'));
+  const version = wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
     : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
   const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
   validateProject(project);

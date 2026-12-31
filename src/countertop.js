@@ -17,7 +17,7 @@ export function createCountertop(data) {
   const material = new THREE.MeshStandardMaterial({ color: 0xc3a17b, roughness: 0.8 });
   const mesh = sceneNode(new THREE.Mesh(geometry, material), 'board');
   mesh.name = 'Płyta blatu';
-  mesh.userData.board = { key: 'board', axis: 'y' };
+  mesh.userData.board = { key: 'board', axis: 'y', grainRotated: data.rotatedGrain?.includes('board') };
   mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 25),
     new THREE.LineBasicMaterial({ color: 0x35414b, transparent: true, opacity: 0.7 })));
   group.add(mesh);

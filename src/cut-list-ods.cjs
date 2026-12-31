@@ -1,7 +1,7 @@
 const { writeFile } = require('node:fs/promises');
 const MIME = 'application/vnd.oasis.opendocument.spreadsheet';
-const headers = ['Nazwa obiektu', 'Nazwa elementu', 'Grubość', 'Długość', 'Szerokość',
-  'Oklejanie po długości', 'Oklejanie po szerokości', 'Materiał'];
+const headers = ['Nazwa obiektu', 'Nazwa elementu', 'Grubość', 'Wysokość', 'Szerokość',
+  'Oklejanie po wysokości', 'Oklejanie po szerokości', 'Materiał'];
 const xml = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
   .replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' })[ch]);
 
@@ -26,7 +26,7 @@ function contentXml(rows, unit = 'mm') {
 <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.2">
 <office:automatic-styles>
 <style:style style:name="Header" style:family="table-cell"><style:table-cell-properties fo:background-color="#E4EAF1"/><style:text-properties fo:font-weight="bold"/></style:style>
-${[4,5,2.4,2.4,2.4,4.7,4.9,3].map((w,i)=>`<style:style style:name="C${i}" style:family="table-column"><style:table-column-properties style:column-width="${w}cm"/></style:style>`).join('')}
+${[4,5,2.4,2.4,2.4,4.7,4.9,9].map((w,i)=>`<style:style style:name="C${i}" style:family="table-column"><style:table-column-properties style:column-width="${w}cm"/></style:style>`).join('')}
 </office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Rozkrój płyt (${xml(unit)})">
 ${headers.map((_,i)=>`<table:table-column table:style-name="C${i}"/>`).join('')}
 <table:table-header-rows>${row(headers,true)}</table:table-header-rows>${rows.map(r=>row(r)).join('')}

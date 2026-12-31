@@ -46,6 +46,9 @@ async function listMaterials(root) {
   const overrides = [];
   for(const file of await recordFiles(root)) {
     const record = JSON.parse(await fs.readFile(file.target,'utf8'));
+    if (record?.category === 'boards') {
+      record.category = file.id.startsWith('boards-rehau-') ? 'acrylic' : 'laminated';
+    }
     if(!validMaterial(record)||record.id!==file.id || record.texture?.source==='file' && !await verifyImageData(record.texture.dataUrl)) {
       throw new Error(`Nieprawidłowy zapis materiału: ${file.id}`);
     }

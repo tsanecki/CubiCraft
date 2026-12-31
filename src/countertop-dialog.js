@@ -1,6 +1,7 @@
 import { displayLength, readLength, formatLength, lengthNumber } from './display-units.js';
 import { countertopProfile } from './countertop-profile.mjs';
 import { defaultCountertop, countertopError, radiusError } from './scene-object-data.mjs';
+import { withGrainRotation } from './board-grain.mjs';
 
 export function setupCountertopDialog(dialog) {
   const form = dialog.querySelector('form');
@@ -46,7 +47,7 @@ export function setupCountertopDialog(dialog) {
     event.preventDefault();
     if (!dialog.open || dialog.inert) return;
     if (!form.reportValidity()) return;
-    const data = { ...original, dimensions: readDimensions() };
+    const data = withGrainRotation({ ...original, dimensions: readDimensions() }, 'board', field('rotateGrain').checked);
     const error = countertopError(data) || onSave(data);
     if (error) showError(error);
     else dialog.close();
@@ -59,6 +60,7 @@ export function setupCountertopDialog(dialog) {
     original = data ?? defaultCountertop();
     onSave = save;
     form.reset();
+    field('rotateGrain').checked = Boolean(original.rotatedGrain?.includes('board'));
     dialog.querySelector('h2').textContent = data ? 'Edytuj blat' : 'Nowy blat';
     submit.textContent = data ? 'Zapisz zmiany' : 'Wstaw blat';
     for (const [name, value] of Object.entries(original.dimensions)) {
