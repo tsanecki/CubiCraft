@@ -4,7 +4,7 @@ import { angleRadians, dimensionEnd } from './dimension-data.mjs';
 const outlines = new WeakMap();
 const planOutlines = new WeakMap();
 
-function outline(geometry, plan = false) {
+export function outline(geometry, plan = false) {
   const cache = plan ? planOutlines : outlines;
   if (!cache.has(geometry)) {
     const edges = new THREE.EdgesGeometry(geometry, plan ? 1 : 20);

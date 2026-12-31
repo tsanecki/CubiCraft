@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
 import { nearestSnap } from './corner-snap.mjs';
+import { outline } from './dimension-pick.js';
 import { roomSnapSurfaces, snapToRoom } from './room-snap.mjs';
 import { visibleInScene } from './scene-nodes.js';
 import { writeItemPose } from './selection-transform.mjs';
@@ -74,7 +75,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   function project(v) {
     const p = v.clone().project(camera);
     if (p.z < -1 || p.z > 1) return null;
-    return [(p.x+1)*canvas.clientWidth/2,(1-p.y)*canvas.clientHeight/2];
+    return [(p.x+1)*canvas.clientWidth/2,(1-p.y)*canvas.clientHeight/2,p.z];
   }
   function showMarker(marker, p) {
     marker.hidden = !p;
@@ -287,12 +288,15 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if (snapping.corners || snapping.edges) {
       for (const item of getItems()) {
         if (item === selected || selected.members?.includes(item) || !visible(item)) continue;
-        const points = cornersOf(item).map(point => point.toArray());
-        if (snapping.corners) corners.push(...points);
+        item.group.updateWorldMatrix(true, true);
+        if (snapping.corners) corners.push(...cornersOf(item).map(point => point.toArray()));
         if (snapping.edges) {
-          for (let i = 0; i < 8; i++) {
-            for (const bit of [1, 2, 4]) if (!(i & bit)) edges.push([points[i], points[i | bit]]);
-          }
+          item.group.traverseVisible(mesh => {
+            if (!mesh.isMesh) return;
+            const { points: localPoints, pairs } = outline(mesh.geometry, true);
+            const worldPoints = localPoints.map(point => point.clone().applyMatrix4(mesh.matrixWorld).toArray());
+            for (let i = 0; i < pairs.length; i += 2) edges.push([worldPoints[pairs[i]], worldPoints[pairs[i + 1]]]);
+          });
         }
       }
     }
@@ -317,7 +321,9 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     // Screen tolerance plus a world-space limit avoids snapping to distant objects behind the cursor.
     const tolerance = 15, pixels = 14;
     const result = projected && nearestSnap(raw.toArray(), gesture.corners, gesture.edges, tolerance,
-      p => project(new THREE.Vector3(...p)), projected, pixels);
+      p => project(new THREE.Vector3(...p)), projected, pixels,
+      ([x, y, depth]) => new THREE.Vector3(x * 2 / canvas.clientWidth - 1,
+        1 - y * 2 / canvas.clientHeight, depth).unproject(camera).toArray());
     target = result ? new THREE.Vector3(...result.point) : null;
     if (projected && !target) {
       const correction = snapToRoom(gesture.surfaces, offset, shift => {

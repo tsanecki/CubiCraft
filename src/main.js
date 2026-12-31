@@ -100,7 +100,7 @@ function createWindow() {
   });
   mainWindow.webContents.on('did-finish-load', () => {
     const menu = Menu.getApplicationMenu();
-    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray']]) {
+    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray'], ['front-openings', 'menu:front-openings']]) {
       const item = menu?.getMenuItemById(id);
       if (item) mainWindow.webContents.send(channel, item.checked);
     }
@@ -416,6 +416,9 @@ function buildMenu() {
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:unbanded', item.checked);
         } },
+      { label: 'Pokaż kierunek otwierania frontów', type: 'checkbox', id: 'front-openings',
+        checked: previous?.getMenuItemById('front-openings')?.checked ?? false,
+        click: item => sendToRenderer('menu:front-openings', item.checked) },
       { label: 'Ściany RTG', type: 'checkbox', id: 'walls-xray', checked: previous?.getMenuItemById('walls-xray')?.checked ?? true,
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:walls-xray', item.checked);

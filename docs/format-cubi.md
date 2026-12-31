@@ -142,6 +142,10 @@ Podział `"division"` pomniejsza przydzieloną przestrzeń o sześć `margins` i
 
 **Płyta we wnętrzu.** Płyta umieszczona bezpośrednio we wnętrzu (CUBI 47) ma pola `axis`, `offset`, `thickness` i `grainRotated`. W podziale (CUBI 48) płyta zajmuje całą wybraną część. Zapisuje `grainRotated`, a grubość i położenie wynikają z granic części. Kierunek `horizontal` wyznacza grubość na osi X, `vertical` na osi Y, a `depth` na osi Z. Podczas otwierania CUBI 47 z płytą w podziale zastępowane są jej stare wartości grubości i odsunięcia.
 
+**Szuflada na prowadnicach kulkowych GTV (CUBI 49).** Wpis `ballBearing` ma pola `mechanism`, `slideThickness`, `thickness`, `height` i `nominalLength`. Wartości wymiarów są w mm przed konwersją do jednostki pliku. Mechanizmy to `standard` (H45 PRO), `soft` (Versalite PLUS+), `push` (H45 GX) i `pushSoft` (Versalite PRO). Zewnętrzną szerokość skrzynki wyznacza szerokość wnęki pomniejszona o dwie grubości prowadnicy, domyślnie po 12,7 mm. Dno mieści się między bokami i podpiera przód oraz tył skrzynki. Jego spód pokrywa się z dolną krawędzią boków. Modele Push to open pozostawiają 3,5 mm zapasu głębokości za zamkniętą skrzynką. Ta wartość pochodzi ze specyfikacji Versalite PRO i jest również stosowana jako założenie modelu H45 GX. Szczelinę frontu względem korpusu ustawia się w konfiguracji frontu szafki. [Oferta Stolmet](https://stolmet.pl/pl/c/Prowadnice-kulkowe/6) · [Katalog prowadnic GTV](https://www.gtv.com.pl/wp-content/uploads/2024/04/GTV-Prowadnice.pdf#page=3)
+
+CUBI 50 dodaje do `ballBearing` opcjonalne pole `frontWall`. Wartość `false` usuwa przednią ściankę skrzynki z modelu i rozkroju. Przy przednich końcach boków widać wtedy poglądowe mimośrody do mocowania frontu meblowego. Brak pola oznacza skrzynkę z przednią ścianką.
+
 **Projekty w wersjach 2–7.** Wnętrza są odczytywane bez wyposażenia i z zerowymi marginesami wewnętrznymi.
 
 **Projekty w wersjach 3–6.** Lista `front.widths` staje się listą `front.sizes` z kierunkiem `"horizontal"`, zachowując układ części. W wersjach 3–5 dotychczasowy `front.gap` staje się marginesem wewnętrznym `front.innerGap`, a odstęp frontu od korpusu `front.bodyGap` przyjmuje wartość 0.
@@ -212,3 +216,5 @@ CUBI 45 dodaje opcjonalne pole `rotatedGrain` w obiektach `cabinet`, `basicBoard
 CUBI 46 zapisuje elementy ścian w opcjonalnej tablicy `room.wallOpenings`. Po usunięciu ostatniego elementu zapis pomija to pole. Każdy element ma unikalne w pomieszczeniu `id`, identyfikator ściany `wallId`, typ `opening`, `door` lub `window` oraz cztery długości w jednostce pliku. Pole `offset` mierzy odległość od lewej krawędzi wewnętrznego lica ściany, `sill` odległość od podłogi, a `width` i `height` określają wymiary wycięcia. Elementy mogą się stykać, ale muszą mieścić się w ścianie i nie mogą na siebie nachodzić.
 
 Drzwi i okna mają dodatkowo pola `hinge` (`left` lub `right`) oraz `swing` (`in` lub `out`). Stronę określa się od środka pomieszczenia. Klucz w drzewie, w przypisaniach materiałów i w `hiddenParts` ma postać `walls/<wallId>/openings/<id>`. Geometrię ściany i skrzydeł aplikacja odtwarza z tych danych.
+
+CUBI 51 dodaje opcjonalne pole `opening` w ustawieniach płyty `frontBoards["fronts/<id>"]`. Wartości `left` i `right` oznaczają stronę zawiasów frontu, a `up` i `down` odpowiednio klapę otwieraną w górę i w dół. Brak pola oznacza brak oznaczenia.

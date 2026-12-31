@@ -1404,15 +1404,17 @@ function initialize() {
     const initial = stock(saved?.thickness);
     if (initial.issue) return;
     inspectObject(object);
-    showBasicBoardDialog(({ machining, booleanMachining }, thickness, removed, grainRotated) => {
+    showBasicBoardDialog(({ machining, booleanMachining }, thickness, removed, grainRotated, opening) => {
       const updated = withBoardSettings({
         ...(thickness !== undefined && { thickness }),
+        ...(opening && { opening }),
         ...(machining && { machining }),
         ...(booleanMachining && { booleanMachining })
       });
       return replaceCabinet(cabinet, withGrainRotation(updated, key, grainRotated), editedBoardFittings(cabinet, key, removed));
     }, { ...saved, dimensions: initial.dimensions }, [...basicBoards, ...basicShapes], {
       name: object.name,
+      isFront,
       grainRotated: data.rotatedGrain?.includes(key) ?? false,
       thickness: saved?.thickness,
       inheritedThickness,
@@ -1989,6 +1991,7 @@ function initialize() {
   fileActions.onMenu('menu:place-on-wall', showWallPlacement);
   fileActions.onMenu('menu:unbanded', value => { edgeBanding.setEnabled(value); views.redraw(); });
   fileActions.onMenu('menu:walls-xray', value => views.setWallsXray(value));
+  fileActions.onMenu('menu:front-openings', value => views.setFrontOpenings(value));
   fileActions.onMenu('menu:cabinet', () => {
     if (!editorsOpen() && !fileActionPending) showCabinetDialog(insertCabinet);
   });

@@ -116,7 +116,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       boardThickness: number('boardThickness'),
       top: panel('top'), bottom: panel('bottom'),
       front: frontPanel(), back: backPanel(), legHeight, legInsets: readLegInsets(),
-      bodyBoards: original.bodyBoards, frontBoards: original.frontBoards
+      bodyBoards: original.bodyBoards, frontBoards: frontEditor.readBoards()
     };
     const measures = cabinetMeasures(cabinet);
     if (groovedBack) {
@@ -211,6 +211,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function readCabinet() {
     const legInsets = readLegInsets();
+    const frontBoards = frontEditor.readBoards();
     return {
       type: 'cabinet',
       dimensions: { width: number('width'), height: number('height'), depth: number('depth') },
@@ -218,7 +219,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       legHeight: value('legs') === 'with' ? number('legHeight') : 0,
       ...(legInsets && { legInsets }),
       ...(original.bodyBoards && { bodyBoards: original.bodyBoards }),
-      ...(original.frontBoards && { frontBoards: original.frontBoards }),
+      ...(frontBoards && { frontBoards }),
       ...(original.rotatedGrain && { rotatedGrain: original.rotatedGrain }),
       floorSides: floorSides(),
       joints: { ...draftJoints },
@@ -281,7 +282,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
     draftJoints = { ...original.joints };
     form.reset();
     interiorEditor.load(original.interior);
-    frontEditor.load(original.front);
+    frontEditor.load(original.front, original.frontBoards);
     title.textContent = data ? 'Edytuj szafkę' : 'Nowa szafka';
     submitButton.textContent = data ? 'Zapisz zmiany' : 'Wstaw szafkę';
     for (const [name, dimension] of Object.entries(original.dimensions)) field(name).value = displayLength(dimension);

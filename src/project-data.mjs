@@ -5,6 +5,7 @@ import { validGrainRotation } from './board-grain.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
 import { antaroFits } from './antaro.mjs';
+import { ballBearingCutSizes } from './ball-bearing-drawer.mjs';
 import { basicBoardError, validBoardBooleanOperations, basicShapeError, countertopError, externalObjectError, identityRotation, plinthError, scenePositionLimit, validFittedCuts, validObjectDisplayName, validScenePosition, validRotation } from './scene-object-data.mjs';
 
 import { materialIdPattern } from './material-data.mjs';
@@ -12,6 +13,15 @@ import { outlineWallId, validRoomOutline } from './room-outline.mjs';
 import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
+
+export const frontOpeningDirections = new Map([
+  ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
+  ['up', 'Klapa w górę'], ['down', 'Klapa w dół']
+]);
+
+export function hasFrontOpeningDirections(boards) {
+  return Object.values(boards ?? {}).some(board => board && Object.hasOwn(board, 'opening'));
+}
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
 const groupableTypes = new Set(['cabinet', 'countertop', 'plinth', 'basicBoard', 'basicShape', 'externalObject', 'group']);
@@ -33,7 +43,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -235,11 +245,21 @@ function validateGeometry(project, archiveVersion = 0) {
       if (archiveVersion < 33 && Object.hasOwn(cabinet, 'bodyBoards')) {
         throw new Error('Edycja płyt korpusu wymaga formatu CUBI 33.');
       }
-      if (archiveVersion < 47 && hasInteriorPanel(cabinet.interior?.items)) {
+      if (archiveVersion < 47 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'panel')) {
         throw new Error('Płyta we wnętrzu wymaga formatu CUBI 47.');
       }
-      if (archiveVersion === 47 && hasInteriorPanel(cabinet.interior?.items, true)) {
+      if (archiveVersion === 47 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'panel', true)) {
         cabinet = { ...cabinet, interior: { ...cabinet.interior, items: upgradeDividedPanels(cabinet.interior.items) } };
+      }
+      if (archiveVersion < 49 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'ballBearing')) {
+        throw new Error('Szuflada na prowadnicach kulkowych wymaga formatu CUBI 49.');
+      }
+      if (archiveVersion < 50 && hasInteriorEquipment(cabinet.interior?.items,
+        item => item.type === 'ballBearing' && Object.hasOwn(item, 'frontWall'))) {
+        throw new Error('Opcja przedniej ścianki szuflady kulkowej wymaga formatu CUBI 50.');
+      }
+      if (archiveVersion < 51 && hasFrontOpeningDirections(cabinet.frontBoards)) {
+        throw new Error('Kierunek otwierania frontu wymaga formatu CUBI 51.');
       }
       if (archiveVersion < 34 && Object.hasOwn(cabinet, 'frontBoards')) {
         throw new Error('Edycja pojedynczych frontów wymaga formatu CUBI 34.');
@@ -716,9 +736,9 @@ export function interiorPanel(bounds, item, divisionAxis) {
   return { axis, size, center };
 }
 
-export function hasInteriorPanel(items, nestedOnly = false) {
-  return Array.isArray(items) && items.some(item => (!nestedOnly && item?.type === 'panel')
-    || (item?.type === 'division' && Array.isArray(item.cells) && item.cells.some(cell => hasInteriorPanel(cell))));
+export function hasInteriorEquipment(items, matches, nestedOnly = false) {
+  return Array.isArray(items) && items.some(item => item && ((!nestedOnly && matches(item))
+    || (item.type === 'division' && Array.isArray(item.cells) && item.cells.some(cell => hasInteriorEquipment(cell, matches)))));
 }
 
 function upgradeDividedPanels(items, nested = false) {
@@ -831,6 +851,14 @@ export function interiorItemsError(items, space, divisionAxis) {
     }
     return '';
   }
+  if (item?.type === 'ballBearing') {
+    const fields = ['type', 'mechanism', 'slideThickness', 'thickness', 'height', 'nominalLength'];
+    if (typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
+    if (!hasFields(item, fields) || !ballBearingCutSizes(space, item)) {
+      return 'Szuflada na prowadnicach kulkowych nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
+    }
+    return '';
+  }
   if (item?.type === 'antaro') {
     if (!hasFields(item, ['type', 'height', 'nominalLength']) || !antaroFits(space, item)) {
       return 'Szuflada TANDEMBOX antaro nie mieści się w przestrzeni lub ma nieprawidłowy wariant.';
@@ -878,13 +906,14 @@ function validPanel(panel) {
     });
 }
 
-function validCabinetBoards(boards, keyPattern) {
+function validCabinetBoards(boards, keyPattern, isFront = false) {
   return boards && typeof boards === 'object' && !Array.isArray(boards)
     && Object.entries(boards).every(([key, board]) => {
       if (!keyPattern.test(key)
         || !board || typeof board !== 'object' || Array.isArray(board)) return false;
       const fields = Object.keys(board);
       return fields.length > 0 && fields.every(field => {
+        if (isFront && field === 'opening') return board.opening !== '' && frontOpeningDirections.has(board.opening);
         if (field === 'thickness') return inRange(board.thickness, 0.1, 200);
         if (field === 'machining') {
           return Array.isArray(board.machining) && inRange(board.machining.length, 1, 100)
@@ -1003,7 +1032,7 @@ export function cabinetIssue(cabinet) {
     return issue('dimensions', 'Nieprawidłowe ustawienia płyt korpusu.');
   }
 
-  if (hasFrontBoards && !validCabinetBoards(cabinet.frontBoards, /^fronts\/[a-z0-9]{1,32}$/)) {
+  if (hasFrontBoards && !validCabinetBoards(cabinet.frontBoards, /^fronts\/[a-z0-9]{1,32}$/, true)) {
     return issue('front', 'Nieprawidłowe ustawienia płyt frontów.');
   }
 

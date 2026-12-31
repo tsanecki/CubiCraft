@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
+import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { cabinetBoardGeometry } from './solid-machining.mjs';
+import { frontOpeningMark } from './front-opening-marks.js';
 import { sceneNode } from './scene-nodes.js';
 
 export function createCabinet(data) {
@@ -83,7 +85,14 @@ export function createCabinet(data) {
         addFronts(child, cell);
       } else {
         const key = 'fronts/' + cell.id;
-        const mesh = addCabinetBoard(frontParts.get(key), parent, key, front);
+        const part = frontParts.get(key);
+        const mesh = addCabinetBoard(part, parent, key, front);
+        const opening = data.frontBoards?.[key]?.opening;
+        if (opening) {
+          const mark = frontOpeningMark(part.profiles[0], opening);
+          mark.position.copy(mesh.position).negate();
+          mesh.add(mark);
+        }
         Object.assign(mesh.userData.sceneNode, { section: 'front', frontId: cell.id, cabinetBoard: key });
       }
     }
@@ -156,14 +165,22 @@ export function createCabinet(data) {
       const mesh = addBox(parent, key + '/panel', 'Płyta', board, ...panel.size, ...panel.center,
         { axis: panel.axis, grainRotated: item.grainRotated });
       Object.assign(mesh.userData.sceneNode, { itemPath, interiorPanel: true });
-    } else if (item.type === 'tandem') {
-      const parts = tandemParts(bounds, item);
+    } else if (item.type === 'tandem' || item.type === 'ballBearing') {
+      const isTandem = item.type === 'tandem';
+      const parts = isTandem ? tandemParts(bounds, item) : ballBearingParts(bounds, item);
       if (!parts) return;
-      const drawer = addGroup(parent, key, 'Blum TANDEM', { itemPath });
-      const materials = { board,
-        steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }),
-        orange: new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 }) };
-      for (const part of parts) addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+      const drawer = addGroup(parent, key, isTandem ? 'Blum TANDEM' : 'Szuflada kulkowa GTV', { itemPath });
+      const materials = { board, steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }) };
+      if (isTandem) materials.orange = new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 });
+      for (const part of parts) {
+        if (part.shape === 'cam') {
+          const [depth, diameter] = part.size;
+          const geometry = new THREE.CylinderGeometry(diameter / 2, diameter / 2, depth, 16).rotateZ(Math.PI / 2);
+          addMesh(drawer, key + '/' + part.key, part.name, materials.steel, geometry, ...part.center);
+        } else {
+          addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+        }
+      }
     } else if (item.type === 'antaro') {
       const parts = antaroParts(bounds, item);
       if (!parts) return;

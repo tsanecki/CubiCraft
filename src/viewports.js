@@ -1,3 +1,4 @@
+import { drawFrontOpeningMarks } from './front-opening-marks.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { cameraChoices, details, finishes, fitCamera, layouts, makeCamera, resizeProjection, types } from './view-cameras.mjs';
@@ -24,7 +25,7 @@ const defaults = [
   ['plan', 'east', 'dashed'], ['axon', 'se', 'texture']
 ];
 
-function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray) {
+function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray, frontOpenings) {
   const panel = document.createElement('section');
   panel.className = 'view';
   panel.id = 'cameraView' + (index + 1);
@@ -58,7 +59,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
   grid.append(panel);
   const [initial, preferred, finish] = defaults[index];
   const view = {
-    number: index + 1, canvas, panel, type: initial, direction: preferred, detail: finish, wallsXray,
+    number: index + 1, canvas, panel, type: initial, direction: preferred, detail: finish, wallsXray, frontOpenings,
     shows: wall => shownWall(view, wall)
   };
   options(type, Object.entries(types), initial);
@@ -202,6 +203,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
     }
     renderer.autoClear = false;
     try {
+      if (view.frontOpenings) drawFrontOpeningMarks(renderer, scene, view.camera, isPhoto && !!sample && !failure && !dragging);
       if (!isPhoto) renderer.render(tools.annotations, view.camera);
       if (view.active) renderer.render(tools.gizmos, view.camera);
       if (tools.preview.children.length) renderer.render(tools.preview, view.camera);
@@ -238,7 +240,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
 export function setupViews(scene, getRoom, bounds, bind, tools) {
   const { dragging } = tools;
   let active;
-  let wallsXray = true;
+  let wallsXray = true, frontOpenings = false;
   function activate(view) {
     if (active === view || dragging()) return;
     if (active) active.active = false;
@@ -257,7 +259,7 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
     grid.dataset.count = count;
     splitters.layout(count);
     while (views.length < count) {
-      views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray));
+      views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray, frontOpenings));
     }
     const shown = count === 1 ? [views.find(pane => pane.view === single) ?? views[0]] : views.slice(0, count);
     for (const pane of views) if (!shown.includes(pane)) pane.show(false, count > 1);
@@ -282,6 +284,13 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
   requestAnimationFrame(animate);
   return {
     get active() { return active; },
+    setFrontOpenings(enabled) {
+      frontOpenings = enabled;
+      for (const pane of views) {
+        pane.view.frontOpenings = enabled;
+        pane.redraw();
+      }
+    },
     setWallsXray(enabled) {
       wallsXray = enabled;
       for (const pane of views) {

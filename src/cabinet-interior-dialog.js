@@ -3,10 +3,13 @@ import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorIte
 import { showDivisionDialog } from './cabinet-division-dialog.js';
 import { showAntaroDialog } from './antaro-dialog.js';
 import { showTandemDialog } from './tandem-dialog.js';
+import { showBallBearingDialog } from './ball-bearing-dialog.js';
+import { ballBearingRunners } from './ball-bearing-drawer.mjs';
 import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
 export function describeItem(item) {
     if (item.type === 'tandem') return `TANDEM · ${formatSize([item.height, item.nominalLength], 'mm')} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${formatSize([item.height, item.nominalLength], 'mm')}`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${formatLength(item.nominalLength, 'mm')}`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     if (item.type === 'panel') return item.axis ? 'Płyta · ' + formatLength(item.thickness) : 'Płyta · grubość z podziału';
@@ -141,6 +144,7 @@ export function setupEquipmentDialogs(shelfDialog, panelDialog) {
   return function editEquipment(type, item, bounds, boardThickness, onSave, divisionAxis) {
     if (type === 'panel') editPanel(item, bounds, boardThickness, onSave, divisionAxis);
     if (type === 'tandem') showTandemDialog(item, bounds, describeSpace, onSave);
+    if (type === 'ballBearing') showBallBearingDialog(item, bounds, boardThickness, describeSpace, onSave);
     if (type === 'antaro') showAntaroDialog(item, bounds, describeSpace, onSave);
     if (type === 'shelves') editShelves(item, bounds, boardThickness, onSave);
     if (type === 'division') {

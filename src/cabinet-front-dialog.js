@@ -1,5 +1,5 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
-import { defaultFrontGap, frontDivision, marginEdges } from './project-data.mjs';
+import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu' };
@@ -19,7 +19,7 @@ export function setupCabinetFront(dialog) {
   const template = dialog.querySelector('#frontDivisionTemplate');
   const cellTemplate = document.getElementById('frontCellEditorTemplate');
   const container = dialog.querySelector('[data-front-editor]');
-  let root;
+  let root, boards;
 
   function editCell(item, onSave, targetId) {
     const editor = cellTemplate.content.firstElementChild.cloneNode(true);
@@ -28,7 +28,12 @@ export function setupCabinetFront(dialog) {
     const type = editor.querySelector('[data-cell-type]');
     const content = editor.querySelector('[data-cell-content]');
     const frontHint = editor.querySelector('[data-front-hint]');
+    const opening = form.elements.namedItem('frontOpening');
+    for (const [value, label] of frontOpeningDirections) opening.add(new Option(label, value));
+    const previousBoards = { ...boards };
+    let committed = false;
     let front = item.type === 'front' ? item : null;
+    opening.value = boards['fronts/' + item.id]?.opening ?? '';
     let division = item.type === 'frontDivision' ? createDivision(item) : null;
 
     title.id = 'front-cell-title-' + newId();
@@ -39,17 +44,36 @@ export function setupCabinetFront(dialog) {
     function render() {
       if (type.value === 'front') front ??= { type: 'front', id: newId() };
       if (type.value === 'frontDivision') division ??= createDivision(newDivision(front));
-      frontHint.hidden = type.value !== 'front';
+      frontHint.hidden = opening.disabled = opening.closest('label').hidden = type.value !== 'front';
       content.replaceChildren(...(type.value === 'frontDivision' ? [division.element] : []));
     }
 
-    type.addEventListener('change', render);
+    function saveOpening() {
+      if (type.value !== 'front' || !front) return;
+      const key = 'fronts/' + front.id;
+      const settings = { ...boards[key] };
+      if (opening.value) settings.opening = opening.value;
+      else delete settings.opening;
+      if (Object.keys(settings).length) boards[key] = settings;
+      else delete boards[key];
+    }
+
+    opening.addEventListener('change', saveOpening);
+    type.addEventListener('change', () => {
+      render();
+      if (type.value === 'front') opening.value = boards['fronts/' + front.id]?.opening ?? '';
+    });
     for (const button of editor.querySelectorAll('[data-cancel]')) button.onclick = () => editor.close();
-    editor.addEventListener('close', () => editor.remove(), { once: true });
+    editor.addEventListener('close', () => {
+      if (!committed) boards = previousBoards;
+      editor.remove();
+    }, { once: true });
     form.onsubmit = event => {
       event.preventDefault();
       if (!editor.open || editor.inert) return;
       const current = type.value === 'frontDivision' ? division.read() : type.value === 'front' ? front : null;
+      saveOpening();
+      committed = true;
       editor.close();
       onSave(current);
     };
@@ -166,11 +190,13 @@ export function setupCabinetFront(dialog) {
   }
 
   return {
-    load(front) {
+    load(front, frontBoards) {
+      boards = { ...frontBoards };
       root = createDivision(frontDivision(front));
       container.replaceChildren(root.element);
     },
     read() { return root.read(); },
+    readBoards() { return Object.keys(boards).length ? boards : undefined; },
     focus(id) { root.focus(id); }
   };
 }

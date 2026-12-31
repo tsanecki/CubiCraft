@@ -30,6 +30,7 @@ function convertObjects(objects, unit, reading) {
       case 'shelves': return mapFields(item, { thickness: cm, sideClearance: cm, gaps: vector });
       case 'panel': return mapFields(item, { thickness: cm, offset: cm });
       case 'tandem': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm });
+      case 'ballBearing': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm, slideThickness: mm });
       case 'antaro': return mapFields(item, { nominalLength: mm });
       default: return item;
     }
