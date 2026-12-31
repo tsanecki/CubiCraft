@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerPoints, runnerBoardOperations, supportRunnerOperations, mergeRunnerOperations } from '../src/runner-machining.mjs';
+import { runnerPoints, runnerBoardOperations, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations } from '../src/runner-machining.mjs';
 
 const item = { mechanism: 'push', nominalLength: 450 };
 const bounds = { left: 1.8, right: 58.2, bottom: 10, front: 50 };
@@ -27,4 +27,13 @@ test('manual machining survives and unsupported lengths produce no guessed holes
   assert.deepEqual(mergeRunnerOperations(manual, [op]).machining, [op]);
   assert.deepEqual(runnerPoints(bounds, { mechanism: 'standard', nominalLength: 750 }, 'drawer'), []);
   assert.equal(manual.machining.length, 1);
+});
+
+test('the board editor and scene use the same axis-X stock coordinates', () => {
+  const frame = { elements: [0,0,1,0, 1,0,0,0, 0,1,0,0, 0,35,25,1] };
+  const geometry = { frame, size: { x: 1.8, y: 70, z: 50 } };
+  const drawers = [{ bounds, item }];
+  assert.deepEqual(supportRunnerStockOperations(geometry, drawers),
+    supportRunnerOperations(stock, drawers));
+  assert.deepEqual(supportRunnerStockOperations(geometry, []), []);
 });

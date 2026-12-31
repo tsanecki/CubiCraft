@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
-import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, mergeRunnerOperations } from './runner-machining.mjs';
+import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations } from './runner-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
-import { cabinetBoardGeometry } from './solid-machining.mjs';
+import { cabinetBoardGeometry, runnerBoardGeometry } from './solid-machining.mjs';
 import { frontOpeningMark } from './front-opening-marks.js';
 import { sceneNode } from './scene-nodes.js';
 
@@ -50,7 +50,11 @@ export function createCabinet(data) {
       mesh.userData.board = { key: boardKey, axis: part?.axis ?? axis,
         grainRotated: part?.grainRotated ?? data.rotatedGrain?.includes(part?.key ?? boardKey) };
     }
-    if (outline) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges));
+    if (outline) {
+      // Ignore shallow tessellation seams, but retain the rims of drilled holes.
+      const threshold = part?.runnerMachining?.length ? 20 : 1;
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, threshold), edges));
+    }
     parent.add(key ? sceneNode(mesh, key) : mesh);
     return mesh;
   }
@@ -66,6 +70,13 @@ export function createCabinet(data) {
       const geometry = cabinetBoardGeometry(part, operations, stock);
       const mesh = addMesh(parent, key, name, material, geometry, 0, 0, 0, true, part);
       mesh.userData.board.stockSize = stock.size;
+      if (part.runnerMachining?.length) {
+        mesh.userData.board.runnerMachining = part.runnerMachining;
+        mesh.userData.board.runnerCenters = part.runnerMachining.map(op =>
+          new THREE.Vector3(op.center[0] - stock.dimensions.length / 2,
+            op.face === 'A' ? stock.dimensions.thickness : 0,
+            op.center[1] - stock.dimensions.width / 2).applyMatrix4(stock.frame).toArray());
+      }
       return mesh;
     }
     if (part.box) {
@@ -106,10 +117,7 @@ export function createCabinet(data) {
   try {
     for (const part of bodyParts.filter(part => part.axis === 'x')) {
       const side = addGroup(body, part.sceneKey, part.name, { section: 'layout', cabinetBoard: part.key });
-      const { frame, size } = cabinetBoardStock(part);
-      const { x, y, z } = new THREE.Vector3().setFromMatrixPosition(frame);
-      part.runnerMachining = supportRunnerOperations({ left: x, right: x + size.x,
-        bottom: y - size.y / 2, top: y + size.y / 2, rear: z - size.z / 2, front: z + size.z / 2 }, runnerDrawers);
+      part.runnerMachining = supportRunnerStockOperations(cabinetBoardStock(part), runnerDrawers);
       addCabinetBoard(part, side, null);
     }
 
@@ -159,15 +167,16 @@ export function createCabinet(data) {
   }
 
   function addRunnerBoard(parent, key, name, part, operations) {
-    const stock = sideStock(part);
-    const { left, right, bottom, top, rear, front } = stock;
-    const descriptor = { key, name, axis: 'x', grainRotated: part.grainRotated,
-      profiles: [{ points: [[left,bottom], [right,bottom], [right,top], [left,top]], start: rear, end: front }] };
-    const geometryStock = cabinetBoardStock(descriptor);
-    const geometry = cabinetBoardGeometry(descriptor, { machining: operations }, geometryStock);
-    const mesh = addMesh(parent, key, name, board, geometry, 0, 0, 0, true, descriptor);
-    mesh.userData.board.stockSize = geometryStock.size;
+    const [thickness, width, length] = part.size;
+    const descriptor = { key, name, axis: 'x', grainRotated: part.grainRotated, runnerMachining: operations };
+    const geometry = runnerBoardGeometry({ length, width, thickness }, operations);
+    const mesh = addMesh(parent, key, name, board, geometry, ...part.center, true, descriptor);
+    mesh.userData.board.stockSize = { x: thickness, y: width, z: length };
     mesh.userData.board.runnerMachining = operations;
+    mesh.userData.board.runnerCenters = operations.map(op => [
+      op.face === 'A' ? thickness / 2 : -thickness / 2,
+      op.center[1] - width / 2, op.center[0] - length / 2
+    ]);
     return mesh;
   }
 

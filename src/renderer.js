@@ -29,7 +29,8 @@ import { createCabinet, disposeCabinet } from './cabinet.js';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { cabinetBoardMachiningError, cabinetBoardOutline } from './solid-machining.mjs';
 import { setupCabinetDialog } from './cabinet-dialog.js';
-import { bodyBoardThickness, cabinetIssue, cabinetMeasures, cabinetPositionLimit, equipmentAt, withEquipment } from './project-data.mjs';
+import { bodyBoardThickness, cabinetIssue, cabinetMeasures, cabinetPositionLimit, divisionParts, equipmentAt, interiorBounds, withEquipment } from './project-data.mjs';
+import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations } from './runner-machining.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
 import { assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
 import { objectTreeKey, setupObjectTree } from './object-tree.js';
@@ -617,6 +618,12 @@ function initialize() {
     }
 
     add(!multiple && canEditSceneObject(object), 'Edytuj…', () => editSceneObject(object), 'F2');
+    const runnerBoard = !multiple && interiorRunnerBoard(object);
+    add(runnerBoard, 'Obróbki stolarskie GTV…', () => editRunnerBoard(runnerBoard));
+    add(runnerBoard && /\/side\/(left|right)$/.test(runnerBoard.userData.board.key), 'Edytuj usłojenie…', () => {
+      const cabinet = cabinets.find(({ group }) => group === sceneRoot(runnerBoard));
+      if (cabinet) editBoardGrain(cabinet, runnerBoard, runnerBoard.userData.board.key);
+    });
     add(canCopy(), 'Kopiuj', copySelection, 'Ctrl+C');
     add(canPaste(), 'Wklej…', pasteSelection, 'Ctrl+V');
     add(canCopy(), 'Duplikuj…', duplicateSelection, 'Ctrl+D');
@@ -1392,6 +1399,9 @@ function initialize() {
       const geometry = cabinetBoardStock(part);
       const matrix = world.clone().multiply(geometry.frame);
       draft.part = part;
+      draft.automaticMachining = !isFront && part.axis === 'x'
+        ? supportRunnerStockOperations(geometry,
+          collectRunnerDrawers(updated.interior.items, interiorBounds(updated), divisionParts)) : [];
       Object.assign(draft, geometry, {
         pose: {
           position: new THREE.Vector3().setFromMatrixPosition(matrix),
@@ -1419,15 +1429,37 @@ function initialize() {
       thickness: saved?.thickness,
       inheritedThickness,
       stock,
+      automaticMachining: thickness => stock(thickness).automaticMachining,
       validate(operations, thickness) {
         const current = stock(thickness);
-        return current.issue?.message ?? cabinetBoardMachiningError(current.part, operations, current);
+        return current.issue?.message ?? cabinetBoardMachiningError(current.part,
+          mergeRunnerOperations(operations, current.automaticMachining), current);
       },
       outline(operations, thickness, cuts) {
         const current = stock(thickness);
-        return current.issue ? [] : cabinetBoardOutline(current.part, operations, current, cuts);
+        return current.issue ? [] : cabinetBoardOutline(current.part,
+          mergeRunnerOperations(operations, current.automaticMachining), current, cuts);
       }
     }, boardFittings(cabinet, key));
+  }
+
+  function interiorRunnerBoard(object) {
+    const board = object?.userData?.board;
+    return board?.key?.startsWith('interior/') && board.runnerMachining?.length ? object : null;
+  }
+
+  function editRunnerBoard(object) {
+    const { stockSize, runnerMachining, grainRotated } = object.userData.board;
+    const dimensions = { length: stockSize.z, width: stockSize.y, thickness: stockSize.x };
+    inspectObject(object);
+    showBasicBoardDialog(() => '', { dimensions }, undefined, {
+      name: object.name, readOnly: true, grainRotated,
+      inheritedThickness: dimensions.thickness,
+      stock: () => ({ dimensions }),
+      automaticMachining: () => runnerMachining,
+      validate: () => '',
+      outline: () => []
+    });
   }
 
   function editBoardGrain(item, object, key) {
@@ -1458,6 +1490,8 @@ function initialize() {
     if (externalObjects.some(({ group }) => group === root)) return null;
     for (let node = object; node && node !== scene; node = node.parent) {
       const properties = node.userData.sceneNode;
+      if (interiorRunnerBoard(node) && /\/side\/(left|right)$/.test(node.userData.board.key))
+        return { runnerBoard: node };
       if (properties?.itemPath) return properties;
       const boardKey = node.userData.board?.key;
       if (boardKey && /^(?:interior|segments)\//.test(boardKey)) return { grainBoard: boardKey };
@@ -1479,6 +1513,7 @@ function initialize() {
     const target = editTarget(object);
     if (!target) return;
     const root = sceneRoot(object);
+    if (target.runnerBoard) { editRunnerBoard(target.runnerBoard); return; }
     if (target.grainBoard) {
       const item = [...cabinets, ...plinths].find(({ group }) => group === root);
       if (item) editBoardGrain(item, object, target.grainBoard);

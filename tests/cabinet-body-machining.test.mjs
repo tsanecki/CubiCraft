@@ -10,7 +10,24 @@ import { collectCutList } from '../src/cut-list.mjs';
 import { cabinetIssue, cabinetMeasures, defaultCabinet, frontDivision, interiorBounds } from '../src/project-data.mjs';
 import files from '../src/project-file.js';
 import { defaultBasicShape } from '../src/scene-object-data.mjs';
-import { captureBooleanTool } from '../src/solid-machining.mjs';
+import { captureBooleanTool, runnerBoardGeometry } from '../src/solid-machining.mjs';
+
+test('rectangular machined drawer sides stay centred and retain a blind pilot hole', t => {
+  const dimensions = { length: 50, width: 15, thickness: 1.8 };
+  const machining = [{ type: 'circle', face: 'A', depth: 0.5, center: [10, 4], diameter: 0.3 }];
+  const geometry = runnerBoardGeometry(dimensions, machining);
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => { geometry.dispose(); material.dispose(); });
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  assert.ok(box.getCenter(new THREE.Vector3()).length() < 1e-5);
+  assert.ok(box.getSize(new THREE.Vector3()).distanceTo(new THREE.Vector3(1.8, 15, 50)) < 1e-5);
+  const mesh = new THREE.Mesh(geometry, material);
+  const hit = (y, z) => new THREE.Raycaster(new THREE.Vector3(5, y, z), new THREE.Vector3(-1, 0, 0))
+    .intersectObject(mesh, false)[0]?.point.x;
+  assert.ok(Math.abs(hit(-3.5, -15) - 0.4) < 1e-5);
+  assert.ok(Math.abs(hit(0, 0) - 0.9) < 1e-5);
+});
 
 test('a side with several profile slices retains its thickness and both cuts after reopening', async t => {
   const cabinet = defaultCabinet();

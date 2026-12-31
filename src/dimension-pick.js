@@ -55,8 +55,15 @@ export function pickDimension(view, meshes, cursor, start, snap = true, lines = 
     };
     const nearest = candidates => candidates.sort((a, b) => Math.abs(a.distance - b.distance) < 1e-6
       ? a.p.depth - b.p.depth : a.distance - b.distance).find(visible);
-    const candidates = [];
+    const candidates = [], runnerCenters = [];
     for (const mesh of meshes) {
+      for (const local of mesh.userData.board?.runnerCenters ?? []) {
+        const world = new THREE.Vector3().fromArray(local).applyMatrix4(mesh.matrixWorld);
+        const p = project(world);
+        if (!p || p.x < 0 || p.y < 0 || p.x > w || p.y > h) continue;
+        const distance = Math.hypot(p.x - cursor.x, p.y - cursor.y);
+        if (distance <= 6) runnerCenters.push({ world, p, distance });
+      }
       for (const local of outline(mesh.geometry).points) {
         const world = local.clone().applyMatrix4(mesh.matrixWorld);
         const p = project(world);
@@ -65,7 +72,7 @@ export function pickDimension(view, meshes, cursor, start, snap = true, lines = 
         if (distance <= 12) candidates.push({ world, p, distance });
       }
     }
-    point = nearest(candidates)?.world;
+    point = nearest(runnerCenters)?.world ?? nearest(candidates)?.world;
     if (!point && snapEdges) {
       const edges = [];
       function consider(a, b) {

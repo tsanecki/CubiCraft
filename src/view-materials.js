@@ -185,7 +185,7 @@ export function displayScene(source, view, room, lookup = viewFinish) {
     // front seams visible even when the real gap is zero, but not in photos.
     if (plan || (view.detail === 'texture' && slot === 'front')) {
       const geometry = geometryFor(object.geometry, 'edges', () => {
-        const result = new THREE.EdgesGeometry(object.geometry);
+        const result = new THREE.EdgesGeometry(object.geometry, object.userData.board?.runnerMachining?.length ? 20 : 1);
         new THREE.LineSegments(result, solid).computeLineDistances();
         return result;
       });

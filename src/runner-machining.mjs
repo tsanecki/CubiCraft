@@ -101,6 +101,14 @@ export function supportRunnerOperations(stock, drawers) {
   return operations;
 }
 
+// The same axis-X stock coordinates are used by the scene and the editor.
+export function supportRunnerStockOperations({ frame, size }, drawers) {
+  const [x, y, z] = frame.elements.slice(12, 15);
+  return supportRunnerOperations({ left: x, right: x + size.x,
+    bottom: y - size.y / 2, top: y + size.y / 2,
+    rear: z - size.z / 2, front: z + size.z / 2 }, drawers);
+}
+
 export function mergeRunnerOperations(manual, automatic) {
   const machining = [...(manual?.machining ?? [])];
   for (const op of automatic ?? []) {

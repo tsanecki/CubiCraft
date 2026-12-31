@@ -17,7 +17,10 @@ export function setupBasicBoardDialog(dialog) {
   for (const [value, label] of frontOpeningDirections) opening.add(new Option(label, value));
   const thicknessInput = field('thickness');
   let original, save, part;
-  const machining = setupBoardMachining(dialog, readDimensions, (dimensions, operations) => boolean.outline(dimensions, operations));
+  const noAutomaticMachining = [];
+  const machining = setupBoardMachining(dialog, readDimensions,
+    (dimensions, operations) => boolean.outline(dimensions, operations),
+    () => part?.automaticMachining?.(thicknessOverride()) ?? noAutomaticMachining);
   const boolean = setupBoardBoolean(dialog, {
     readBoard, commitManual: machining.commit, renderPreview: machining.renderPreview,
     validDimensions: () => fields.every(name => field(name).reportValidity()),
@@ -72,6 +75,7 @@ export function setupBasicBoardDialog(dialog) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (!dialog.open || dialog.inert) return;
+    if (part?.readOnly) { dialog.close(); return; }
     if (!machining.commit()) return;
     const data = readBoard();
     const error = validate(data) || save(data, thicknessOverride(), boolean.removedFittings(), grain.checked, opening.disabled ? undefined : opening.value);
@@ -89,10 +93,17 @@ export function setupBasicBoardDialog(dialog) {
     part = bodyPart;
     original = data ?? defaultBasicBoard();
     save = onSave;
-    dialog.querySelector('h2').textContent = part ? 'Edytuj płytę · ' + part.name : data ? 'Edytuj płytę podstawową' : 'Nowa płyta podstawowa';
-    form.querySelector('[type=submit]').textContent = data ? 'Zapisz zmiany' : 'Wstaw płytę';
-    override.closest('label').hidden = !part;
-    override.checked = part?.thickness !== undefined;
+    const readOnly = Boolean(part?.readOnly);
+    dialog.querySelector('h2').textContent = part
+      ? (readOnly ? 'Obróbki stolarskie · ' : 'Edytuj płytę · ') + part.name
+      : data ? 'Edytuj płytę podstawową' : 'Nowa płyta podstawowa';
+    const submit = form.querySelector('[type=submit]');
+    submit.textContent = data ? 'Zapisz zmiany' : 'Wstaw płytę';
+    submit.hidden = submit.disabled = readOnly;
+    form.querySelector('[data-cancel]').textContent = readOnly ? 'Zamknij' : 'Anuluj';
+    override.closest('label').hidden = !part || readOnly;
+    override.checked = !readOnly && part?.thickness !== undefined;
+    thicknessInput.readOnly = grain.disabled = readOnly;
     opening.disabled = opening.closest('label').hidden = !part?.isFront;
     opening.value = original.opening ?? '';
     grain.checked = part ? part.grainRotated : Boolean(original.rotatedGrain?.includes('panel'));
@@ -100,7 +111,7 @@ export function setupBasicBoardDialog(dialog) {
     for (const name of fields) field(name).value = displayLength(original.dimensions[name]);
     if (part) thicknessInput.value = displayLength(part.thickness ?? part.inheritedThickness);
     boolean.load(original.booleanMachining, sources, fittedOperations);
-    machining.load(original.machining);
+    machining.load(original.machining, readOnly);
     report();
     dialog.showModal();
   };

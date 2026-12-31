@@ -1,10 +1,12 @@
 import { displayLength, formatLength, modelLength, readLength } from './display-units.js';
 import { boardMachining, machiningNames, operationOutlines, operationError, rectanglePoints } from './board-machining.mjs';
 
+import { mergeRunnerOperations } from './runner-machining.mjs';
+
 const svgNs = 'http://www.w3.org/2000/svg';
 const pathData = (ring, project, close = true) => 'M' + ring.map(vertex => project(vertex).join(' ')).join(' L') + (close ? ' Z' : '');
 
-export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
+export function setupBoardMachining(dialog, readDimensions, booleanOutline, readAutomatic = () => []) {
   const panel = dialog.querySelector('.board-machining');
   const find = name => panel.querySelector('[data-' + name + ']');
   const face = find('machining-face'), shape = find('machining-type'), mode = find('machining-mode');
@@ -15,7 +17,8 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
   const values = Object.fromEntries([...edit.querySelectorAll('[data-machining-value]')]
     .map(input => [input.dataset.machiningValue, input]));
   const groups = [...edit.querySelectorAll('[data-machining-group]')];
-  let operations = [], active, previousFace = 'A', renderedSurface;
+  // Only manual operations are editable and returned by values().
+  let operations = [], active, previousFace = 'A', renderedSurface, readOnly = false;
 
   function report(message = '') {
     error.textContent = message;
@@ -68,10 +71,11 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
     parent.append(path);
   }
 
-  function renderSurface(dimensions, transform) {
+  function renderSurface(dimensions, transform, automatic) {
     const key = [dimensions.length, dimensions.width, dimensions.thickness, face.value, active?.index].join('/');
-    if (renderedSurface?.key === key && renderedSurface.operations === operations) return;
-    renderedSurface = { key, operations };
+    if (renderedSurface?.key === key && renderedSurface.operations === operations
+      && renderedSurface.automatic === automatic) return;
+    renderedSurface = { key, operations, automatic };
     const { length, width, thickness } = dimensions;
     const { left, top, length: screenLength, width: screenWidth, project } = transform;
     const stock = find('stock-clip');
@@ -79,7 +83,9 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
       stock.setAttribute(key, value);
     }
     let layers;
-    const saved = operations.filter((_, index) => index !== active?.index);
+    const saved = mergeRunnerOperations({
+      machining: operations.filter((_, index) => index !== active?.index)
+    }, automatic).machining;
     if (saved.length && [length, width, thickness].every(value => value > 0)) {
       try { ({ layers } = boardMachining(dimensions, saved)); }
       catch { /* Keep the editable outlines if the current dimensions cannot be rendered. */ }
@@ -109,13 +115,35 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
         });
       }
     });
+    automatic.filter(op => op.face === face.value).forEach((op, index) => {
+      for (const ring of operationOutlines(op)) {
+        drawPath(targets, pathData(ring, project), {
+          fill: '#316985', stroke: '#70f5d0', 'stroke-width': 1, 'pointer-events': 'none'
+        });
+      }
+      // A screen-sized crosshair identifies the true centre of each hole.
+      const [x, y] = project(op.center);
+      drawPath(targets, `M${x - 4} ${y} H${x + 4} M${x} ${y - 4} V${y + 4}`, {
+        fill: 'none', stroke: '#70f5d0', 'stroke-width': 1, 'pointer-events': 'none'
+      });
+      const label = document.createElementNS(svgNs, 'text');
+      label.setAttribute('x', x + 5);
+      label.setAttribute('y', y - 5);
+      label.setAttribute('fill', '#70f5d0');
+      label.setAttribute('font-size', '10');
+      label.setAttribute('pointer-events', 'none');
+      label.textContent = String(index + 1);
+      targets.append(label);
+    });
   }
 
   function renderPreview() {
     const dimensions = readDimensions();
+    const automatic = readAutomatic();
     const transform = previewTransform(dimensions);
     const { project } = transform;
-    renderSurface(dimensions, transform);
+    renderSurface(dimensions, transform, automatic);
+    refreshList(automatic, dimensions);
     const rings = booleanOutline(dimensions, operations);
     const path = rings?.map(ring => pathData(ring, project)).join('') ?? '';
     outline.setAttribute('d', path);
@@ -151,6 +179,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
     }
 
     const hint = !active ? 'Zielona kropka oznacza X = 0, Z = 0 na obu stronach.'
+      + (automatic.length ? ' Turkusowe krzyżyki: środki automatycznych nawiertów GTV. X od tyłu płyty, Z od dołu.' : '')
       : active.type === 'groove' ? (active.next === 'start' ? 'Wskaż początek rowka.' : 'Wskaż koniec rowka.')
       : active.type === 'polygon' ? (active.closed ? 'Obrys jest zamknięty.' : 'Wskaż kolejne punkty obrysu.')
       : active.type === 'circle' ? 'Wskaż środek otworu.' : 'Wskaż narożnik wycięcia.';
@@ -181,8 +210,13 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
     find('machining-z').textContent = location + ' Z';
   }
 
-  function refreshList() {
+  function refreshList(automatic, dimensions) {
     list.replaceChildren();
+    for (const option of face.options) {
+      const count = automatic.filter(op => op.face === option.value).length;
+      option.textContent = automatic.length ? option.value + ' · GTV: ' + count
+        : option.value === 'A' ? 'A · góra' : 'B · spód';
+    }
     operations.forEach((operation, index) => {
       if (operation.face !== face.value) return;
       const row = document.createElement('li');
@@ -197,11 +231,19 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
       row.append(button);
       list.append(row);
     });
+    automatic.filter(op => op.face === face.value).forEach((op, index) => {
+      const row = document.createElement('li');
+      row.className = 'runner-machining-row';
+      row.textContent = 'GTV ' + (index + 1) + ' · Ø' + formatLength(op.diameter)
+        + ' · X: ' + formatLength(op.center[0]) + ' · Z: ' + formatLength(op.center[1])
+        + ' · od przodu: ' + formatLength(dimensions.length - op.center[0])
+        + ' · gł.: ' + formatLength(op.depth) + ' · automatyczna';
+      list.append(row);
+    });
   }
 
   function refresh() {
     refreshFields();
-    refreshList();
     renderPreview();
   }
 
@@ -211,7 +253,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
     const draft = operations.slice();
     draft[active.index] = operation;
     let message;
-    try { message = boardMachining(readDimensions(), draft).error; }
+    try { message = boardMachining(readDimensions(), mergeRunnerOperations({ machining: draft }, readAutomatic()).machining).error; }
     catch { message = 'Nie udało się obliczyć obróbki. Sprawdź wymiary oraz położenie wycięcia.'; }
     if (message) {
       report(message);
@@ -226,7 +268,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
   }
 
   function open(index, newType) {
-    if (active?.index === index && !newType) return;
+    if (readOnly || (active?.index === index && !newType)) return;
     if (!commit()) return;
     if (newType) index = operations.length;
     const operation = operations[index];
@@ -326,10 +368,12 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline) {
   });
 
   return {
-    load(saved) {
+    load(saved, viewOnly = false) {
       operations = saved?.slice() ?? [];
       active = null;
-      face.value = previousFace = 'A';
+      readOnly = viewOnly;
+      find('add-cut').hidden = find('add-groove').hidden = readOnly;
+      face.value = previousFace = readAutomatic()[0]?.face ?? 'A';
       report();
       refresh();
     },
