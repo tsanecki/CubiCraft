@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { antaroParts } from './antaro.mjs';
-import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, shelfPanels } from './project-data.mjs';
+import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { cabinetBoardGeometry } from './solid-machining.mjs';
 import { sceneNode } from './scene-nodes.js';
@@ -45,7 +45,7 @@ export function createCabinet(data) {
       if (material === front || material === backMaterial || /\/(back|front)$/.test(boardKey)) axis = 'z';
       else if (/^body\/(left|right)$|\/side\/(left|right)$/.test(boardKey)) axis = 'x';
       mesh.userData.board = { key: boardKey, axis: part?.axis ?? axis,
-        grainRotated: data.rotatedGrain?.includes(part?.key ?? boardKey) };
+        grainRotated: part?.grainRotated ?? data.rotatedGrain?.includes(part?.key ?? boardKey) };
     }
     if (outline) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges));
     parent.add(key ? sceneNode(mesh, key) : mesh);
@@ -141,7 +141,7 @@ export function createCabinet(data) {
     parent.add(sceneNode(line, key));
   }
 
-  function addEquipment(parent, key, items, bounds, itemPath) {
+  function addEquipment(parent, key, items, bounds, itemPath, divisionAxis) {
     const [item] = items;
     if (!item) return;
     if (item.type === 'shelves') {
@@ -150,6 +150,12 @@ export function createCabinet(data) {
         addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
           panel.width, item.thickness, panel.depth, panel.x, panel.y, panel.z);
       }
+    } else if (item.type === 'panel') {
+      const panel = interiorPanel(bounds, item, divisionAxis);
+      if (!panel) return;
+      const mesh = addBox(parent, key + '/panel', 'Płyta', board, ...panel.size, ...panel.center,
+        { axis: panel.axis, grainRotated: item.grainRotated });
+      Object.assign(mesh.userData.sceneNode, { itemPath, interiorPanel: true });
     } else if (item.type === 'tandem') {
       const parts = tandemParts(bounds, item);
       if (!parts) return;
@@ -173,7 +179,7 @@ export function createCabinet(data) {
         if (index < parts.length - 1) drawDivisionLine(division, key + '/line/' + index, part, item.axis);
         const cellKey = key + '/cell/' + index;
         const cell = addGroup(division, cellKey, 'Część ' + (index + 1));
-        addEquipment(cell, cellKey + '/item', item.cells[index], part, [...itemPath, index]);
+        addEquipment(cell, cellKey + '/item', item.cells[index], part, [...itemPath, index], item.axis);
       });
     }
   }

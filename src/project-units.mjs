@@ -28,6 +28,7 @@ function convertObjects(objects, unit, reading) {
     switch (item?.type) {
       case 'division': return mapFields(item, { sizes: vector, margins: records, cells: arrayOf(arrayOf(interiorItem)) });
       case 'shelves': return mapFields(item, { thickness: cm, sideClearance: cm, gaps: vector });
+      case 'panel': return mapFields(item, { thickness: cm, offset: cm });
       case 'tandem': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm });
       case 'antaro': return mapFields(item, { nominalLength: mm });
       default: return item;

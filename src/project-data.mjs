@@ -33,7 +33,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -234,6 +234,12 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 33 && Object.hasOwn(cabinet, 'bodyBoards')) {
         throw new Error('Edycja płyt korpusu wymaga formatu CUBI 33.');
+      }
+      if (archiveVersion < 47 && hasInteriorPanel(cabinet.interior?.items)) {
+        throw new Error('Płyta we wnętrzu wymaga formatu CUBI 47.');
+      }
+      if (archiveVersion === 47 && hasInteriorPanel(cabinet.interior?.items, true)) {
+        cabinet = { ...cabinet, interior: { ...cabinet.interior, items: upgradeDividedPanels(cabinet.interior.items) } };
       }
       if (archiveVersion < 34 && Object.hasOwn(cabinet, 'frontBoards')) {
         throw new Error('Edycja pojedynczych frontów wymaga formatu CUBI 34.');
@@ -687,6 +693,49 @@ export function shelfPanels(bounds, item) {
   });
 }
 
+export const interiorPanelAxes = Object.freeze({ horizontal: 'x', vertical: 'y', depth: 'z' });
+
+export function interiorPanel(bounds, item, divisionAxis) {
+  const fields = ['type', 'grainRotated'];
+  if (!divisionAxis) fields.push('axis', 'offset', 'thickness');
+  if (!hasFields(item, fields) || item.type !== 'panel' || typeof item.grainRotated !== 'boolean') return null;
+
+  const axis = divisionAxis ? interiorPanelAxes[divisionAxis] : item.axis;
+  const index = ['x', 'y', 'z'].indexOf(axis);
+  if (index < 0) return null;
+  const start = [bounds.left, bounds.bottom, bounds.front];
+  const end = [bounds.right, bounds.top, bounds.rear];
+  const size = end.map((value, i) => Math.abs(value - start[i]));
+  if (bounds.right <= bounds.left || bounds.top <= bounds.bottom || bounds.front <= bounds.rear) return null;
+  const center = end.map((value, i) => (start[i] + value) / 2);
+  if (divisionAxis) return { axis, size, center };
+  const { thickness, offset } = item;
+  if (!inRange(thickness, 0.1, 200) || !inRange(offset, 0, 2000) || offset + thickness > size[index] + 1e-8) return null;
+  center[index] = start[index] + Math.sign(end[index] - start[index]) * (offset + thickness / 2);
+  size[index] = thickness;
+  return { axis, size, center };
+}
+
+export function hasInteriorPanel(items, nestedOnly = false) {
+  return Array.isArray(items) && items.some(item => (!nestedOnly && item?.type === 'panel')
+    || (item?.type === 'division' && Array.isArray(item.cells) && item.cells.some(cell => hasInteriorPanel(cell))));
+}
+
+function upgradeDividedPanels(items, nested = false) {
+  if (!Array.isArray(items)) return items;
+  return items.map(item => {
+    if (item?.type === 'division' && Array.isArray(item.cells)) {
+      return { ...item, cells: item.cells.map(cell => upgradeDividedPanels(cell, true)) };
+    }
+    if (!nested || item?.type !== 'panel') return item;
+    if (!hasFields(item, ['type', 'grainRotated', 'thickness', 'offset'])
+      || !inRange(item.thickness, 0.1, 200) || !inRange(item.offset, 0, 2000)) {
+      throw new Error('Nieprawidłowa płyta w podziale w starszym projekcie.');
+    }
+    return { type: 'panel', grainRotated: item.grainRotated };
+  });
+}
+
 function validShelves(item) {
   if (item?.type !== 'shelves' || !inRange(item.thickness, 0.1, 200)
     || !inRange(item.sideClearance, 0, 2000)) return false;
@@ -747,16 +796,18 @@ function validHiddenParts(parts) {
 export function equipmentAt(cabinet, path) {
   let bounds = interiorBounds(cabinet);
   let [item] = cabinet.interior.items;
+  let divisionAxis;
   for (const index of path) {
+    divisionAxis = item.axis;
     bounds = divisionParts(bounds, item)[index];
     [item] = item.cells[index];
   }
-  return { item, bounds };
+  return { item, bounds, divisionAxis };
 }
 
 export function withEquipment(cabinet, path, updated) {
   function replace(items, depth) {
-    if (depth === path.length) return [updated];
+    if (depth === path.length) return updated === null ? [] : [updated];
     const [item] = items;
     const index = path[depth];
     const cells = item.cells.slice();
@@ -766,10 +817,14 @@ export function withEquipment(cabinet, path, updated) {
   return { ...cabinet, interior: { ...cabinet.interior, items: replace(cabinet.interior.items, 0) } };
 }
 
-export function interiorItemsError(items, space) {
+export function interiorItemsError(items, space, divisionAxis) {
   if (!Array.isArray(items) || items.length > 1) return 'W każdej przestrzeni można dodać jeden element wyposażenia.';
   if (!items.length) return '';
   const [item] = items;
+  if (item?.type === 'panel') {
+    if (interiorPanel(space, item, divisionAxis)) return '';
+    return divisionAxis ? 'Nieprawidłowa płyta w części podziału.' : 'Płyta musi mieścić się w dostępnej przestrzeni. Sprawdź położenie i grubość.';
+  }
   if (item?.type === 'tandem') {
     if (!hasFields(item, ['type', 'height', 'nominalLength', 'thickness']) || !tandemFits(space, item)) {
       return 'Szuflada TANDEM nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
@@ -803,7 +858,7 @@ export function interiorItemsError(items, space) {
     return 'Po odjęciu marginesów części muszą mieć dodatnie wymiary, a ich rozmiary muszą wypełnić przestrzeń podziału.';
   }
   for (const [index, part] of parts.entries()) {
-    const error = interiorItemsError(item.cells[index], part);
+    const error = interiorItemsError(item.cells[index], part, item.axis);
     if (error) return 'Część ' + (index + 1) + '. ' + error;
   }
   return '';

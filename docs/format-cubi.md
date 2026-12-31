@@ -131,7 +131,7 @@ Przy plecach wewnętrznych tylna trawersa każdego wieńca zaczyna się na wewn�
 
 **Wnętrze.** `interior.margins` zawiera sześć nieujemnych odległości `top`, `bottom`, `left`, `right`, `front` i `rear`. Zmniejszają one przestrzeń netto wewnątrz boków i wieńców, za przednią krawędzią korpusu i przed wewnętrzną powierzchnią pleców. Plecy wewnętrzne zmniejszają głębokość netto o swoją grubość. Górna i dolna granica wynikają z wieńców lub trawers wchodzących w zakres głębokości wyposażenia.
 
-`interior.items` jest tablicą wyposażenia. Jedna przestrzeń mieści co najwyżej jeden zestaw półek `"shelves"` albo jeden podział `"division"`. Półki zajmują dostępną szerokość i głębokość. Pole `thickness` określa ich wspólną grubość od 0,1 do 200 cm. Dane zestawu zależą od trybu:
+`interior.items` jest tablicą wyposażenia. Jedna przestrzeń mieści co najwyżej jeden wpis, np. zestaw półek `"shelves"`, podział `"division"` albo płytę `"panel"`. Półki zajmują dostępną szerokość i głębokość. Pole `thickness` określa ich wspólną grubość od 0,1 do 200 cm. Dane zestawu zależą od trybu:
 
 - `{ "type": "shelves", "mode": "equal", "count": 1, "thickness": 1.8 }` dzieli wolną wysokość na `count + 1` równych prześwitów po odjęciu grubości wszystkich półek.
 - `{ "type": "shelves", "mode": "manual", "gaps": [10, "*", "*"], "thickness": 1.8 }` opisuje prześwity od dołu do góry, z odstępem pod pierwszą i nad ostatnią półką. Liczba półek to liczba prześwitów pomniejszona o jeden. Wszystkie gwiazdki dostają równą część miejsca, które zostaje po odjęciu grubości półek i stałych odstępów. Wymiary w oknie edycji podaje się w mm, a w pliku zapisuje w cm.
@@ -139,6 +139,8 @@ Przy plecach wewnętrznych tylna trawersa każdego wieńca zaczyna się na wewn�
 Podział `"division"` pomniejsza przydzieloną przestrzeń o sześć `margins` i dzieli ją wzdłuż `axis`. Wartość `"horizontal"` oznacza podział od lewej do prawej, `"vertical"` od góry do dołu, a `"depth"` od frontu do tyłu. Tryb `"equal"` wymaga pola `count` z liczbą równych części. Tryb `"manual"` wymaga listy `sizes` ze stałymi wymiarami lub gwiazdkami dzielącymi pozostałe miejsce po równo. Podział ma co najmniej dwie części. Tablica `cells` zawiera po jednej tablicy wyposażenia na część, w kolejności zgodnej z osią. Pusta część ma wartość `[]`. Każda część może zawierać półki lub kolejny podział. Granice podziału mają zerową grubość i są wyświetlane jako półprzezroczyste przerywane linie.
 
 **Projekty w wersji 8.** Półki przyjmują dotychczasową grubość płyty korpusu jako domyślną wartość `thickness`.
+
+**Płyta we wnętrzu.** Płyta umieszczona bezpośrednio we wnętrzu (CUBI 47) ma pola `axis`, `offset`, `thickness` i `grainRotated`. W podziale (CUBI 48) płyta zajmuje całą wybraną część. Zapisuje `grainRotated`, a grubość i położenie wynikają z granic części. Kierunek `horizontal` wyznacza grubość na osi X, `vertical` na osi Y, a `depth` na osi Z. Podczas otwierania CUBI 47 z płytą w podziale zastępowane są jej stare wartości grubości i odsunięcia.
 
 **Projekty w wersjach 2–7.** Wnętrza są odczytywane bez wyposażenia i z zerowymi marginesami wewnętrznymi.
 

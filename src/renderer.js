@@ -95,6 +95,7 @@ function initialize() {
   const showOpening = setupWallOpeningDialog(openingDialog, saveOpening, () => objectTree.focus(selectedObject));
   const cabinetDialog = byId('cabinetModal');
   const shelfDialog = byId('cabinetShelfModal');
+  const interiorPanelDialog = byId('interiorPanelModal');
   const countertopDialog = byId('countertopModal');
   const showCountertopDialog = setupCountertopDialog(countertopDialog);
   const basicBoardDialog = byId('basicBoardModal');
@@ -110,7 +111,7 @@ function initialize() {
   const wallPlacementDialog = byId('wallPlacementModal');
   const plinthPickHint = byId('plinthPickHint');
   const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
-  const editEquipment = setupEquipmentDialogs(shelfDialog);
+  const editEquipment = setupEquipmentDialogs(shelfDialog, interiorPanelDialog);
   const objectTree = setupObjectTree(byId('objectTree'), {
     assign: setObjectMaterial,
     select(object, { range, toggle, shift }) {
@@ -931,6 +932,15 @@ function initialize() {
       if (problem) window.alert(problem);
       return !problem;
     }
+    const node = selectedObject.userData?.sceneNode;
+    if (selectedCabinet && node?.interiorPanel) {
+      const { key, itemPath } = node;
+      const cuts = new Set(boardFittings(selectedCabinet, key).map(({ index }) => index));
+      const data = withEquipment(sceneItemData(selectedCabinet), itemPath, null);
+      const error = replaceCabinet(selectedCabinet, data, editedBoardFittings(selectedCabinet, key, cuts));
+      if (error) window.alert(error);
+      return !error;
+    }
     const root = sceneRoot(selectedObject);
     if (collective) {
       rotationTool.select(null);
@@ -1337,7 +1347,8 @@ function initialize() {
 
   function editorsOpen() {
     return copyDialog.open || openingDialog.open || settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
-      || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open || shelfDialog.open || plinthDialog.open
+      || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open
+      || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open
       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
@@ -1444,11 +1455,12 @@ function initialize() {
     const root = sceneRoot(object);
     if (externalObjects.some(({ group }) => group === root)) return null;
     for (let node = object; node && node !== scene; node = node.parent) {
+      const properties = node.userData.sceneNode;
+      if (properties?.itemPath) return properties;
       const boardKey = node.userData.board?.key;
       if (boardKey && /^(?:interior|segments)\//.test(boardKey)) return { grainBoard: boardKey };
-      const properties = node.userData.sceneNode;
       if (node === root && plinths.some(({ group }) => group === root)) return null;
-      if (properties?.cabinetBoard || properties?.itemPath || properties?.section || properties?.wallOpeningId || properties?.wallId || properties?.key === 'root') {
+      if (properties?.cabinetBoard || properties?.section || properties?.wallOpeningId || properties?.wallId || properties?.key === 'root') {
         return properties;
       }
     }
@@ -1511,10 +1523,10 @@ function initialize() {
     }
     inspectObject(object);
     const data = sceneItemData(cabinet);
-    const { item, bounds } = equipmentAt(data, target.itemPath);
+    const { item, bounds, divisionAxis } = equipmentAt(data, target.itemPath);
     editEquipment(item.type, item, bounds, data.boardThickness, (updated) => {
       replaceCabinet(cabinet, withEquipment(data, target.itemPath, updated));
-    });
+    }, divisionAxis);
   }
 
   // New items are initially unrotated. Existing items may be rotated:
@@ -1672,6 +1684,7 @@ function initialize() {
     }
     dialog.close();
     shelfDialog.close();
+    interiorPanelDialog.close();
     for (const editor of nestedCabinetDialogs().reverse()) editor.close();
     cabinetDialog.close();
     countertopDialog.close();
@@ -1756,6 +1769,7 @@ function initialize() {
       externalObjectDialog.inert = true;
       plinthDialog.inert = true;
       shelfDialog.inert = true;
+      interiorPanelDialog.inert = true;
       const editors = [...nestedCabinetDialogs(),
         ...document.querySelectorAll('#settingsModal[open], #openingModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], dialog[data-material-editor][open]')];
       for (const editor of editors) editor.inert = true;
@@ -1764,6 +1778,7 @@ function initialize() {
       } finally {
         for (const editor of editors) editor.inert = false;
         shelfDialog.inert = false;
+        interiorPanelDialog.inert = false;
         cabinetDialog.inert = false;
         countertopDialog.inert = false;
         basicBoardDialog.inert = false;

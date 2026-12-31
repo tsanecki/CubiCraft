@@ -1,5 +1,5 @@
 import { displayLength, formatLength, formatSize, readLength, readLengthList, writeLengthList } from './display-units.js';
-import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError } from './project-data.mjs';
+import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, interiorPanelAxes } from './project-data.mjs';
 import { showDivisionDialog } from './cabinet-division-dialog.js';
 import { showAntaroDialog } from './antaro-dialog.js';
 import { showTandemDialog } from './tandem-dialog.js';
@@ -9,10 +9,11 @@ export function describeItem(item) {
     if (item.type === 'tandem') return `TANDEM · ${formatSize([item.height, item.nominalLength], 'mm')} · płyta ${formatLength(item.thickness, 'mm')}`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${formatLength(item.nominalLength, 'mm')}`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
+    if (item.type === 'panel') return item.axis ? 'Płyta · ' + formatLength(item.thickness) : 'Płyta · grubość z podziału';
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
   }
 
-export function setupEquipmentDialogs(shelfDialog) {
+export function setupEquipmentDialogs(shelfDialog, panelDialog) {
   const shelfForm = shelfDialog.querySelector('form');
   const shelfError = shelfDialog.querySelector('#shelfError');
   const field = (name) => shelfForm.elements.namedItem(name);
@@ -21,6 +22,61 @@ export function setupEquipmentDialogs(shelfDialog) {
   function describeSpace(bounds) {
     const sizes = [bounds.right - bounds.left, bounds.top - bounds.bottom, bounds.front - bounds.rear];
     return 'Dostępna przestrzeń (szer. × wys. × gł.) ' + formatSize(sizes);
+  }
+
+  const panelForm = panelDialog.querySelector('form');
+  const panelField = name => panelForm.elements.namedItem(name);
+  const panelError = panelDialog.querySelector('[data-error]');
+
+  function updatePanelFields() {
+    const labels = { x: 'Odsunięcie od lewej krawędzi', y: 'Odsunięcie od dołu', z: 'Odsunięcie od przodu' };
+    panelDialog.querySelector('[data-panel-offset-label]').textContent = labels[panelField('axis').value];
+  }
+
+  panelForm.addEventListener('input', () => { panelError.hidden = true; updatePanelFields(); });
+  for (const button of panelDialog.querySelectorAll('[data-cancel]')) button.onclick = () => panelDialog.close();
+
+  function editPanel(item, bounds, boardThickness, onSave, divisionAxis) {
+    const divided = Boolean(divisionAxis);
+    const axis = divisionAxis ? interiorPanelAxes[divisionAxis] : item?.axis ?? 'x';
+    const spans = { x: bounds.right - bounds.left, y: bounds.top - bounds.bottom, z: bounds.front - bounds.rear };
+    const thickness = divided ? spans[axis] : item?.thickness ?? Math.min(boardThickness, spans[axis]);
+    panelField('axis').value = axis;
+    panelField('axis').disabled = divided;
+    panelDialog.querySelector('[data-panel-axis-label]').textContent = divided ? 'Orientacja z podziału' : 'Orientacja';
+    panelField('thickness').value = displayLength(divided ? Number(thickness.toFixed(8)) : thickness);
+    panelField('thickness').readOnly = divided;
+    panelDialog.querySelector('[data-panel-thickness-label]').textContent = divided ? 'Grubość z podziału' : 'Grubość';
+    panelField('offset').value = displayLength(item?.offset ?? (spans[axis] - thickness) / 2);
+    panelField('offset').disabled = divided;
+    panelField('offset').closest('label').hidden = divided;
+    panelField('grainRotated').checked = item?.grainRotated ?? false;
+    panelDialog.querySelector('h2').textContent = item ? 'Edytuj płytę' : 'Dodaj płytę';
+    panelDialog.querySelector('[data-net-size]').textContent = describeSpace(bounds);
+    panelError.hidden = true;
+    updatePanelFields();
+    panelForm.onsubmit = event => {
+      event.preventDefault();
+      if (!panelDialog.open || panelDialog.inert) return;
+      const result = {
+        type: 'panel', ...(!divided && {
+          axis: panelField('axis').value,
+          thickness: readLength(panelField('thickness')),
+          offset: readLength(panelField('offset'))
+        }),
+        grainRotated: panelField('grainRotated').checked
+      };
+      const error = interiorItemsError([result], bounds, divisionAxis);
+      if (error) {
+        panelError.textContent = error;
+        panelError.hidden = false;
+        return;
+      }
+      panelDialog.close();
+      onSave(result);
+    };
+    panelDialog.showModal();
+    panelField(divided ? 'grainRotated' : 'offset').focus();
   }
 
   function updateShelfFields() {
@@ -82,13 +138,14 @@ export function setupEquipmentDialogs(shelfDialog) {
     shelfDialog.querySelector('#' + id).addEventListener('click', () => shelfDialog.close());
   }
 
-  return function editEquipment(type, item, bounds, boardThickness, onSave) {
+  return function editEquipment(type, item, bounds, boardThickness, onSave, divisionAxis) {
+    if (type === 'panel') editPanel(item, bounds, boardThickness, onSave, divisionAxis);
     if (type === 'tandem') showTandemDialog(item, bounds, describeSpace, onSave);
     if (type === 'antaro') showAntaroDialog(item, bounds, describeSpace, onSave);
     if (type === 'shelves') editShelves(item, bounds, boardThickness, onSave);
     if (type === 'division') {
-      const openChild = (childType, child, childBounds, saveChild) =>
-        editEquipment(childType, child, childBounds, boardThickness, saveChild);
+      const openChild = (childType, child, childBounds, saveChild, childDivisionAxis) =>
+        editEquipment(childType, child, childBounds, boardThickness, saveChild, childDivisionAxis);
       showDivisionDialog(item, bounds, { editEquipment: openChild, describeItem, describeSpace, onSave });
     }
   };

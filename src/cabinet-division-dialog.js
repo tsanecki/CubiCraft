@@ -78,7 +78,8 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
   function openCell(existing) {
     if (dialog.inert) return;
     if (!form.reportValidity()) return;
-    const parts = divisionParts(bounds, readSettings());
+    const settings = readSettings();
+    const parts = divisionParts(bounds, settings);
     const index = picker.selectedIndex;
     if (!parts?.[index]) {
       report('Najpierw ustaw podział, który mieści się w dostępnej przestrzeni.');
@@ -90,7 +91,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
       report();
       render();
       find('edit').focus();
-    });
+    }, settings.axis);
   }
 
   picker.addEventListener('change', renderCell);
