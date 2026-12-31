@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
+import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, mergeRunnerOperations } from './runner-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
@@ -54,9 +55,12 @@ export function createCabinet(data) {
     return mesh;
   }
 
+  const runnerDrawers = collectRunnerDrawers(data.interior.items, interiorBounds(data), divisionParts);
+
   function addCabinetBoard(part, parent, key, material = board) {
     const { name, profiles } = part;
-    const operations = material === front ? data.frontBoards?.[part.key] : data.bodyBoards?.[part.key];
+    const manual = material === front ? data.frontBoards?.[part.key] : data.bodyBoards?.[part.key];
+    const operations = mergeRunnerOperations(manual, part.runnerMachining);
     if (part.backGroove || operations?.machining?.length || operations?.booleanMachining?.length) {
       const stock = cabinetBoardStock(part);
       const geometry = cabinetBoardGeometry(part, operations, stock);
@@ -102,6 +106,10 @@ export function createCabinet(data) {
   try {
     for (const part of bodyParts.filter(part => part.axis === 'x')) {
       const side = addGroup(body, part.sceneKey, part.name, { section: 'layout', cabinetBoard: part.key });
+      const { frame, size } = cabinetBoardStock(part);
+      const { x, y, z } = new THREE.Vector3().setFromMatrixPosition(frame);
+      part.runnerMachining = supportRunnerOperations({ left: x, right: x + size.x,
+        bottom: y - size.y / 2, top: y + size.y / 2, rear: z - size.z / 2, front: z + size.z / 2 }, runnerDrawers);
       addCabinetBoard(part, side, null);
     }
 
@@ -150,6 +158,19 @@ export function createCabinet(data) {
     parent.add(sceneNode(line, key));
   }
 
+  function addRunnerBoard(parent, key, name, part, operations) {
+    const stock = sideStock(part);
+    const { left, right, bottom, top, rear, front } = stock;
+    const descriptor = { key, name, axis: 'x', grainRotated: part.grainRotated,
+      profiles: [{ points: [[left,bottom], [right,bottom], [right,top], [left,top]], start: rear, end: front }] };
+    const geometryStock = cabinetBoardStock(descriptor);
+    const geometry = cabinetBoardGeometry(descriptor, { machining: operations }, geometryStock);
+    const mesh = addMesh(parent, key, name, board, geometry, 0, 0, 0, true, descriptor);
+    mesh.userData.board.stockSize = geometryStock.size;
+    mesh.userData.board.runnerMachining = operations;
+    return mesh;
+  }
+
   function addEquipment(parent, key, items, bounds, itemPath, divisionAxis) {
     const [item] = items;
     if (!item) return;
@@ -162,8 +183,11 @@ export function createCabinet(data) {
     } else if (item.type === 'panel') {
       const panel = interiorPanel(bounds, item, divisionAxis);
       if (!panel) return;
-      const mesh = addBox(parent, key + '/panel', 'Płyta', board, ...panel.size, ...panel.center,
-        { axis: panel.axis, grainRotated: item.grainRotated });
+      const operations = panel.axis === 'x' ? supportRunnerOperations(sideStock(panel), runnerDrawers) : [];
+      const mesh = operations.length
+        ? addRunnerBoard(parent, key + '/panel', 'Płyta', { ...panel, grainRotated: item.grainRotated }, operations)
+        : addBox(parent, key + '/panel', 'Płyta', board, ...panel.size, ...panel.center,
+          { axis: panel.axis, grainRotated: item.grainRotated });
       Object.assign(mesh.userData.sceneNode, { itemPath, interiorPanel: true });
     } else if (item.type === 'tandem' || item.type === 'ballBearing') {
       const isTandem = item.type === 'tandem';
@@ -177,6 +201,11 @@ export function createCabinet(data) {
           const [depth, diameter] = part.size;
           const geometry = new THREE.CylinderGeometry(diameter / 2, diameter / 2, depth, 16).rotateZ(Math.PI / 2);
           addMesh(drawer, key + '/' + part.key, part.name, materials.steel, geometry, ...part.center);
+        } else if (!isTandem && part.material === 'board' && part.key.startsWith('side/')) {
+          const face = part.key.endsWith('/left') ? 'B' : 'A';
+          const operations = runnerBoardOperations(runnerPoints(bounds, item, 'drawer'), sideStock(part), face);
+          if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
+          else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {
           addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
         }
