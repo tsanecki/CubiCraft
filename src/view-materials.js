@@ -108,7 +108,7 @@ function finish(mesh, textured, surface, opaque, wallsXray) {
   }
   material.color.copy(surface?.color ?? mesh.material.color);
   if (material.isMeshStandardMaterial) material.roughness = surface?.roughness ?? mesh.material.roughness;
-  material.opacity = surface?.opacity ?? (wall || opaque ? 1 : mesh.material.opacity);
+  material.opacity = surface?.opacity ?? (wall || (opaque && !mesh.userData.glazing) ? 1 : mesh.material.opacity);
   if (xray) material.opacity = Math.min(material.opacity, mesh.material.opacity);
   material.transparent = material.opacity < 1;
   material.depthWrite = !material.transparent;
@@ -157,7 +157,10 @@ export function displayScene(source, view, room, lookup = viewFinish) {
   const photo = view.detail === 'photo';
   const textured = photo || view.detail === 'texture';
   const objects = [];
-  const walls = new Map(room?.walls.map(wall => [wall.mesh, wall]));
+  const excluded = new Set();
+  for (const wall of room?.walls ?? []) {
+    if (!shownWall(view, wall)) wall.mesh.traverse(node => excluded.add(node));
+  }
   source.updateMatrixWorld(true);
   source.traverseVisible(object => {
     if (object.isLight) {
@@ -165,8 +168,8 @@ export function displayScene(source, view, room, lookup = viewFinish) {
       return;
     }
     if (!object.isMesh || !object.geometry.getAttribute('position')?.count) return;
-    const wall = walls.get(object);
-    if (wall && !shownWall(view, wall)) return;
+    if (excluded.has(object)) return;
+    const wall = object.userData.sceneNode?.wallId;
     const slot = textured ? surfaceSlot(object) : null;
     const id = !wire && inheritedMaterial(object);
     const showTexture = textured || Boolean(wall && id);

@@ -8,7 +8,9 @@ export function acceptsMaterial(object, record) {
 
 export function inheritedMaterial(object) {
   for (let node = object; node; node = node.parent) {
+    if (node.userData.glazing) return null;
     if (node.userData.materialId) return node.userData.materialId;
+    if (node.userData.sceneNode?.wallOpeningId) break;
   }
   return null;
 }
@@ -20,7 +22,10 @@ export function assignMaterial(object, id) {
     delete object.userData.materialId;
     return;
   }
-  object.traverse(child => { delete child.userData.materialId; });
+  object.traverse(child => {
+    // Frames have their own finish, independent of the surrounding wall.
+    if (!child.userData.sceneNode?.wallOpeningId) delete child.userData.materialId;
+  });
   object.userData.materialId = id;
 }
 

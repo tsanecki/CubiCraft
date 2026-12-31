@@ -167,10 +167,10 @@ async function writeProject(filePath, objects, unit) {
   const version = wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
     : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
   const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
-  validateProject(project);
+  const normalized = validateProject(project);
   const json = Buffer.from(JSON.stringify(project, null, 2) + '\n', 'utf8');
   if (json.length > maxJsonBytes) throw new Error('Dane projektu przekraczają limit 256 KiB.');
-  await checkMachining(records);
+  await checkMachining(normalized);
   const archive = zipSync({ [projectEntry]: json, ...assets });
   const tempPath = path.join(path.dirname(filePath), `.cubicraft-${randomUUID()}.tmp`);
   const file = await open(tempPath, 'wx');

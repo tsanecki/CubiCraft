@@ -1,3 +1,4 @@
+import { fixedLength } from './length-units.mjs';
 import { lengthUnit } from './display-units.js';
 import { dimensionInView, dimensionLabel, makeAngle, makeDimension, validAngleArm, validDimension } from './dimension-data.mjs';
 import { dimensionAt, drawAngle, drawDimension, svgNode } from './dimension-drawing.js';
@@ -283,7 +284,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse, historyDepth 
 
   function offsetSeriesItem(item, { view, cursor }) {
     const projection = dimensionProjection(view, item);
-    if (projection) item.offsetCm = offsetAt(projection, cursor);
+    if (projection) item.offsetCm = fixedLength(offsetAt(projection, cursor));
   }
 
   function placeSeries(view, event) {
@@ -309,7 +310,7 @@ export function setupDimensions({ scene, getRoom, changed, canUse, historyDepth 
     // A snapped point can be several pixels away from the actual click.
     if (atPlacementClick(view, event)) return true;
     placementClick = null;
-    pending.offsetCm = offsetAt(p, cursor);
+    pending.offsetCm = fixedLength(offsetAt(p, cursor));
     for (const pane of layers.keys()) drawPreview(pane);
     return true;
   }
@@ -340,7 +341,10 @@ export function setupDimensions({ scene, getRoom, changed, canUse, historyDepth 
   function pick(view, event) {
     const rect = view.canvas.getBoundingClientRect();
     const meshes = [], lines = [];
-    const hidden = new Set(getRoom()?.walls.filter(w => !view.shows(w)).map(w => w.mesh));
+    const hidden = new Set();
+    for (const wall of getRoom()?.walls ?? []) {
+      if (!view.shows(wall)) wall.mesh.traverse(node => hidden.add(node));
+    }
     scene.updateMatrixWorld(true);
     scene.traverseVisible(node => {
       if (node.isMesh && !hidden.has(node)) meshes.push(node);

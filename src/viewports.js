@@ -204,6 +204,7 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
     try {
       if (!isPhoto) renderer.render(tools.annotations, view.camera);
       if (view.active) renderer.render(tools.gizmos, view.camera);
+      if (tools.preview.children.length) renderer.render(tools.preview, view.camera);
     } finally {
       renderer.autoClear = true;
     }
@@ -280,6 +281,7 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
   }
   requestAnimationFrame(animate);
   return {
+    get active() { return active; },
     setWallsXray(enabled) {
       wallsXray = enabled;
       for (const pane of views) {

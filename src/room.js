@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { wallCamera } from './view-cameras.mjs';
 import { outlineArea, outlineBounds, outlineWall, outlineWallId } from './room-outline.mjs';
-import { sceneNode } from './scene-nodes.js';
+import { wallGeometryWithOpenings } from './solid-machining.mjs';
+import { createWallOpening, wallOpeningFrame } from './wall-opening-geometry.js';
+import { openingNames } from './wall-openings.mjs';
+import { disposeSceneObject, sceneNode } from './scene-nodes.js';
 
 const wallColor = 0xc3d2e4;
 const selectedWallColor = 0x65aef7;
@@ -26,7 +29,11 @@ function rectangularRoom({ length, width, height, wallThickness, floorThickness 
     innerFace: wall.alongX
       ? [[-length / 2, Math.sign(wall.z) * width / 2], [length / 2, Math.sign(wall.z) * width / 2]]
       : [[Math.sign(wall.x) * length / 2, -width / 2], [Math.sign(wall.x) * length / 2, width / 2]],
-    geometry: new THREE.BoxGeometry(wall.alongX ? wall.span : wallThickness, height,
+    footprint: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dz]) => [
+      wall.x + dx * (wall.alongX ? wall.span : wallThickness) / 2,
+      wall.z + dz * (wall.alongX ? wallThickness : wall.span) / 2
+    ]),
+    geometry: () => new THREE.BoxGeometry(wall.alongX ? wall.span : wallThickness, height,
       wall.alongX ? wallThickness : wall.span)
   }));
   return { floor, walls };
@@ -56,13 +63,13 @@ function polygonRoom({ height, wallThickness, floorThickness }, outline) {
       return {
         id: outlineWallId(i), name: 'Ściana ' + (i + 1), span, x, z, innerFace: [a, b],
         inward: new THREE.Vector3(-outward[0], 0, -outward[1]),
-        geometry: extrudedFootprint(shape, height).translate(-x, -height / 2, -z)
+        footprint: shape, geometry: () => extrudedFootprint(shape, height).translate(-x, -height / 2, -z)
       };
     })
   };
 }
 
-export function createRoom(dimensions, hiddenWalls = [], outline) {
+export function createRoom(dimensions, hiddenWalls = [], outline, wallOpenings = []) {
   const data = outline ? polygonRoom(dimensions, outline) : rectangularRoom(dimensions);
   const group = sceneNode(new THREE.Group(), 'root');
   group.name = 'Pomieszczenie';
@@ -71,7 +78,12 @@ export function createRoom(dimensions, hiddenWalls = [], outline) {
   floor.name = 'Podłoga';
   group.add(sceneNode(floor, 'floor', { section: 'room' }));
 
-  const walls = data.walls.map(({ id, name, span, x, z, geometry, inward, innerFace }) => {
+  const walls = data.walls.map(({ id, name, span, x, z, footprint, geometry: uncut, inward, innerFace }) => {
+    const frame = wallOpeningFrame(innerFace, inward);
+    const entries = wallOpenings.filter(entry => entry.wallId === id);
+    const geometry = entries.length
+      ? wallGeometryWithOpenings(footprint, dimensions.height, dimensions.wallThickness, { x, z }, frame, entries)
+      : uncut();
     const material = new THREE.MeshStandardMaterial({
       color: wallColor, roughness: 0.5, transparent: true, opacity: 0.5, depthWrite: false
     });
@@ -86,10 +98,16 @@ export function createRoom(dimensions, hiddenWalls = [], outline) {
     );
     mesh.add(edges);
     group.add(sceneNode(mesh, 'walls/' + id, { wallId: id, wallAlong: [-inward.z, inward.x] }));
-    return { id, name, span, mesh, inward, innerFace, camera: wallCamera(mesh, inward) };
+    const counts = {};
+    for (const entry of entries) {
+      counts[entry.type] = (counts[entry.type] ?? 0) + 1;
+      const label = openingNames[entry.type] + ' ' + counts[entry.type];
+      mesh.add(createWallOpening(entry, frame, mesh.position, dimensions.wallThickness, label));
+    }
+    return { id, name, span, mesh, inward, innerFace, frame, camera: wallCamera(mesh, inward) };
   });
 
-  return { dimensions, outline, group, walls };
+  return { dimensions, outline, group, walls, wallOpenings };
 }
 
 export function highlightWall(wall, selected) {
@@ -97,9 +115,5 @@ export function highlightWall(wall, selected) {
 }
 
 export function disposeRoom(room) {
-  room.group.removeFromParent();
-  room.group.traverse(({ geometry, material }) => {
-    geometry?.dispose();
-    material?.dispose();
-  });
+  disposeSceneObject(room);
 }

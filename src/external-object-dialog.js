@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { formatLength, formatSize, lengthUnit } from './display-units.js';
-import { convertLength } from './length-units.mjs';
+import { convertLength, fixedLength } from './length-units.mjs';
 import { externalObjectError, identityRotation, minExternalObjectSize, scenePositionLimit } from './scene-object-data.mjs';
 import { externalMesh, parseExternalObject } from './external-object.js';
 import { fitCamera, resizeProjection } from './view-cameras.mjs';
@@ -66,7 +66,7 @@ export function setupExternalObjectDialog(dialog) {
   function readSize() {
     const cmPerUnit = unit.value === 'file' ? convertLength(model.metersPerUnit, 'm', 'cm')
       : convertLength(1, unit.value, 'cm');
-    return model.span * cmPerUnit * scale.valueAsNumber;
+    return fixedLength(model.span * cmPerUnit * scale.valueAsNumber);
   }
 
   function update() {

@@ -5,7 +5,7 @@ import { externalAssetId } from './external-mesh-data.mjs';
 
 // Scene units are centimetres; rotations are unit quaternions.
 export const scenePositionLimit = 10000;
-export const minExternalObjectSize = 0.001;
+export const minExternalObjectSize = 0.01;
 export const maxPlinthSegment = 280;
 export const identityRotation = () => ({ x: 0, y: 0, z: 0, w: 1 });
 

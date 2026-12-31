@@ -11,7 +11,7 @@ export function showTandemDialog(item, bounds, describeSpace, onSave) {
     <p class="modal-intro" data-space></p>
     <form><fieldset><legend>Parametry skrzynki</legend><div class="cabinet-fields">
       <label>Grubość płyty <span data-length-unit>mm</span><select name="thickness" required autofocus></select></label>
-      <label>Wysokość skrzynki <span data-length-unit>mm</span><input name="height" type="number" step="any" required></label>
+      <label>Wysokość skrzynki <span data-length-unit>mm</span><input name="height" data-length="mm" type="number" step="any" required></label>
       <label class="cabinet-wide">Długość nominalna prowadnicy <select name="length" required></select></label>
     </div></fieldset><p class="modal-intro" data-info></p><p class="form-error" data-error role="alert" hidden></p>
     <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>

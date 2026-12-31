@@ -62,3 +62,40 @@ export function createWallOpening(opening, frame, wallPosition, thickness, name)
   }
   return group;
 }
+
+// Empty openings have no renderable mesh. Use the cut volume for picking and selection.
+export function openingBox({ width, height }, thickness) {
+  return new THREE.Box3(new THREE.Vector3(0, 0, -thickness), new THREE.Vector3(width, height, 0));
+}
+
+export function pickRoomPart(raycaster, room, shows) {
+  if (!room?.group.visible) return null;
+  const surfaces = [], groups = new Map();
+  let nearest = Infinity, result = null;
+  room.group.updateWorldMatrix(true, true);
+  const floor = room.group.children.find(node => node.userData.sceneNode?.key === 'floor');
+  if (floor?.visible) surfaces.push(floor);
+  for (const wall of room.walls) {
+    if (!wall.mesh.visible || !shows(wall)) continue;
+    surfaces.push(wall.mesh);
+    for (const group of wall.mesh.children) {
+      const id = group.userData.sceneNode?.wallOpeningId;
+      if (!id || !group.visible) continue;
+      group.traverseVisible(mesh => {
+        if (mesh.isMesh) {
+          surfaces.push(mesh);
+          groups.set(mesh, group);
+        }
+      });
+      const opening = room.wallOpenings.find(entry => entry.id === id);
+      const ray = raycaster.ray.clone().applyMatrix4(group.matrixWorld.clone().invert());
+      const point = ray.intersectBox(openingBox(opening, room.dimensions.wallThickness), new THREE.Vector3());
+      if (point && ray.origin.distanceTo(point) < nearest) {
+        nearest = ray.origin.distanceTo(point);
+        result = group;
+      }
+    }
+  }
+  const hit = raycaster.intersectObjects(surfaces, false)[0];
+  return hit && hit.distance < nearest ? groups.get(hit.object) ?? hit.object : result;
+}

@@ -588,3 +588,17 @@ button:disabled { opacity: .6; cursor: default; }
 #settingsModal .modal-actions { margin-top: 10px; }
 .style-actions { display: flex; gap: 8px; margin-bottom: 10px; }
 .style-actions select { min-width: 0; flex: 1; }
+
+.opening-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.opening-actions button { flex: 1; padding-inline: 6px; white-space: nowrap; }
+#copyModal { margin: auto 16px auto auto; width: min(270px, 95vw); padding: 18px; }
+#copyModal::backdrop { background: transparent; }
+#copyModal .panel-note { margin-bottom: 0; }
+.copy-arrows { display: flex; gap: 6px; margin: 14px 0; }
+.copy-arrows button { flex: 1; background: #263754; color: inherit; font-size: 20px; border-radius: 5px; padding: 6px; }
+.copy-arrows button:hover { background: #345275; }
+.copy-arrows [aria-pressed=true] { background: #2566ac; outline: 1px solid #8bc6ff; }
+#openingModal label span { float: none; }
+#copyModal .full, #openingPanel .full + .full { margin-top: 8px; }
+#openingPanel .dimension-card { grid-template-columns: repeat(2, 1fr); }
+#openingPanel .dimension-card div:first-child { grid-column: 1 / -1; }

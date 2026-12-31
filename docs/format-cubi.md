@@ -8,7 +8,7 @@ CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekomp
 
 ## Dane projektu
 
-CubiCraft zapisuje projekty w formacie 30 lub 31, zależnie od obecności importowanych obiektów. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
+CubiCraft dobiera wersję zapisu od 30 do 46 w zależności od użytych funkcji. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
 
 ```json
 {
@@ -20,6 +20,8 @@ CubiCraft zapisuje projekty w formacie 30 lub 31, zależnie od obecności import
   ]
 }
 ```
+
+Wymiary projektu, położenie obiektów i wymiary formatek mają dokładność 0,1 mm (0,01 cm lub 0,0001 m). Przy odczycie i zapisie pola długości są zaokrąglane do tej dokładności. Połówki kroku zaokrąglają się od zera. Obrót, wektory kierunku i punkty pomiarowe zachowują pełną precyzję, aby po wczytaniu projektu nie zmieniły się mierzone kąty i odległości.
 
 W CUBI 30 odsunięcie linii wymiarowej zapisuje się w polu `offset` w jednostce pliku. Wielkości stylu podane w pikselach, kwaterniony, liczniki i symbole katalogowe zachowują swoje znaczenie. Wersje 1–29 są odczytywane według ich pierwotnych schematów, których dotyczy poniższy opis zakresów w cm i mm.
 
@@ -89,7 +91,7 @@ Przykład archiwalny w wersji 9.
 | Pole | Typ | Znaczenie |
 |---|---|---|
 | `format` | string | Identyfikator formatu o wartości `"cubicraft"`. |
-| `version` | integer | Obsługiwane są wersje od `1` do `31`. |
+| `version` | integer | Obsługiwane są wersje od `1` do `46`. |
 | `unit` | string | Wymagana od wersji 30. Dopuszczalne wartości to `mm`, `cm` i `m`. |
 | `objects` | array | Lista obiektów. W wersji 1 zawiera co najwyżej jeden obiekt `"room"`. Wersje 2–9 dopuszczają dodatkowo dowolną liczbę obiektów `"cabinet"` mieszczącą się w limicie rozmiaru pliku. Pomieszczenie jest opcjonalne. |
 
@@ -202,3 +204,9 @@ Siatka znajduje się w osobnym wpisie `models/<assetId>.bin`. Identyfikator skł
 ### Obrót usłojenia
 
 CUBI 45 dodaje opcjonalne pole `rotatedGrain` w obiektach `cabinet`, `basicBoard`, `countertop` i `plinth`. Pole zawiera unikalne klucze płyt z usłojeniem obróconym o 90° względem kierunku domyślnego, np. `fronts/0`, `panel`, `board` lub `segments/0`. Obrót wpływa na mapowanie tekstury i kolejność wymiarów formatki w rozkroju.
+
+### Otwory, drzwi i okna
+
+CUBI 46 zapisuje elementy ścian w opcjonalnej tablicy `room.wallOpenings`. Po usunięciu ostatniego elementu zapis pomija to pole. Każdy element ma unikalne w pomieszczeniu `id`, identyfikator ściany `wallId`, typ `opening`, `door` lub `window` oraz cztery długości w jednostce pliku. Pole `offset` mierzy odległość od lewej krawędzi wewnętrznego lica ściany, `sill` odległość od podłogi, a `width` i `height` określają wymiary wycięcia. Elementy mogą się stykać, ale muszą mieścić się w ścianie i nie mogą na siebie nachodzić.
+
+Drzwi i okna mają dodatkowo pola `hinge` (`left` lub `right`) oraz `swing` (`in` lub `out`). Stronę określa się od środka pomieszczenia. Klucz w drzewie, w przypisaniach materiałów i w `hiddenParts` ma postać `walls/<wallId>/openings/<id>`. Geometrię ściany i skrzydeł aplikacja odtwarza z tych danych.

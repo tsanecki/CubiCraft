@@ -1,3 +1,4 @@
+import { fixedLength } from './length-units.mjs';
 import { Group, Vector3 } from 'three';
 import { scenePositionLimit } from './scene-object-data.mjs';
 
@@ -5,7 +6,10 @@ const axes = ['x', 'y', 'z'];
 const lowerLimit = axis => axis === 'y' ? 0 : -scenePositionLimit;
 
 export function writeItemPose(item) {
-  const { x, y, z } = item.group.position;
+  // The selection pivot is a calculated centroid, not a physical object.
+  const position = item.group.position;
+  if (!item.members) position.set(fixedLength(position.x), fixedLength(position.y), fixedLength(position.z));
+  const { x, y, z } = position;
   const { x: qx, y: qy, z: qz, w } = item.group.quaternion;
   item.data.position = { x, y, z };
   item.data.rotation = { x: qx, y: qy, z: qz, w };

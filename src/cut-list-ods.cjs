@@ -41,11 +41,10 @@ function archiveEntries(rows, unit) {
 }
 
 async function writeCutList(filePath, rows, unit = 'mm') {
-  const { convertLength, isLengthUnit } = await import('./length-units.mjs');
+  const { fixedLength, isLengthUnit } = await import('./length-units.mjs');
   if (!isLengthUnit(unit)) throw new Error('Nieprawidłowa jednostka rozkroju.');
   validateRows(rows);
-  const converted = unit === 'mm' ? rows
-    : rows.map(row => row.map((value, i) => i >= 2 && i <= 4 ? convertLength(value, 'mm', unit) : value));
+  const converted = rows.map(row => row.map((value, i) => i >= 2 && i <= 4 ? fixedLength(value, 'mm', unit) : value));
   // ODF requires mimetype to be the first entry and stored uncompressed.
   const { zipSync } = require('fflate');
   await writeFile(filePath, zipSync(archiveEntries(converted, unit)));

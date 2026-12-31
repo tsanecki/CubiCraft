@@ -1,3 +1,4 @@
+import { fixedLength, lengthDigits } from './length-units.mjs';
 export const dimensionDefaults = Object.freeze({
   unit: 'mm', showUnit: true, line: 'solid', extension: 'solid', width: 1.5, tip: 'filled', font: 14, side: 'above'
 });
@@ -68,7 +69,7 @@ export function validDimensionOverride(text) {
     && text === text.trim() && !/[\x00-\x1f\x7f]/.test(text);
 }
 
-const formats = new Map(Object.entries({ mm: 2, cm: 3, m: 5 }).map(([unit, digits]) =>
+const formats = new Map(Object.entries(lengthDigits).map(([unit, digits]) =>
   [unit, new Intl.NumberFormat('pl-PL', { maximumFractionDigits: digits })]));
 const degreeFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
 
@@ -77,7 +78,7 @@ export function dimensionLabel(item, unit, showUnit = true) {
     const degrees = angleRadians(item) * 180 / Math.PI;
     return degreeFormat.format(item.angle.exterior ? 360 - degrees : degrees) + (showUnit ? '°' : '');
   }
-  const value = lengthCm(item) * { mm: 10, cm: 1, m: 0.01 }[unit];
+  const value = fixedLength(lengthCm(item), 'cm', unit);
   const formatted = formats.get(unit).format(value);
   return showUnit ? formatted + ' ' + unit : formatted;
 }

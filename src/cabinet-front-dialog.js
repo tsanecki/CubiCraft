@@ -131,7 +131,7 @@ export function setupCabinetFront(dialog) {
     }
 
     function updateCells() {
-      const spans = readLengthList(sizes.value, data.sizes);
+      const spans = readLengthList(sizes.value);
       const valid = spans.every(span => span === '*' || (Number.isFinite(span) && span >= 0.001));
       sizes.setCustomValidity(valid ? '' : 'Podaj dodatnie wymiary pól w ' + lengthUnit() + ' lub gwiazdki, oddzielone przecinkami.');
       if (!valid) return;
@@ -154,7 +154,7 @@ export function setupCabinetFront(dialog) {
         }
       },
       read() {
-        const spans = readLengthList(sizes.value, data.sizes);
+        const spans = readLengthList(sizes.value);
         return {
           type: 'frontDivision', id: data.id, direction: direction.value, sizes: spans,
           gap: readLength(gap),

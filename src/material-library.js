@@ -85,8 +85,8 @@ function initializeMaterialLibrary(workspace,api) {
       </div>
       <p data-image-status class="modal-intro material-note" role="status"></p>
       <div class="cabinet-fields material-fields">
-        <label>Szerokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="widthMm" type="number" min="0.001" max="100000" step="any"></label>
-        <label>Wysokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="heightMm" type="number" min="0.001" max="100000" step="any"></label>
+        <label>Szerokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="widthMm" type="number" min="0.1" max="100000" step="any"></label>
+        <label>Wysokość tekstury <span data-length-unit>mm</span><input data-length="mm" name="heightMm" type="number" min="0.1" max="100000" step="any"></label>
       </div>
       <button type="button" data-reset-scale class="outline-button">Przywróć skalę domyślną</button>
       <p class="modal-intro material-note" data-scale-note></p>

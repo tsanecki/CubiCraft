@@ -280,7 +280,12 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     },
     focus(object) {
       for (const row of rows.values()) {
-        if (row.object === object) row.name.focus();
+        if (row.object !== object) continue;
+        for (let node = row.name.parentElement; node && node !== container; node = node.parentElement) {
+          if (node.hidden && node.tagName === 'UL') node.previousElementSibling.querySelector('.object-tree-disclosure').click();
+        }
+        anchor = row.name;
+        row.name.focus();
       }
     }
   };

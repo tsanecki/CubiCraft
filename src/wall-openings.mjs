@@ -1,3 +1,4 @@
+import { fixedLength } from './length-units.mjs';
 import { outlineWall, outlineWallId } from './room-outline.mjs';
 
 export const openingNames = Object.freeze({ opening: 'Otwór', door: 'Drzwi', window: 'Okno' });
@@ -19,10 +20,10 @@ export function wallOpeningSpan(dimensions, outline, wallId) {
 }
 
 export function defaultWallOpening(type, wallId, span, wallHeight) {
-  const width = Math.min(span, { opening: 80, door: 90, window: 120 }[type]);
+  const width = Math.min(fixedLength(span), { opening: 80, door: 90, window: 120 }[type]);
   const height = Math.min(wallHeight, { opening: 200, door: 210, window: 120 }[type]);
   const sill = type === 'window' ? Math.min(90, wallHeight - height) : 0;
-  return { type, wallId, offset: (span - width) / 2, sill, width, height,
+  return { type, wallId, offset: fixedLength((span - width) / 2), sill: fixedLength(sill), width, height,
     ...(type !== 'opening' && { hinge: 'left', swing: 'in' }) };
 }
 
@@ -41,7 +42,7 @@ export function wallOpeningError(opening, span, wallHeight, peers = []) {
   if (![offset, sill, width, height].every(Number.isFinite) || offset < 0 || sill < 0 || width < 0.1 || height < 0.1) {
     return 'Podaj poprawne położenie i wymiary.';
   }
-  if (offset + width > span + epsilon || sill + height > wallHeight + epsilon) return 'Element musi mieścić się w obrysie ściany.';
+  if (offset + width > fixedLength(span) + epsilon || sill + height > wallHeight + epsilon) return 'Element musi mieścić się w obrysie ściany.';
   if (peers.some(other => other.wallId === opening.wallId && other.id !== opening.id
     && offset + width > other.offset + epsilon && other.offset + other.width > offset + epsilon
     && sill + height > other.sill + epsilon && other.sill + other.height > sill + epsilon)) {

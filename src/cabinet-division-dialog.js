@@ -20,7 +20,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
   }
 
   function readSizes() {
-    return readLengthList(field('sizes').value, initial.sizes);
+    return readLengthList(field('sizes').value);
   }
 
   function readSettings() {

@@ -1,4 +1,4 @@
-import { convertLength, defaultLengthUnit, isLengthUnit } from './length-units.mjs';
+import { fixedLength, defaultLengthUnit, isLengthUnit, lengthDigits } from './length-units.mjs';
 
 const storageKey = 'cubicraft.length-unit';
 let unit = defaultLengthUnit;
@@ -7,12 +7,12 @@ try {
   if (isLengthUnit(saved)) unit = saved;
 } catch { /* The preference remains available for the session. */ }
 
-const formatters = Object.fromEntries(Object.entries({ mm: 3, cm: 4, m: 6 }).map(([name, digits]) =>
+const formatters = Object.fromEntries(Object.entries(lengthDigits).map(([name, digits]) =>
   [name, new Intl.NumberFormat('pl-PL', { maximumFractionDigits: digits })]));
 
 export const lengthUnit = () => unit;
-export const displayLength = (value, from = 'cm') => convertLength(value, from, unit);
-export const modelLength = (value, to = 'cm') => convertLength(value, unit, to);
+export const displayLength = (value, from = 'cm') => fixedLength(value, from, unit);
+export const modelLength = (value, to = 'cm') => fixedLength(value, unit, to);
 export const readLength = (input, to = 'cm') => modelLength(input.valueAsNumber, to);
 export const lengthNumber = (value, from = 'cm') => formatters[unit].format(displayLength(value, from));
 export const formatLength = (value, from = 'cm') => lengthNumber(value, from) + ' ' + unit;
@@ -22,13 +22,12 @@ export function writeLengthList(values) {
   return values.map(value => value === '*' ? value : displayLength(value)).join(',');
 }
 
-export function readLengthList(text, previous = []) {
-  return text.split(',').map((part, index) => {
+export function readLengthList(text) {
+  return text.split(',').map(part => {
     const token = part.trim();
     if (token === '*') return token;
     if (!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(token)) return NaN;
-    const value = Number(token);
-    return value === displayLength(previous[index]) ? previous[index] : modelLength(value);
+    return modelLength(Number(token));
   });
 }
 
@@ -38,6 +37,9 @@ export function syncLengthFields(root) {
   for (const label of root.querySelectorAll('[data-length-unit]')) label.textContent = unit;
   for (const input of root.querySelectorAll('[data-length]')) {
     if (!baseline.has(input)) {
+      input.addEventListener('change', () => {
+        if (Number.isFinite(input.valueAsNumber)) input.value = fixedLength(input.valueAsNumber, unit);
+      }, true);
       baseline.set(input, {
         unit: input.dataset.length,
         attributes: Object.fromEntries(['min', 'max', 'step', 'value'].flatMap(name => {
@@ -50,9 +52,9 @@ export function syncLengthFields(root) {
     if (original.applied === unit) continue;
     const current = input.value;
     for (const [name, value] of Object.entries(original.attributes)) {
-      input.setAttribute(name, convertLength(value, original.unit, unit));
+      input.setAttribute(name, fixedLength(value, original.unit, unit));
     }
-    input.value = current === '' ? '' : convertLength(Number(current), original.applied ?? original.unit, unit);
+    input.value = current === '' ? '' : fixedLength(Number(current), original.applied ?? original.unit, unit);
     original.applied = unit;
   }
   for (const input of root.querySelectorAll('[data-length-example]')) {

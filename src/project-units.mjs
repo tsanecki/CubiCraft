@@ -1,4 +1,4 @@
-import { convertLength } from './length-units.mjs';
+import { fixedLength, fixedSegments, convertLength } from './length-units.mjs';
 import { openingLengths } from './wall-openings.mjs';
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -14,13 +14,15 @@ function mapFields(value, fields) {
 }
 
 function convertObjects(objects, unit, reading) {
-  const convert = (value, native) => reading ? convertLength(value, unit, native) : convertLength(value, native, unit);
+  const convert = (value, native) => reading ? fixedLength(value, unit, native) : fixedLength(value, native, unit);
   const cm = value => convert(value, 'cm');
   const mm = value => convert(value, 'mm');
   const vector = arrayOf(cm);
   const records = value => isRecord(value)
     ? Object.fromEntries(Object.entries(value).map(([key, number]) => [key, cm(number)])) : value;
   const points = arrayOf(vector);
+  const segments = values => Array.isArray(values) && values.every(Number.isFinite)
+    ? fixedSegments(values, reading ? unit : 'cm', reading ? 'cm' : unit) : values;
   const frontDivision = item => mapFields(item, { sizes: vector, gap: cm, margins: records, cells: arrayOf(frontDivision) });
   const interiorItem = item => {
     switch (item?.type) {
@@ -60,9 +62,12 @@ function convertObjects(objects, unit, reading) {
       case 'basicShape':
       case 'countertop': return mapFields(item, common);
       case 'externalObject': return mapFields(item, { position: records, size: cm });
-      case 'plinth': return mapFields(item, { ...common, segments: vector });
+      case 'plinth': return mapFields(item, { ...common, segments });
       case 'dimension': {
-        const copy = mapFields(item, { a: vector, b: vector, angle: angle => mapFields(angle, { vertex: vector }) });
+        // Snapped endpoints describe the exact measured geometry. Rounding them
+        // independently would change oblique distances and angles on reload.
+        const anchor = arrayOf(value => reading ? convertLength(value, unit, 'cm') : convertLength(value, 'cm', unit));
+        const copy = mapFields(item, { a: anchor, b: anchor, angle: angle => mapFields(angle, { vertex: anchor }) });
         const from = reading ? 'offset' : 'offsetCm';
         const to = reading ? 'offsetCm' : 'offset';
         if (reading && Object.hasOwn(copy, 'offsetCm')) throw new Error('Zapisz odsunięcie wymiaru w jednostce pliku CUBI.');

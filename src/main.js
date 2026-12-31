@@ -112,11 +112,14 @@ function sendToRenderer(channel, ...args) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
 }
 
-function updateObjectMenu(canGroup, canUngroup, canPlaceOnWall) {
+function updateObjectMenu(canGroup, canUngroup, canPlaceOnWall, canCopy = false, canPaste = false) {
   const menu = Menu.getApplicationMenu();
   menu.getMenuItemById('group-objects').enabled = canGroup;
   menu.getMenuItemById('ungroup-objects').enabled = canUngroup;
   menu.getMenuItemById('place-on-wall').enabled = canPlaceOnWall;
+  menu.getMenuItemById('copy').enabled = canCopy;
+  menu.getMenuItemById('duplicate').enabled = canCopy;
+  menu.getMenuItemById('paste').enabled = canPaste;
 }
 
 function updateEditMenu(canUndo, canRedo) {
@@ -130,9 +133,9 @@ function fromProjectWindow(event) {
     && event.senderFrame === mainWindow.webContents.mainFrame;
 }
 
-ipcMain.on('object:menu-state', (event, canGroup, canUngroup, canPlaceOnWall) => {
+ipcMain.on('object:menu-state', (event, canGroup, canUngroup, canPlaceOnWall, canCopy, canPaste) => {
   if (!fromProjectWindow(event)) return;
-  updateObjectMenu(canGroup === true, canUngroup === true, canPlaceOnWall === true);
+  updateObjectMenu(canGroup === true, canUngroup === true, canPlaceOnWall === true, canCopy === true, canPaste === true);
 });
 
 ipcMain.on('edit:menu-state', (event, canUndo, canRedo) => {
@@ -369,7 +372,13 @@ function buildMenu() {
       { label: macMenu ? 'Powtórz (⇧⌘Z)' : 'Powtórz', id: 'redo-project',
         accelerator: macMenu ? undefined : 'CmdOrCtrl+Shift+Z', registerAccelerator: false,
         enabled: previous?.getMenuItemById('redo-project')?.enabled ?? false,
-        click: () => sendToRenderer('menu:redo') }
+        click: () => sendToRenderer('menu:redo') },
+      { type: 'separator' },
+      ...[['copy', 'Kopiuj', 'C'], ['paste', 'Wklej…', 'V'], ['duplicate', 'Duplikuj…', 'D']].map(([id, label, key]) => ({
+        id, label: macMenu ? label + ' (⌘' + key + ')' : label,
+        accelerator: macMenu ? undefined : 'CmdOrCtrl+' + key, registerAccelerator: false,
+        enabled: previous?.getMenuItemById(id)?.enabled ?? false, click: () => sendToRenderer('menu:' + id)
+      }))
     ] },
     {
       label: 'Wstaw',

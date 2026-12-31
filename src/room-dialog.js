@@ -1,3 +1,4 @@
+import { fixedLength } from './length-units.mjs';
 import { displayLength, readLength } from './display-units.js';
 import { appendRoomWall, closeRoomOutline, outlineBounds } from './room-outline.mjs';
 
@@ -82,7 +83,7 @@ export function setupRoomDialog(dialog, onSave) {
       return;
     }
     const last = draft.points.at(-1);
-    const end = last.map((value, i) => Math.round((value + direction[i] * length) * 1e8) / 1e8);
+    const end = last.map((value, i) => fixedLength(value + direction[i] * length));
     apply(appendRoomWall(draft.points, end));
   }
 
@@ -110,7 +111,8 @@ export function setupRoomDialog(dialog, onSave) {
     if (!dialog.open || dialog.inert || (isOutline() && !draft.closed)) return;
     const names = isOutline() ? dimensionNames : ['length', 'width', ...dimensionNames];
     const dimensions = Object.fromEntries(names.map(name => [name, readLength(field(name))]));
-    onSave({ dimensions, ...(isOutline() && { outline: draft.points }) });
+    const problem = onSave({ dimensions, ...(isOutline() && { outline: draft.points }) });
+    if (problem) return report(problem);
     dialog.close();
   });
   for (const id of ['closeModalButton', 'cancelModalButton']) {

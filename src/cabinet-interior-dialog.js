@@ -67,7 +67,7 @@ export function setupEquipmentDialogs(shelfDialog) {
     const sideClearance = readLength(field('sideClearance'));
     const mode = field('mode').value;
     const item = mode === 'manual'
-      ? { type: 'shelves', mode, thickness, sideClearance, gaps: readLengthList(field('gaps').value, existing?.gaps) }
+      ? { type: 'shelves', mode, thickness, sideClearance, gaps: readLengthList(field('gaps').value) }
       : { type: 'shelves', mode, thickness, sideClearance, count: field('count').valueAsNumber };
     const error = interiorItemsError([item], bounds);
     if (error) {

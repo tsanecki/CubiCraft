@@ -25,9 +25,7 @@ export function setupBasicBoardDialog(dialog) {
 
   function thicknessOverride() {
     if (!part || !override.checked) return undefined;
-    const value = thicknessInput.valueAsNumber;
-    const previous = part.thickness ?? part.inheritedThickness;
-    return value === displayLength(previous) ? previous : readLength(thicknessInput);
+    return readLength(thicknessInput);
   }
 
   function validate(data) {

@@ -147,8 +147,23 @@
             <span>Długość × wysokość × grubość</span>
             <div id="wallPanelSize"></div>
           </div>
+          <div class="opening-actions">
+            <button type="button" class="outline-button" data-opening="opening">+ Otwór</button>
+            <button type="button" class="outline-button" data-opening="door">+ Drzwi</button>
+            <button type="button" class="outline-button" data-opening="window">+ Okno</button>
+          </div>
           <button id="hideWallButton" class="outline-button full">Ukryj ścianę</button>
           <p class="panel-note">Aby pokazać ukrytą ścianę, wybierz ją z listy.</p>
+        </div>
+        <div id="openingPanel" class="hidden">
+          <button id="parentWallButton" class="outline-button full"></button>
+          <dl class="dimension-card">
+            <div><dt>Szer. × wys.</dt><dd id="openingSize"></dd></div>
+            <div><dt>Od lewej</dt><dd id="openingOffset"></dd></div>
+            <div><dt>Nad podłogą</dt><dd id="openingSill"></dd></div>
+          </dl>
+          <button id="editOpening" class="outline-button full">Edytuj element…</button>
+          <button id="duplicateOpening" class="outline-button full">Duplikuj · Ctrl+D</button>
         </div>
         <form id="selectionPositionForm" class="dimension-card cabinet-position hidden" aria-label="Pozycja zaznaczenia">
           <label for="selectionPositionX">X (<span data-length-unit>cm</span>)
@@ -337,6 +352,59 @@
         <div class="modal-actions">
           <button type="button" class="outline-button" data-cancel>Anuluj</button>
           <button type="submit" class="primary-button">Wstaw cokół</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="copyModal" class="modal" aria-labelledby="copyTitle">
+      <div class="modal-header">
+        <h2 id="copyTitle"></h2>
+        <button type="button" class="close-button" data-cancel aria-label="Anuluj (Esc)">×</button>
+      </div>
+      <div class="copy-arrows" role="group" aria-label="Kierunek kopii">
+        <button type="button" data-arrow="ArrowLeft" aria-label="W lewo">←</button>
+        <button type="button" data-arrow="ArrowUp" aria-label="W górę">↑</button>
+        <button type="button" data-arrow="ArrowDown" aria-label="W dół">↓</button>
+        <button type="button" data-arrow="ArrowRight" aria-label="W prawo" autofocus>→</button>
+      </div>
+      <label>Przesunięcie <span data-length-unit>cm</span>
+        <input type="number" step="any" data-length="cm" required>
+      </label>
+      <button type="button" class="outline-button full" data-adjoin>Dosuń do krawędzi</button>
+      <p class="form-error" data-error role="alert" hidden></p>
+      <button type="button" class="primary-button full" data-confirm>Wstaw · Enter</button>
+      <p class="panel-note">Strzałki zmieniają kierunek. Esc anuluje.</p>
+    </dialog>
+    <dialog id="openingModal" class="modal" aria-labelledby="openingTitle">
+      <div class="modal-header">
+        <h2 id="openingTitle"></h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <p class="modal-intro">Ściana <strong data-size></strong>. Odległość od lewej krawędzi i stronę zawiasów określ, patrząc od środka pomieszczenia.</p>
+      <form>
+        <div class="room-fields">
+          <label>Od lewej (<span data-length-unit>cm</span>)
+            <input type="number" name="offset" data-length="cm" min="0" step="any" required>
+          </label>
+          <label>Nad podłogą (<span data-length-unit>cm</span>)
+            <input type="number" name="sill" data-length="cm" min="0" step="any" required>
+          </label>
+          <label>Szerokość (<span data-length-unit>cm</span>)
+            <input type="number" name="width" data-length="cm" min="0.1" step="any" required>
+          </label>
+          <label>Wysokość (<span data-length-unit>cm</span>)
+            <input type="number" name="height" data-length="cm" min="0.1" step="any" required>
+          </label>
+          <label>Zawiasy
+            <select name="hinge"><option value="left">Po lewej</option><option value="right">Po prawej</option></select>
+          </label>
+          <label>Otwieranie
+            <select name="swing"><option value="in">Do wewnątrz</option><option value="out">Na zewnątrz</option></select>
+          </label>
+        </div>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Dodaj</button>
         </div>
       </form>
     </dialog>

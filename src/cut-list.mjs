@@ -1,8 +1,9 @@
+import { fixedLength } from './length-units.mjs';
 import { bandingFor } from './edge-banding-data.mjs';
 import { boardAxes, boardGrainAxes } from './board-grain.mjs';
 import { inheritedMaterial } from './material-assignments.js';
 
-const mm = cm => Math.round(cm * 10000) / 1000;
+const mm = cm => fixedLength(cm, 'cm', 'mm');
 
 // left/right are the ends of the first in-plane axis, so their edges run
 // along the second axis. front/rear run along the first axis.

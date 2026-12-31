@@ -1,3 +1,4 @@
+import { addLengths, fixedLength, fixedSegments } from './length-units.mjs';
 import { displayLength, formatLength, formatSize, lengthUnit, readLength, syncLengthFields } from './display-units.js';
 import * as THREE from 'three';
 import { collectCutList } from './cut-list.mjs';
@@ -16,7 +17,7 @@ import { createExternalObject } from './external-object.js';
 import { setupExternalObjectDialog } from './external-object-dialog.js';
 import { maxExternalProjectBytes } from './external-mesh-data.mjs';
 import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
-import { basicShapeNames, maxPlinthSegment, validObjectDisplayName } from './scene-object-data.mjs';
+import { basicShapeNames, maxPlinthSegment, plinthError, validObjectDisplayName } from './scene-object-data.mjs';
 import { createPlinth } from './plinth.js';
 import { planPlinth } from './plinth-layout.mjs';
 import { setupPlinthDialog } from './plinth-dialog.js';
@@ -34,9 +35,14 @@ import { assignMaterial, assignments, restoreMaterials } from './material-assign
 import { objectTreeKey, setupObjectTree } from './object-tree.js';
 import { applyHiddenSceneParts, disposeSceneObject, hiddenSceneParts, removeSceneParts, sceneNode, visibleInScene } from './scene-nodes.js';
 import { createRoom, disposeRoom, highlightWall } from './room.js';
+import { setupWallOpeningDialog } from './wall-opening-dialog.js';
+import { createWallOpening, openingBox, pickRoomPart } from './wall-opening-geometry.js';
+import { defaultWallOpening, openingKey, roomOpeningsError, wallOpeningError, wallOpeningSpan } from './wall-openings.mjs';
 import { setupRoomDialog } from './room-dialog.js';
 import { matchOutlineWalls, outlineBounds } from './room-outline.mjs';
 import { planWallPlacement } from './wall-placement.mjs';
+import { copyDelta, copyLayout, copyPosition, copyPositionError, copyRecords, prepareCopies } from './object-copy.js';
+import { showCopyDialog } from './copy-dialog.js';
 import { createProjectHistory, defaultHistoryDepth, validHistoryDepth } from './project-history.mjs';
 
 const historyDepthKey = 'cubicraft.history-depth';
@@ -63,6 +69,9 @@ function initialize() {
   scene.background = new THREE.Color(0x111827);
   const annotations = new THREE.Scene();
   const gizmos = new THREE.Scene();
+  const preview = new THREE.Scene();
+  const copyDialog = byId('copyModal');
+  let clipboard = null;
 
   scene.add(new THREE.HemisphereLight(0xd9e6ff, 0x556278, 2));
   const keyLight = new THREE.DirectionalLight(0xffffff, 2);
@@ -81,6 +90,8 @@ function initialize() {
   const selectionBoxes = [];
   const dialog = byId('roomModal');
   const openRoomDialog = setupRoomDialog(dialog, saveRoom);
+  const openingDialog = byId('openingModal');
+  const showOpening = setupWallOpeningDialog(openingDialog, saveOpening, () => objectTree.focus(selectedObject));
   const cabinetDialog = byId('cabinetModal');
   const shelfDialog = byId('cabinetShelfModal');
   const countertopDialog = byId('countertopModal');
@@ -152,11 +163,17 @@ function initialize() {
   const sceneItems = () => [...cabinets, ...countertops, ...basicBoards, ...basicShapes, ...externalObjects, ...plinths];
   const furniture = () => [...cabinets, ...countertops, ...basicBoards, ...plinths];
   const furnitureFactories = { cabinet: createCabinet, countertop: createCountertop, basicBoard: createBasicBoard, plinth: createPlinth };
+  const addItem = { cabinet: addCabinet, countertop: addCountertop, plinth: addPlinth, basicBoard: addBasicBoard,
+    basicShape: addBasicShape, externalObject: addExternalObject };
   const fitHint = byId('fitObjectHint');
   const fitDialog = byId('fitObjectModal');
   const fittedCutsDialog = byId('fittedCutsModal');
   let pickingFitObject = false;
   let selectedWall = null;
+  const selectedOpening = () => {
+    const id = selectedObject?.userData?.sceneNode?.wallOpeningId;
+    return id && room?.wallOpenings.find(entry => entry.id === id);
+  };
   let selectedCabinet = null;
   let selectedCountertop = null;
   let selectedBasicBoard = null;
@@ -265,7 +282,15 @@ function initialize() {
     const dimension = selectedObject?.type === 'dimension' ? selectedObject : null;
     const hasObjects = room || sceneItems().length || dimensions.objects.length;
     byId('emptyPanel').classList.toggle('hidden', Boolean(hasObjects));
-    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || movable || dimension || collective));
+    const opening = selectedOpening();
+    byId('roomPanel').classList.toggle('hidden', !room || Boolean(selectedWall || opening || movable || dimension || collective));
+    byId('openingPanel').classList.toggle('hidden', !opening);
+    if (opening) {
+      byId('parentWallButton').textContent = '← ' + selectedObject.parent.name;
+      byId('openingSize').textContent = formatSize([opening.width, opening.height]);
+      byId('openingOffset').textContent = formatLength(opening.offset);
+      byId('openingSill').textContent = formatLength(opening.sill);
+    }
     byId('wallPanel').classList.toggle('hidden', selectedWall === null);
     byId('hideWallButton').disabled = Boolean(selectedWall && !selectedWall.mesh.visible);
     byId('cabinetPanel').classList.toggle('hidden', selectedCabinet === null);
@@ -278,7 +303,7 @@ function initialize() {
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
     const measureTitle = dimension?.angle ? 'Kąt' : 'Wymiar';
     byId('panelTitle').textContent = dimension ? measureTitle :
-      collective ? selectionLabel() : movable?.group.name ?? selectedWall?.name ?? room?.group.name ?? 'Scena';
+      collective || opening ? selectionLabel() : movable?.group.name ?? selectedWall?.name ?? room?.group.name ?? 'Scena';
     const nameTarget = selectedRenameTarget();
     renameButton.hidden = !nameTarget;
     if (renameTarget && renameTarget !== nameTarget) closeRename();
@@ -334,7 +359,7 @@ function initialize() {
       renderMovablePosition();
     } else if (selectedWall) {
       const { height, wallThickness } = room.dimensions;
-      byId('wallPanelSize').textContent = formatSize([selectedWall.span, height, wallThickness]);
+      byId('wallPanelSize').textContent = formatSize([wallOpeningSpan(room.dimensions, room.outline, selectedWall.id), height, wallThickness]);
     } else if (room) {
       const bounds = room.outline ? outlineBounds(room.outline) : room.dimensions;
       const displayedDimensions = { ...room.dimensions, length: bounds.length, width: bounds.width };
@@ -344,8 +369,7 @@ function initialize() {
     }
     byId('objectTreePanel').classList.toggle('hidden', !hasObjects);
     byId('materialDropHint').hidden = !room && !sceneItems().length;
-    fileActions.updateObjectMenu(selectedUnits.length >= 2, selectedUnits.some(isObjectGroup),
-      Boolean(room?.walls.length && (movable || collective)));
+    updateObjectMenu();
     objectTree.update(selectedUnits.length ? selectedUnits : selectedObject ? [selectedObject] : []);
     dimensions.select(dimension);
     rotationTool.select(collective ?? movable);
@@ -354,7 +378,6 @@ function initialize() {
 
   const positionAxes = ['x', 'y', 'z'];
   const positionField = (prefix, axis) => byId(prefix + 'Position' + axis.toUpperCase());
-  const displayHeight = height => displayLength(Number(height.toFixed(9)));
   let useLowestPoint = false;
 
   function heightOffset(item) {
@@ -382,9 +405,9 @@ function initialize() {
     button.setAttribute('aria-pressed', String(useLowestPoint));
     button.title = reference + ' · przełącz odniesienie wysokości';
     y.setAttribute('aria-description', reference);
-    y.min = displayHeight(position.y - lowestOrigin + offset);
-    y.max = displayHeight(cabinetPositionLimit - (highestOrigin - position.y) + offset);
-    y.value = displayHeight(position.y + offset);
+    y.min = displayLength(position.y - lowestOrigin + offset);
+    y.max = displayLength(cabinetPositionLimit - (highestOrigin - position.y) + offset);
+    y.value = displayLength(position.y + offset);
     positionField(type, 'x').value = displayLength(position.x);
     positionField(type, 'z').value = displayLength(position.z);
   }
@@ -398,9 +421,9 @@ function initialize() {
       return;
     }
     const offset = axis === 'y' ? heightOffset(item) : 0;
-    const displayed = axis === 'y' ? displayHeight(item.data.position.y + offset) : displayLength(item.data.position[axis]);
+    const displayed = displayLength(item.data.position[axis] + offset);
     if (input.valueAsNumber === displayed) return;
-    const value = readLength(input) - offset;
+    const value = fixedLength(readLength(input) - offset);
     item.group.position[axis] = axis === 'y' ? THREE.MathUtils.clamp(value, 0, cabinetPositionLimit) : value;
     if (item === collective) {
       if (!item.apply()) item.group.position[axis] = item.data.position[axis];
@@ -459,7 +482,7 @@ function initialize() {
   }
 
   function refreshSelectionBoxes() {
-    const objects = selectedUnits.length ? selectedUnits : selectedMovable() ? [selectedObject] : [];
+    const objects = selectedUnits.length ? selectedUnits : (selectedMovable() || selectedOpening()) ? [selectedObject] : [];
     for (const [index, object] of objects.entries()) {
       if (!selectionBoxes[index]) {
         const helper = new THREE.Box3Helper(new THREE.Box3(), 0x80baff);
@@ -472,6 +495,8 @@ function initialize() {
       helper.box.makeEmpty();
       if (visibleInScene(object)) {
         object.updateWorldMatrix(true, true);
+        const opening = selectedOpening();
+        if (opening) helper.box.copy(openingBox(opening, room.dimensions.wallThickness)).applyMatrix4(object.matrixWorld);
         object.traverseVisible(node => {
           if (!node.geometry) return;
           if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
@@ -582,6 +607,12 @@ function initialize() {
     }
 
     add(!multiple && canEditSceneObject(object), 'Edytuj…', () => editSceneObject(object), 'F2');
+    add(canCopy(), 'Kopiuj', copySelection, 'Ctrl+C');
+    add(canPaste(), 'Wklej…', pasteSelection, 'Ctrl+V');
+    add(canCopy(), 'Duplikuj…', duplicateSelection, 'Ctrl+D');
+    add(selectedWall, 'Dodaj otwór…', () => addOpening('opening'));
+    add(selectedWall, 'Dodaj drzwi…', () => addOpening('door'));
+    add(selectedWall, 'Dodaj okno…', () => addOpening('window'));
     add(dimension && !object.angle, 'Odsuń wymiar', () => dimensions.offset(object));
     add(!multiple && selectedRenameTarget(), 'Zmień nazwę…', openRename);
     add(!dimension && selected.some(unit => unit.visible), multiple ? 'Ukryj zaznaczenie' : 'Ukryj',
@@ -599,6 +630,138 @@ function initialize() {
     add(dimension || collective || movableRoot || selectedCabinet || selectedPlinth || sceneRoot(object) === room?.group,
       multiple ? 'Usuń zaznaczenie' : 'Usuń', deleteSelectedObject, 'Delete');
     return actions;
+  }
+
+  function updateObjectMenu() {
+    fileActions.updateObjectMenu(selectedUnits.length >= 2, selectedUnits.some(isObjectGroup),
+      Boolean(room?.walls.length && (selectedMovable() || collective)), canCopy(), canPaste());
+  }
+
+  function canCopy() {
+    return Boolean(selectedObject && (selectedOpening() || collective || selectedObject === selectedMovable()?.group));
+  }
+
+  function pasteWall() {
+    return selectedWall ?? wallFor(selectedOpening() || clipboard?.opening);
+  }
+
+  function canPaste() {
+    return Boolean(clipboard && (!clipboard.opening || pasteWall()));
+  }
+
+  function snapshot() {
+    const opening = selectedOpening();
+    if (opening) return { opening: { ...opening }, materialId: selectedObject.userData.materialId };
+    const roots = selectedUnits.length ? selectedUnits : [selectedObject];
+    const nodes = [];
+    const records = getSceneObjects(true, nodes);
+    const indices = nodes.flatMap(({ group }, i) => roots.some(root => containsObject(root, group)) ? [i] : []);
+    return { records: copyRecords(records, indices) };
+  }
+
+  function copySelection() {
+    if (!canCopy()) return;
+    clipboard = snapshot();
+    updateObjectMenu();
+  }
+
+  function pasteSelection() {
+    if (!canPaste()) return;
+    if (!clipboard.opening) return previewObjects(clipboard.records, 'Wklej obiekty');
+    const wall = pasteWall();
+    const entry = { ...clipboard.opening, wallId: wall.id, id: freshId() };
+    const span = wallOpeningSpan(room.dimensions, room.outline, wall.id);
+    // Keep the original position on another wall, or suggest an adjacent free slot.
+    for (const shift of [0, entry.width, -entry.width]) {
+      const candidate = { ...entry, offset: addLengths(entry.offset, shift) };
+      if (!wallOpeningError(candidate, span, room.dimensions.height, room.wallOpenings)) {
+        entry.offset = candidate.offset;
+        break;
+      }
+    }
+    showOpening(room, wall, entry, clipboard.materialId);
+  }
+
+  function duplicateSelection() {
+    if (!canCopy() || editorsOpen() || fileActionPending) return;
+    const { opening, materialId, records } = snapshot();
+    if (!opening) return previewObjects(records, 'Duplikuj');
+    const { frame } = wallFor(opening);
+    const span = wallOpeningSpan(room.dimensions, room.outline, opening.wallId);
+    const { height, wallThickness } = room.dimensions;
+    const entry = { ...opening, id: freshId() };
+    const group = createWallOpening(entry, frame, new THREE.Vector3(), wallThickness, '');
+    if (entry.type === 'opening') {
+      const box = new THREE.BoxGeometry(entry.width, entry.height, wallThickness);
+      box.translate(entry.width / 2, entry.height / 2, -wallThickness / 2);
+      const volume = new THREE.Mesh(box);
+      volume.add(new THREE.LineSegments(new THREE.EdgesGeometry(box)));
+      group.add(volume);
+    }
+    showCopyDialog(copyDialog, preview, views.redraw, {
+      title: 'Duplikuj', groups: [group], width: entry.width, height: entry.height,
+      place(x, y) {
+        const candidate = { ...entry, offset: addLengths(entry.offset, x), sill: addLengths(entry.sill, y) };
+        const delta = frame.along.clone().multiplyScalar(x);
+        delta.y = y;
+        return { delta, error: wallOpeningError(candidate, span, height, room.wallOpenings),
+          commit: () => saveOpening(candidate, materialId) };
+      },
+      finish() {
+        disposeSceneObject({ group });
+        objectTree.focus(selectedObject);
+      }
+    });
+  }
+
+  function previewObjects(records, title) {
+    let prepared;
+    try {
+      prepared = prepareCopies(records, getSceneObjects(true), {
+        ...furnitureFactories, basicShape: createBasicShape, externalObject: createExternalObject
+      });
+    } catch (error) {
+      window.alert(error.message);
+      return;
+    }
+    const { items, copies } = prepared;
+    const layout = copyLayout([...items.values()], views.active, room);
+    function finish(committed) {
+      if (!committed) for (const item of items.values()) disposeSceneObject(item);
+      objectTree.focus(selectedObject);
+    }
+    if (!Number.isFinite(layout.width) || !Number.isFinite(layout.height)) {
+      finish(false);
+      window.alert('Zaznaczenie nie zawiera geometrii do powielenia.');
+      return;
+    }
+    function insert(delta) {
+      const nodes = [];
+      for (const record of copies) {
+        if (record.type === 'group') {
+          const group = addObjectGroup(record.name, record.visible);
+          group.add(...record.members.map(index => nodes[index]));
+          nodes.push(group);
+        } else {
+          const item = items.get(record);
+          item.group.position.copy(copyPosition(item.group.position, delta));
+          writeItemPose(item);
+          addItem[record.type](item.data, item);
+          applyDisplayName(item.group, record.displayName);
+          nodes.push(item.group);
+        }
+      }
+      rebuildTree();
+      inspectUnits(nodes.filter(node => node.parent === scene));
+    }
+
+    showCopyDialog(copyDialog, preview, views.redraw, {
+      title, ...layout, finish,
+      place(x, y) {
+        const delta = copyDelta(layout, x, y);
+        return { delta, error: copyPositionError(items.values(), delta), commit: () => insert(delta) };
+      }
+    });
   }
 
   function addObjectGroup(name, visible = true, parent = scene) {
@@ -716,6 +879,12 @@ function initialize() {
   function deleteSelectedObject() {
     if (!selectedObject) return false;
     if (selectedObject.type === 'dimension') return dimensions.remove(selectedObject);
+    const opening = selectedOpening();
+    if (opening) {
+      const problem = changeOpenings(room.wallOpenings.filter(entry => entry !== opening), opening.wallId);
+      if (problem) window.alert(problem);
+      return !problem;
+    }
     const root = sceneRoot(selectedObject);
     if (collective) {
       rotationTool.select(null);
@@ -751,6 +920,7 @@ function initialize() {
     removeSceneParts(item.group, keys);
     if (item === room) {
       room.walls = room.walls.filter(wall => wall.mesh.parent === room.group);
+      room.wallOpenings = room.wallOpenings.filter(entry => room.walls.some(wall => wall.id === entry.wallId));
     }
   }
 
@@ -763,7 +933,7 @@ function initialize() {
   }
 
   function hiddenRoomParts() {
-    return room ? hiddenSceneParts(room.group, (key) => key.startsWith('walls/')) : [];
+    return room ? hiddenSceneParts(room.group, key => /^walls\/[^/]+$/.test(key)) : [];
   }
 
   function sceneItemData(item) {
@@ -787,6 +957,14 @@ function initialize() {
     applyDisplayName(destination, source.userData.displayName);
   }
 
+  function roomData() {
+    return {
+      type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts(),
+      ...(room.outline && { outline: room.outline }), ...assignments(room.group), ...removedPartsData(room),
+      ...(room.wallOpenings.length && { wallOpenings: room.wallOpenings }), ...displayNameData(room.group)
+    };
+  }
+
   function getSceneObjects(includeMeshes = false, historyNodes) {
     const items = sceneItems();
     if (historyNodes) historyNodes.push(...items);
@@ -800,11 +978,7 @@ function initialize() {
     }));
     if (room) {
       historyNodes?.unshift(room);
-      objects.unshift({
-        type: 'room', dimensions: room.dimensions, hiddenWalls: hiddenWalls(), hiddenParts: hiddenRoomParts(),
-        ...(room.outline && { outline: room.outline }), ...assignments(room.group), ...removedPartsData(room),
-        ...displayNameData(room.group)
-      });
+      objects.unshift(roomData());
     }
     const indices = new Map(items.map(({ group }, index) => [group, index + Number(Boolean(room))]));
     function appendGroup(group) {
@@ -862,8 +1036,12 @@ function initialize() {
     document.title = `${key !== savedScene ? '* ' : ''}${name} — CubiCraft`;
   }
 
-  function setRoom(object, notifyViews = true) {
-    const nextRoom = object ? createRoom(object.dimensions, object.hiddenWalls, object.outline) : null;
+  function buildRoom(object) {
+    return object ? createRoom(object.dimensions, object.hiddenWalls, object.outline, object.wallOpenings) : null;
+  }
+
+  function setRoom(object, notifyViews = true, nextRoom = buildRoom(object)) {
+    if (room && nextRoom && !notifyViews) nextRoom.group.userData.treeKey = objectTreeKey(room.group);
     if (room) disposeRoom(room);
     room = nextRoom;
     selectedWall = null;
@@ -913,8 +1091,8 @@ function initialize() {
     return item;
   }
 
-  function addBasicShape(data) {
-    const item = createBasicShape(data);
+  function addBasicShape(data, prepared) {
+    const item = prepared ?? createBasicShape(data);
     item.number = ++basicShapeNumber;
     item.group.name = basicShapeNames[data.shape] + ' ' + item.number;
     applyHiddenSceneParts(item.group, data.hiddenParts);
@@ -923,8 +1101,8 @@ function initialize() {
     return item;
   }
 
-  function addExternalObject(data, bytes) {
-    const item = createExternalObject(data, bytes);
+  function addExternalObject(data, prepared, bytes) {
+    const item = prepared ?? createExternalObject(data, bytes);
     item.group.name = data.name + ' · ' + ++externalObjectNumber;
     applyHiddenSceneParts(item.group, data.hiddenParts);
     externalObjects.push(item);
@@ -942,6 +1120,12 @@ function initialize() {
         plinths.map(item => ({ ...item.data, ...removedPartsData(item) })),
         { ...settings, limitLabel: formatLength(maxPlinthSegment) });
       if (error) return error;
+      // Compute intersections at full precision, then quantize the finished parts.
+      data.segments = fixedSegments(data.segments);
+      data.dimensions.length = fixedLength(data.dimensions.length);
+      for (const axis of positionAxes) data.position[axis] = fixedLength(data.position[axis]);
+      const problem = plinthError(data);
+      if (problem) return problem;
       const item = addPlinth(data);
       rebuildTree();
       inspectObject(item.group);
@@ -1106,7 +1290,7 @@ function initialize() {
   }
 
   function editorsOpen() {
-    return settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
+    return copyDialog.open || openingDialog.open || settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
       || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open || shelfDialog.open || plinthDialog.open
       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open]'))
@@ -1218,7 +1402,7 @@ function initialize() {
       if (boardKey && /^(?:interior|segments)\//.test(boardKey)) return { grainBoard: boardKey };
       const properties = node.userData.sceneNode;
       if (node === root && plinths.some(({ group }) => group === root)) return null;
-      if (properties?.cabinetBoard || properties?.itemPath || properties?.section || properties?.wallId || properties?.key === 'root') {
+      if (properties?.cabinetBoard || properties?.itemPath || properties?.section || properties?.wallOpeningId || properties?.wallId || properties?.key === 'root') {
         return properties;
       }
     }
@@ -1242,7 +1426,9 @@ function initialize() {
     }
     if (room?.group === root) {
       inspectObject(object);
-      showRoomDialog();
+      const opening = selectedOpening();
+      if (opening) showOpening(room, wallFor(opening), opening);
+      else showRoomDialog();
       return;
     }
     const countertop = countertops.find(({ group }) => group === root);
@@ -1300,7 +1486,7 @@ function initialize() {
       if (x - width / 2 - clearance < box.max.x) x = box.max.x + width / 2 + clearance;
     }
     if (x > cabinetPositionLimit) return 'Zwolnij miejsce w środkowym rzędzie sceny.';
-    data.position = { ...data.position, x };
+    data.position = { ...data.position, x: fixedLength(x) };
     return '';
   }
 
@@ -1349,7 +1535,7 @@ function initialize() {
     if (usedBytes + bytes.byteLength > maxExternalProjectBytes) return 'Siatki w projekcie przekraczają limit 64 MiB.';
     const error = placeNewObject(data, data.size * ratio.x, data.size * ratio.y, data.size * ratio.z);
     if (error) return error;
-    const item = addExternalObject(data, bytes);
+    const item = addExternalObject(data, undefined, bytes);
     views.frame();
     rebuildTree();
     inspectObject(item.group);
@@ -1363,6 +1549,7 @@ function initialize() {
     const roomLayout = item => JSON.stringify([item?.dimensions, item?.outline, item?.removedParts]);
     const roomChanged = !state || roomLayout(room) !== roomLayout(roomRecord);
     const prepared = new Map();
+    let nextRoom;
     try {
       for (const record of objects) {
         const { fittedCuts, materials, removedParts, displayName, ...data } = record;
@@ -1372,6 +1559,8 @@ function initialize() {
         restoreFittedCuts(item, fittedCuts);
         prepared.set(record, item);
       }
+      // Wall cuts can fail. Keep the current project intact until the new geometry is ready.
+      nextRoom = buildRoom(roomRecord);
     } catch (error) {
       for (const item of prepared.values()) disposeSceneObject(item);
       throw error;
@@ -1401,9 +1590,7 @@ function initialize() {
     selectedExternalObject = null;
     selectedPlinth = null;
     refreshSelectionBoxes();
-    setRoom(roomRecord, roomChanged);
-    const add = { cabinet: addCabinet, countertop: addCountertop, plinth: addPlinth, basicBoard: addBasicBoard,
-      basicShape: addBasicShape, externalObject: addExternalObject };
+    setRoom(roomRecord, roomChanged, nextRoom);
     const nodes = [];
     for (const [index, record] of objects.entries()) {
       if (record.type === 'group') {
@@ -1421,8 +1608,8 @@ function initialize() {
         continue;
       }
       const { materials, removedParts, meshData, fittedCuts, displayName, ...object } = record;
-      if (!Object.hasOwn(add, object.type)) continue;
-      const item = add[object.type](object, prepared.get(record) ?? meshData);
+      if (!Object.hasOwn(addItem, object.type)) continue;
+      const item = addItem[object.type](object, prepared.get(record), meshData);
       applyDisplayName(item.group, displayName);
       restoreMaterials(item.group, materials);
       if (removedParts) applyRemovedParts(item, removedParts);
@@ -1448,6 +1635,7 @@ function initialize() {
     externalObjectDialog.close();
     plinthDialog.close();
     wallPlacementDialog.close();
+    openingDialog.close();
     fitDialog.close();
     fittedCutsDialog.close();
     setPlinthPickHint();
@@ -1509,7 +1697,7 @@ function initialize() {
 
   function runFileAction(action, closing = false) {
     return async (...args) => {
-      if (fileActionPending || (!closing && (settingsDialog.open || rotationTool.dragging
+      if (fileActionPending || (!closing && (copyDialog.open || settingsDialog.open || rotationTool.dragging
         || document.querySelector('dialog[data-material-editor][open]')))) return;
       fileActionPending = true;
       workspace.inert = true;
@@ -1523,7 +1711,7 @@ function initialize() {
       plinthDialog.inert = true;
       shelfDialog.inert = true;
       const editors = [...nestedCabinetDialogs(),
-        ...document.querySelectorAll('#settingsModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], dialog[data-material-editor][open]')];
+        ...document.querySelectorAll('#settingsModal[open], #openingModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], dialog[data-material-editor][open]')];
       for (const editor of editors) editor.inert = true;
       try {
         return await action(...args);
@@ -1600,28 +1788,73 @@ function initialize() {
     return Boolean(name);
   }
 
+  const wallFor = entry => room?.walls.find(wall => wall.id === entry.wallId);
+  const freshId = () => crypto.randomUUID().replaceAll('-', '');
+
+  function addOpening(type) {
+    if (!selectedWall || editorsOpen() || fileActionPending) return;
+    const span = wallOpeningSpan(room.dimensions, room.outline, selectedWall.id);
+    showOpening(room, selectedWall, { ...defaultWallOpening(type, selectedWall.id, span, room.dimensions.height), id: freshId() });
+  }
+
+  function saveOpening(entry, materialId) {
+    const entries = room.wallOpenings.slice();
+    const index = entries.findIndex(item => item.id === entry.id);
+    if (index < 0) entries.push(entry);
+    else entries[index] = entry;
+    return changeOpenings(entries, entry.wallId, entry, materialId);
+  }
+
+  function changeOpenings(wallOpenings, wallId, entry, materialId) {
+    const data = { ...roomData(), wallOpenings };
+    if (materialId) data.materials = { ...data.materials, [openingKey(entry)]: materialId };
+    try { setRoom(data, false); }
+    catch (error) { return error.message; }
+    const wall = room.walls.find(item => item.id === wallId);
+    const target = entry ? wall.mesh.children.find(node => node.userData.sceneNode?.wallOpeningId === entry.id) : wall.mesh;
+    rebuildTree();
+    inspectObject(target);
+    if (!editorsOpen()) objectTree.focus(target);
+  }
+
+  for (const button of document.querySelectorAll('[data-opening]')) {
+    button.onclick = () => addOpening(button.dataset.opening);
+  }
+  byId('editOpening').onclick = () => editSceneObject(selectedObject);
+  byId('parentWallButton').onclick = () => inspectObject(selectedObject.parent);
+
   function saveRoom(settings) {
     let hidden = hiddenWalls();
+    let hiddenParts = hiddenRoomParts();
+    let wallOpenings = room?.wallOpenings ?? [];
     let removed = room?.removedParts;
     let { materials } = assignments(room?.group);
     if (room?.outline || settings.outline) {
       const walls = matchOutlineWalls(room?.outline, settings.outline);
+      if (wallOpenings.some(entry => !walls.has(entry.wallId))) {
+        return 'Zmiana obrysu usunęłaby ścianę z otworami. Najpierw usuń jej elementy.';
+      }
+      wallOpenings = wallOpenings.map(entry => ({ ...entry, wallId: walls.get(entry.wallId) }));
+      function remap(key) {
+        const [prefix, id, ...path] = key.split('/');
+        if (prefix !== 'walls') return key;
+        return walls.has(id) ? ['walls', walls.get(id), ...path].join('/') : null;
+      }
+      hiddenParts = hiddenParts.map(remap).filter(Boolean);
       hidden = (hidden ?? []).map(id => walls.get(id)).filter(Boolean);
-      removed = removed?.flatMap(key => {
-        if (!key.startsWith('walls/')) return [key];
-        const wall = walls.get(key.slice('walls/'.length));
-        return wall ? ['walls/' + wall] : [];
-      }).sort();
+      removed = removed?.map(remap).filter(Boolean).sort();
       if (materials) {
-        materials = Object.fromEntries(Object.entries(materials).flatMap(([key, id]) => {
-          if (!key.startsWith('walls/')) return [[key, id]];
-          const wall = walls.get(key.slice('walls/'.length));
-          return wall ? [['walls/' + wall, id]] : [];
-        }));
+        materials = Object.fromEntries(Object.entries(materials).map(([key, id]) => [remap(key), id]).filter(([key]) => key));
       }
     }
-    setRoom({ ...settings, hiddenWalls: hidden, hiddenParts: hiddenRoomParts(), materials, removedParts: removed,
-      ...displayNameData(room?.group) });
+    if (wallOpenings.length) {
+      const error = roomOpeningsError(wallOpenings, settings.dimensions, settings.outline, removed);
+      if (error) return error;
+    }
+    try {
+      setRoom({ ...settings, hiddenWalls: hidden, hiddenParts, materials, removedParts: removed,
+        wallOpenings, ...displayNameData(room?.group) });
+    } catch (error) { return error.message; }
     views.frame();
     rebuildTree();
     inspectObject(room.group);
@@ -1682,6 +1915,14 @@ function initialize() {
     }
   }));
   fileActions.onMenu('menu:room', showRoomDialog);
+  const copyActions = { c: copySelection, v: pasteSelection, d: duplicateSelection };
+  function runCopyAction(action) {
+    if (!fileActionPending && !editorsOpen() && !isPickingPlinth() && !pickingFitObject) action();
+  }
+  fileActions.onMenu('menu:copy', () => runCopyAction(copySelection));
+  fileActions.onMenu('menu:paste', () => runCopyAction(pasteSelection));
+  fileActions.onMenu('menu:duplicate', () => runCopyAction(duplicateSelection));
+  byId('duplicateOpening').onclick = () => runCopyAction(duplicateSelection);
   fileActions.onMenu('menu:group', groupSelection);
   fileActions.onMenu('menu:ungroup', ungroupSelection);
   fileActions.onMenu('menu:place-on-wall', showWallPlacement);
@@ -1827,6 +2068,10 @@ function initialize() {
       if (rotationTool.active) return;
       const hit = pickSceneItem(event, view);
       if (hit) editSceneObject(hit.group);
+      else {
+        const part = pickRoomPart(raycaster, room, view.shows);
+        if (part?.userData.sceneNode?.wallOpeningId) editSceneObject(part);
+      }
     });
 
     canvas.addEventListener('pointermove', (event) => {
@@ -1842,11 +2087,7 @@ function initialize() {
       press = null;
       if (event.shiftKey) return;
       pointRayAt(event, view);
-      const parts = room?.walls.filter(wall => view.shows(wall) && visibleInScene(wall.mesh)).map(wall => wall.mesh) ?? [];
-      const floor = room?.group.children.find(object => object.userData.sceneNode?.key === 'floor');
-      if (floor && visibleInScene(floor)) parts.push(floor);
-      const hit = raycaster.intersectObjects(parts, false)[0];
-      inspectObject(hit?.object ?? null);
+      inspectObject(pickRoomPart(raycaster, room, view.shows));
     });
     for (const type of ['pointercancel', 'lostpointercapture']) {
       canvas.addEventListener(type, (event) => {
@@ -1859,7 +2100,7 @@ function initialize() {
 
   let views;
   views = setupViews(scene, () => room, sceneBounds, bindCanvas, {
-    annotations, gizmos, dimensions,
+    annotations, gizmos, dimensions, preview,
     dragging: () => Boolean(rotationTool?.dragging),
     activate: view => rotationTool.useView(view),
     update() {
@@ -1874,9 +2115,17 @@ function initialize() {
       return;
     }
     const key = event.key.toLowerCase();
+    // Focus can still be on the previous dialog's submit button before the next paint.
+    const editingField = event.target?.closest?.('input, textarea, select, [contenteditable], dialog')
+      && !event.target.closest('dialog:not([open])');
+    if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+      && Object.hasOwn(copyActions, key) && !editingField) {
+      event.preventDefault();
+      if (!event.repeat) runCopyAction(copyActions[key]);
+      return;
+    }
     if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && !event.altKey && key === 'g'
-      && !event.target?.closest?.('input, textarea, select, [contenteditable], dialog')
-      && !fileActionPending && !editorsOpen()) {
+      && !editingField && !fileActionPending && !editorsOpen()) {
       event.preventDefault();
       if (!event.repeat) (event.shiftKey ? ungroupSelection : groupSelection)();
       return;
@@ -1889,8 +2138,7 @@ function initialize() {
     }
     if (event.key !== 'Delete' || event.defaultPrevented || event.repeat
       || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
-      || event.target?.closest?.('input, textarea, select, [contenteditable], dialog')
-      || fileActionPending || editorsOpen()) return;
+      || editingField || fileActionPending || editorsOpen()) return;
     if (deleteSelectedObject()) {
       setPlinthPickHint();
       event.preventDefault();
