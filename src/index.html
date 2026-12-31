@@ -103,6 +103,68 @@
         <p id="viewportError" class="viewport-error hidden" role="alert">Nie udało się uruchomić widoku 3D. Aplikacja wymaga obsługi WebGL 2.</p>
         <div id="selectionBadge" class="selection-badge hidden"></div>
       </section>
+      <aside id="alignmentPanel" class="alignment-dock" aria-label="Wyrównaj i Rozmieść" hidden>
+        <div class="material-library-header">
+          <h2>Wyrównaj i Rozmieść</h2>
+          <button id="alignmentToggle" class="material-icon" type="button" aria-controls="alignmentContent"
+            aria-expanded="true" aria-label="Zwiń panel Wyrównaj i Rozmieść" title="Zwiń panel Wyrównaj i Rozmieść">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <span class="material-library-vertical" aria-hidden="true" hidden>WYRÓWNAJ I ROZMIEŚĆ</span>
+        <div id="alignmentContent">
+          <div class="alignment-panel" role="group" aria-label="Wyrównywanie">
+            <label for="alignmentReference">Wyrównaj względem</label>
+            <select id="alignmentReference" aria-describedby="alignmentName">
+              <option value="outer">Najbardziej wystającego obiektu</option>
+              <option value="first">Pierwszego zaznaczonego</option>
+              <option value="last">Ostatniego zaznaczonego</option>
+            </select>
+            <span id="alignmentName" aria-live="polite" hidden></span>
+            <button type="button" class="outline-button" data-align="left" aria-label="Wyrównaj do lewej" title="Wyrównaj do lewej">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18"/><path d="M7 6h14v4H7zM7 14h9v4H7z"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-align="right" aria-label="Wyrównaj do prawej" title="Wyrównaj do prawej">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v18"/><path d="M3 6h14v4H3zM8 14h9v4H8z"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-align="top" aria-label="Wyrównaj do góry" title="Wyrównaj do góry">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18"/><path d="M6 7h4v14H6zM14 7h4v9h-4z"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-align="bottom" aria-label="Wyrównaj do dołu" title="Wyrównaj do dołu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18"/><path d="M6 3h4v14H6zM14 8h4v9h-4z"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-align="front" aria-label="Wyrównaj do przodu" title="Wyrównaj do przodu (bliżej kamery)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l6-6h12v12l-6 6M15 9l6-6"/><path d="M3 9h12v12H3z"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-align="back" aria-label="Wyrównaj do tyłu" title="Wyrównaj do tyłu (dalej od kamery)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h12v12H3zM3 9l6-6m6 6 6-6m-6 18 6-6"/><path d="M9 3h12v12H9z"/></svg>
+            </button>
+          </div>
+          <div class="distribution-panel" role="group" aria-labelledby="distributionTitle">
+            <h3 id="distributionTitle">Rozmieść równomiernie</h3>
+            <span>Środki obiektów</span>
+            <button type="button" class="outline-button" data-distribute="centres" data-axis="x"
+              title="Rozmieść środki w poziomie" aria-label="Rozmieść środki w poziomie">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h4v8H2zM9 6h6v12H9zM18 8h4v8h-4z"/><path d="M4 3v18M12 3v18M20 3v18"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-distribute="centres" data-axis="y"
+              title="Rozmieść środki w pionie" aria-label="Rozmieść środki w pionie">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8v4H8zM6 9h12v6H6zM8 18h8v4H8z"/><path d="M3 4h18M3 12h18M3 20h18"/></svg>
+            </button>
+            <span>Równe odstępy</span>
+            <button type="button" class="outline-button" data-distribute="gaps" data-axis="x"
+              title="Wyrównaj odstępy w poziomie" aria-label="Wyrównaj odstępy w poziomie">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 6h3v12H1zM10 4h4v16h-4zM20 6h3v12h-3z"/><path d="M5 12h4M15 12h4"/></svg>
+            </button>
+            <button type="button" class="outline-button" data-distribute="gaps" data-axis="y"
+              title="Wyrównaj odstępy w pionie" aria-label="Wyrównaj odstępy w pionie">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 1h12v3H6zM4 10h16v4H4zM6 20h12v3H6z"/><path d="M12 5v4M12 15v4"/></svg>
+            </button>
+            <p id="distributionHint">Zaznacz co najmniej trzy obiekty.</p>
+          </div>
+          <div id="alignmentError" role="alert" hidden></div>
+        </div>
+      </aside>
       <aside class="sidebar" aria-label="Inspektor">
         <div class="material-library-header">
           <h2>Inspektor</h2>
@@ -180,34 +242,6 @@
             <input data-length="cm" id="selectionPositionZ" type="number" step="any" required>
           </label>
         </form>
-        <section id="alignmentPanel" class="dimension-card alignment-panel hidden" aria-label="Wyrównywanie obiektów">
-          <label for="alignmentReference">Wyrównaj względem</label>
-          <select id="alignmentReference" aria-describedby="alignmentName">
-            <option value="outer">Najbardziej wystającego obiektu</option>
-            <option value="first">Pierwszego zaznaczonego</option>
-            <option value="last">Ostatniego zaznaczonego</option>
-          </select>
-          <span id="alignmentName" aria-live="polite" hidden></span>
-          <button type="button" class="outline-button" data-align="left" aria-label="Wyrównaj do lewej" title="Wyrównaj do lewej">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18"/><path d="M7 6h14v4H7zM7 14h9v4H7z"/></svg>
-          </button>
-          <button type="button" class="outline-button" data-align="right" aria-label="Wyrównaj do prawej" title="Wyrównaj do prawej">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v18"/><path d="M3 6h14v4H3zM8 14h9v4H8z"/></svg>
-          </button>
-          <button type="button" class="outline-button" data-align="top" aria-label="Wyrównaj do góry" title="Wyrównaj do góry">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18"/><path d="M6 7h4v14H6zM14 7h4v9h-4z"/></svg>
-          </button>
-          <button type="button" class="outline-button" data-align="bottom" aria-label="Wyrównaj do dołu" title="Wyrównaj do dołu">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18"/><path d="M6 3h4v14H6zM14 8h4v9h-4z"/></svg>
-          </button>
-          <button type="button" class="outline-button" data-align="front" aria-label="Wyrównaj do przodu" title="Wyrównaj do przodu (bliżej kamery)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l6-6h12v12l-6 6M15 9l6-6"/><path d="M3 9h12v12H3z"/></svg>
-          </button>
-          <button type="button" class="outline-button" data-align="back" aria-label="Wyrównaj do tyłu" title="Wyrównaj do tyłu (dalej od kamery)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h12v12H3zM3 9l6-6m6 6 6-6m-6 18 6-6"/><path d="M9 3h12v12H9z"/></svg>
-          </button>
-          <div id="alignmentError" role="alert" hidden></div>
-        </section>
         <div id="cabinetPanel" class="hidden">
           <button id="leaveCabinetButton" class="outline-button full">← Scena</button>
           <div class="selected-wall-card">

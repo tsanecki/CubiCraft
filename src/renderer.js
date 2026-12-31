@@ -41,7 +41,7 @@ import { defaultWallOpening, openingKey, roomOpeningsError, wallOpeningError, wa
 import { setupRoomDialog } from './room-dialog.js';
 import { matchOutlineWalls, outlineBounds } from './room-outline.mjs';
 import { planWallPlacement } from './wall-placement.mjs';
-import { planAlignment } from './object-alignment.mjs';
+import { planAlignment, planDistribution } from './object-alignment.mjs';
 import { copyDelta, copyLayout, copyPosition, copyPositionError, copyRecords, prepareCopies } from './object-copy.js';
 import { showCopyDialog } from './copy-dialog.js';
 import { createProjectHistory, defaultHistoryDepth, validHistoryDepth } from './project-history.mjs';
@@ -128,16 +128,20 @@ function initialize() {
     canEdit: canEditSceneObject,
     contextActions: objectContextActions
   });
-  const inspector = document.querySelector('.sidebar');
-  const toggle = byId('inspectorToggle');
-  toggle.onclick = () => {
-    const collapsed = inspector.classList.toggle('collapsed');
-    byId('inspectorContent').hidden = inspector.querySelector('h2').hidden = collapsed;
-    inspector.querySelector('.material-library-vertical').hidden = !collapsed;
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.title = collapsed ? 'Rozwiń inspektor' : 'Zwiń inspektor';
-    toggle.setAttribute('aria-label', toggle.title);
-  };
+  function setupDock(toggle, label) {
+    const panel = toggle.closest('aside');
+    const content = byId(toggle.getAttribute('aria-controls'));
+    toggle.onclick = () => {
+      const collapsed = panel.classList.toggle('collapsed');
+      content.hidden = panel.querySelector('h2').hidden = collapsed;
+      panel.querySelector('.material-library-vertical').hidden = !collapsed;
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      toggle.title = (collapsed ? 'Rozwiń ' : 'Zwiń ') + label;
+      toggle.setAttribute('aria-label', toggle.title);
+    };
+  }
+  setupDock(byId('inspectorToggle'), 'inspektor');
+  setupDock(byId('alignmentToggle'), 'panel Wyrównaj i Rozmieść');
   const workspace = document.querySelector('.workspace');
   const fileActions = window.cubicraft;
   const dimensionFields = [
@@ -302,7 +306,9 @@ function initialize() {
     byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
     byId('editFittedCuts').hidden = !movable?.fittedCuts?.length;
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
-    byId('alignmentPanel').classList.toggle('hidden', selectedUnits.length < 2);
+    byId('alignmentPanel').hidden = selectedUnits.length < 2;
+    byId('distributionHint').hidden = selectedUnits.length >= 3;
+    for (const button of distributionButtons) button.disabled = selectedUnits.length < 3;
     renderAlignmentReference();
     const measureTitle = dimension?.angle ? 'Kąt' : 'Wymiar';
     byId('panelTitle').textContent = dimension ? measureTitle :
@@ -856,6 +862,8 @@ function initialize() {
     inspectObject(selectedObject, selectedUnits);
   }
 
+  let alignmentView;
+  const distributionButtons = byId('alignmentPanel').querySelectorAll('[data-distribute]');
   const alignmentReference = byId('alignmentReference');
   const alignmentError = byId('alignmentError');
   function renderAlignmentReference() {
@@ -867,15 +875,19 @@ function initialize() {
     name.textContent = target?.name ?? '';
   }
   alignmentReference.addEventListener('change', renderAlignmentReference);
-  for (const button of byId('alignmentPanel').querySelectorAll('[data-align]')) {
-    button.addEventListener('click', () => {
-      if (selectedUnits.length < 2 || fileActionPending || editorsOpen() || isPickingPlinth() || pickingFitObject) return;
-      const plan = planAlignment(unitsWithMembers(selectedUnits), button.dataset.align, alignmentReference.value, views.active.camera);
-      alignmentError.hidden = !plan.error;
-      alignmentError.textContent = plan.error ?? '';
-      if (plan.placements?.length) applyPlacements(plan.placements);
-    });
-  }
+  byId('alignmentContent').addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled || selectedUnits.length < 2 || fileActionPending || editorsOpen()
+      || isPickingPlinth() || pickingFitObject) return;
+    const { align, distribute, axis } = button.dataset;
+    const units = unitsWithMembers(selectedUnits);
+    const camera = alignmentView && !alignmentView.panel.hidden ? alignmentView.camera : views.active.camera;
+    const plan = align ? planAlignment(units, align, alignmentReference.value, camera)
+      : planDistribution(units, axis, distribute, camera);
+    alignmentError.hidden = !plan.error;
+    alignmentError.textContent = plan.error ?? '';
+    if (plan.placements?.length) applyPlacements(plan.placements);
+  });
 
   wallPlacementForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -2027,6 +2039,10 @@ function initialize() {
 
   function bindCanvas(view) {
     const { canvas } = view;
+    // Crossing another canvas on the way to the dock should not change sides.
+    for (const event of ['pointerdown', 'focusin', 'wheel', 'change']) {
+      view.panel.addEventListener(event, () => { alignmentView = view; }, { capture: true, passive: true });
+    }
     let press = null;
     if (!rotationTool) {
       rotationTool = setupRotationTool({

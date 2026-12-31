@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
-import { planAlignment } from '../src/object-alignment.mjs';
+import { planAlignment, planDistribution } from '../src/object-alignment.mjs';
 import { makeCamera, wallCamera } from '../src/view-cameras.mjs';
 import { writeItemPose } from '../src/selection-transform.mjs';
 import { scenePositionLimit } from '../src/scene-object-data.mjs';
@@ -117,56 +117,44 @@ test('the same selection follows front, rear, side and top cameras in all six di
   }
 });
 
-function screenEdge(unit, camera, axis, sign) {
-  unit.updateWorldMatrix(true, true);
-  let edge = -Infinity;
-  unit.traverse(mesh => {
-    if (!mesh.isMesh) return;
-    const positions = mesh.geometry.attributes.position;
-    for (let i = 0; i < positions.count; i++) {
-      const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
-      const screen = axis === 'z' ? point.applyMatrix4(camera.matrixWorldInverse) : point.project(camera);
-      edge = Math.max(edge, sign * screen[axis]);
-    }
-  });
-  return edge;
-}
-
-test('oblique views align projected silhouettes and depth without snapping to a project axis', () => {
+test('the camera chooses matching physical edges of unequal bodies without changing their depth', () => {
   const orbit = makeCamera('orbit');
-  orbit.position.set(-250, 400, 510);
-  orbit.lookAt(0, 200, 0);
-  for (const camera of [orbit, makeCamera('axon', 'ne')]) {
-    for (const [direction, axis, sign] of [
-      ['left', 'x', -1], ['right', 'x', 1], ['bottom', 'y', -1],
-      ['top', 'y', 1], ['back', 'z', -1], ['front', 'z', 1]
-    ]) {
-      const a = box([35, 205, -30], [60, 82, 35]);
-      const b = box([-40, 165, 70], [31, 40, 65]);
-      b.unit.rotation.y = Math.PI / 5;
-      const start = b.unit.position.clone();
-      align([b, a], direction, 'last', camera);
-      const error = screenEdge(a.unit, camera, axis, sign) - screenEdge(b.unit, camera, axis, sign);
-      const tolerance = camera.isPerspectiveCamera && axis !== 'z' ? 0.00006 : 0.009;
-      assert.ok(Math.abs(error) < tolerance, direction + ' projected error ' + error);
-      const movement = b.unit.position.clone().sub(start).applyQuaternion(camera.quaternion.clone().invert());
-      movement[axis] = 0;
-      assert.ok(movement.length() < 0.009);
-      assert.deepEqual(a.unit.position.toArray(), [35, 205, -30]);
+  for (const angle of [0, Math.PI / 2, Math.PI / 6]) {
+    const right = new Vector3(Math.cos(angle), 0, -Math.sin(angle));
+    const depth = new Vector3(Math.sin(angle), 0, Math.cos(angle));
+    for (const side of [1, -1]) {
+      orbit.position.copy(depth).multiplyScalar(260 * side).addScaledVector(right, 320);
+      orbit.position.y = 230;
+      orbit.lookAt(0, 0, 0);
+      for (const [direction, sign] of [['left', -1], ['right', 1]]) {
+        const a = box([0, 40, 0], [60, 80, 35]);
+        const b = box([100, 120, -90], [40, 60, 50]);
+        a.unit.rotation.y = b.unit.rotation.y = angle;
+        const before = b.unit.position.dot(depth);
+        align([a, b], direction, 'first', orbit);
+        assert.ok(Math.abs(b.unit.position.dot(right) - sign * side * 10) < 0.008);
+        assert.ok(Math.abs(b.unit.position.dot(depth) - before) < 0.008);
+        assert.equal(b.unit.position.y, 120);
+        assert.deepEqual(a.unit.position.toArray(), [0, 40, 0]);
+      }
     }
   }
 });
 
-test('perspective accounts for distance and switches the limiting vertex across the view centre', () => {
+test('perspective and axonometric views keep upright rows on the floor', () => {
   const camera = makeCamera('orbit');
-  camera.position.set(0, 100, 200);
-  const a = box([40, 100, 90], [20, 30, 20]);
-  const b = box([-60, 100, -20], [20, 30, 40]);
-  align([a, b], 'right', 'first', camera);
-  assert.equal(b.unit.position.x, 90);
-  assert.equal(screenEdge(a.unit, camera, 'x', 1), screenEdge(b.unit, camera, 'x', 1));
-  const clipped = box([0, 100, 200], [50, 50, 50]);
-  assert.ok(planAlignment([a, clipped], 'left', 'outer', camera).error);
+  camera.position.set(190, 220, 290);
+  camera.lookAt(0, 0, 0);
+  for (const view of [camera, makeCamera('axon', 'se')]) {
+    const a = box([40, 0, 90], [60, 80, 20]);
+    const b = box([-60, 0, -20], [40, 60, 40]);
+    align([a, b], 'right', 'first', view);
+    assert.deepEqual(b.unit.position.toArray(), [50, 0, -20]);
+    align([a, b], 'front', 'first', view);
+    assert.deepEqual(b.unit.position.toArray(), [50, 0, 80]);
+    align([a, b], 'top', 'first', view);
+    assert.deepEqual(b.unit.position.toArray(), [50, 10, 80]);
+  }
 });
 
 test('rounding oblique translations cannot move the outer edge on the next click', () => {
@@ -177,7 +165,7 @@ test('rounding oblique translations cannot move the outer edge on the next click
     for (const direction of ['left', 'top', 'front', 'back', 'right', 'bottom']) {
       const row = Array.from({ length: 5 }, (_, i) => {
         const part = box([i * 11, 150 + (i * 43) % 100, i * 4], [45, 28, 30]);
-        part.unit.rotation.y = 0.01 * i;
+        part.unit.rotation.y = 0.37;
         return part;
       });
       align(row, direction, 'outer', camera);
@@ -189,4 +177,58 @@ test('rounding oblique translations cannot move the outer edge on the next click
   const b = box([0.01, 0, 0], [10, 10, 10]);
   align([a, b], 'right', 'outer');
   assert.equal(a.unit.position.x, 0.01);
+});
+
+function distribute(units, axis, mode, camera = makeCamera('plan', 'front')) {
+  const plan = planDistribution(units, axis, mode, camera);
+  assert.ifError(plan.error);
+  for (const { item, position } of plan.placements) {
+    item.group.position.copy(position);
+    writeItemPose(item);
+  }
+  assert.deepEqual(planDistribution(units, axis, mode, camera).placements, []);
+}
+
+test('distributing centres or gaps sorts by geometry, keeps endpoints and accounts for unequal sizes', () => {
+  for (const axis of ['x', 'y']) {
+    for (const mode of ['centres', 'gaps']) {
+      const row = [[50, 60], [110, 30], [260, 50], [350, 100]].map(([centre, size]) => {
+        const part = box([0, 0, 0], [size, size, size]);
+        part.unit.position[axis] = centre;
+        return part;
+      });
+      // The second object has an asymmetric pivot.
+      row[1].unit.children[0].position[axis] = 10;
+      distribute([row[2], row[3], row[0], row[1]], axis, mode);
+      const positions = row.map(part => part.unit.position[axis]);
+      // Outer faces at 80 and 300 leave 140 for three gaps of 46.666... cm.
+      assert.deepEqual(positions, mode === 'centres' ? [50, 140, 250, 350] : [50, 131.67, 228.33, 350]);
+    }
+  }
+});
+
+test('distribution follows the row in a rear view and moves a group as one object', () => {
+  const first = box([10, 20, 0], [40, 20, 40]);
+  const last = box([50, 30, -220], [40, 20, 60]);
+  const a = box([90, 40, -60], [20, 20, 20]);
+  const b = box([90, 40, -90], [20, 20, 20]);
+  const group = { unit: new Group().add(a.unit, b.unit), members: [...a.members, ...b.members] };
+  for (const item of [first, a, b, last]) item.unit.rotation.y = Math.PI / 2;
+  distribute([first, group, last], 'x', 'gaps', makeCamera('axon', 'sw'));
+  assert.deepEqual(a.unit.position.toArray(), [90, 40, -95]);
+  assert.deepEqual(b.unit.position.toArray(), [90, 40, -125]);
+});
+
+test('distribution rejects insufficient space, missing geometry and fewer than three units without partial moves', () => {
+  const camera = makeCamera('plan', 'front');
+  const a = box([0, 0, 0], [50, 30, 30]);
+  const b = box([30, 0, 0], [50, 30, 30]);
+  const c = box([80, 0, 0], [50, 30, 30]);
+  const empty = { unit: new Group(), members: [] };
+  for (const units of [[a, b], [a, b, c], [a, b, empty]]) {
+    const plan = planDistribution(units, 'x', 'gaps', camera);
+    assert.ok(plan.error);
+    assert.equal(plan.placements, undefined);
+  }
+  assert.equal(b.unit.position.x, 30);
 });
