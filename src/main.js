@@ -117,9 +117,11 @@ function updateObjectMenu(canGroup, canUngroup, canPlaceOnWall, canCopy = false,
   menu.getMenuItemById('group-objects').enabled = canGroup;
   menu.getMenuItemById('ungroup-objects').enabled = canUngroup;
   menu.getMenuItemById('place-on-wall').enabled = canPlaceOnWall;
-  menu.getMenuItemById('copy').enabled = canCopy;
-  menu.getMenuItemById('duplicate').enabled = canCopy;
-  menu.getMenuItemById('paste').enabled = canPaste;
+  for (const prefix of ['', 'object-']) {
+    menu.getMenuItemById(prefix + 'copy').enabled = canCopy;
+    menu.getMenuItemById(prefix + 'duplicate').enabled = canCopy;
+    menu.getMenuItemById(prefix + 'paste').enabled = canPaste;
+  }
 }
 
 function updateEditMenu(canUndo, canRedo) {
@@ -339,6 +341,13 @@ function buildMenu() {
   const recentNames = recentProjects.map(file => path.basename(file));
   // The renderer handles these keys so text fields keep their own undo and redo.
   const macMenu = process.platform === 'darwin';
+  function copyCommands(prefix = '') {
+    return [['copy', 'Kopiuj', 'C'], ['paste', 'Wklej…', 'V'], ['duplicate', 'Duplikuj…', 'D']].map(([id, label, key]) => ({
+      id: prefix + id, label: macMenu ? label + ' (⌘' + key + ')' : label,
+      accelerator: macMenu ? undefined : 'CmdOrCtrl+' + key, registerAccelerator: false,
+      enabled: previous?.getMenuItemById(id)?.enabled ?? false, click: () => sendToRenderer('menu:' + id)
+    }));
+  }
   const template = [
     {
       label: 'Plik',
@@ -374,11 +383,7 @@ function buildMenu() {
         enabled: previous?.getMenuItemById('redo-project')?.enabled ?? false,
         click: () => sendToRenderer('menu:redo') },
       { type: 'separator' },
-      ...[['copy', 'Kopiuj', 'C'], ['paste', 'Wklej…', 'V'], ['duplicate', 'Duplikuj…', 'D']].map(([id, label, key]) => ({
-        id, label: macMenu ? label + ' (⌘' + key + ')' : label,
-        accelerator: macMenu ? undefined : 'CmdOrCtrl+' + key, registerAccelerator: false,
-        enabled: previous?.getMenuItemById(id)?.enabled ?? false, click: () => sendToRenderer('menu:' + id)
-      }))
+      ...copyCommands()
     ] },
     {
       label: 'Wstaw',
@@ -393,6 +398,8 @@ function buildMenu() {
       ]
     },
     { label: 'Obiekt', submenu: [
+      ...copyCommands('object-'),
+      { type: 'separator' },
       { label: macMenu ? 'Grupuj (⌘G)' : 'Grupuj', id: 'group-objects', enabled: previous?.getMenuItemById('group-objects')?.enabled ?? false,
         accelerator: macMenu ? undefined : 'CmdOrCtrl+G', registerAccelerator: false,
         click: () => sendToRenderer('menu:group') },

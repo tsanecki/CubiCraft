@@ -263,6 +263,33 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .cabinet-position input:focus { outline: 1px solid #80baff; }
 .cabinet-position input:invalid { border-color: #e58b83; }
 
+.alignment-panel { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px 5px; font-size: 12px; }
+.alignment-panel > :not(button) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.alignment-panel label { font-weight: 650; }
+.alignment-panel select {
+  width: 100%;
+  padding: 6px;
+  border: 1px solid #3c516f;
+  border-radius: 5px;
+  background: #19243a;
+  color: inherit;
+  font: inherit;
+}
+.alignment-panel button { display: grid; place-items: center; padding: 0; min-height: 36px; }
+.alignment-panel button:hover { color: white; border-color: var(--blue); background: #284365; }
+.alignment-panel svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.alignment-panel svg path:last-child { fill: #80baff; stroke: #80baff; stroke-width: 1; }
+#alignmentName { color: var(--muted); }
+#alignmentError { color: #ffada6; }
+
 .room-elements-label { margin: 26px 0 10px; }
 .object-tree, .object-tree ul { margin: 0; padding: 0; list-style: none; }
 .object-tree ul { margin-left: 10px; padding-left: 4px; border-left: 1px solid var(--line); }

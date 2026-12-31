@@ -101,6 +101,7 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
       if (first >= 0 && last >= 0) {
         const byName = new Map([...rows.values()].map(row => [row.name, row.object]));
         range = visible.slice(Math.min(first, last), Math.max(first, last) + 1).map(button => byName.get(button));
+        if (first > last) range.reverse();
       }
     }
     if (!range.length) anchor = event.currentTarget;

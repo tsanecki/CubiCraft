@@ -41,6 +41,7 @@ import { defaultWallOpening, openingKey, roomOpeningsError, wallOpeningError, wa
 import { setupRoomDialog } from './room-dialog.js';
 import { matchOutlineWalls, outlineBounds } from './room-outline.mjs';
 import { planWallPlacement } from './wall-placement.mjs';
+import { planAlignment } from './object-alignment.mjs';
 import { copyDelta, copyLayout, copyPosition, copyPositionError, copyRecords, prepareCopies } from './object-copy.js';
 import { showCopyDialog } from './copy-dialog.js';
 import { createProjectHistory, defaultHistoryDepth, validHistoryDepth } from './project-history.mjs';
@@ -301,6 +302,8 @@ function initialize() {
     byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
     byId('editFittedCuts').hidden = !movable?.fittedCuts?.length;
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
+    byId('alignmentPanel').classList.toggle('hidden', selectedUnits.length < 2);
+    renderAlignmentReference();
     const measureTitle = dimension?.angle ? 'Kąt' : 'Wymiar';
     byId('panelTitle').textContent = dimension ? measureTitle :
       collective || opening ? selectionLabel() : movable?.group.name ?? selectedWall?.name ?? room?.group.name ?? 'Scena';
@@ -546,7 +549,7 @@ function initialize() {
     const current = sceneRoot(selectedObject);
     const units = selectedUnits.length ? [...selectedUnits] : selectable(current) ? [current] : [];
     if (range.length) {
-      const candidates = [...range.filter(selectable), sceneRoot(range[0]), sceneRoot(range.at(-1))].filter(selectable);
+      const candidates = [sceneRoot(range[0]), ...range, sceneRoot(range.at(-1))].filter(selectable);
       const merged = [...new Set(extendRange ? [...units, ...candidates] : candidates)];
       inspectUnits(merged.filter(unit => !merged.some(other => other !== unit && containsObject(other, unit))));
     } else if (units.includes(root)) {
@@ -833,21 +836,56 @@ function initialize() {
     wallGap.select();
   }
 
+  function unitsWithMembers(units) {
+    const byRoot = new Map(sceneItems().map(item => [item.group, item]));
+    return units.map(unit => {
+      const members = [];
+      unit.traverse(node => {
+        const item = byRoot.get(node);
+        if (item) members.push(item);
+      });
+      return { unit, members };
+    });
+  }
+
+  function applyPlacements(placements) {
+    for (const { item, position } of placements) {
+      item.group.position.copy(position);
+      writeItemPose(item);
+    }
+    inspectObject(selectedObject, selectedUnits);
+  }
+
+  const alignmentReference = byId('alignmentReference');
+  const alignmentError = byId('alignmentError');
+  function renderAlignmentReference() {
+    alignmentError.hidden = true;
+    const name = byId('alignmentName');
+    const target = alignmentReference.value === 'first' ? selectedUnits[0]
+      : alignmentReference.value === 'last' ? selectedUnits.at(-1) : null;
+    name.hidden = !target;
+    name.textContent = target?.name ?? '';
+  }
+  alignmentReference.addEventListener('change', renderAlignmentReference);
+  for (const button of byId('alignmentPanel').querySelectorAll('[data-align]')) {
+    button.addEventListener('click', () => {
+      if (selectedUnits.length < 2 || fileActionPending || editorsOpen() || isPickingPlinth() || pickingFitObject) return;
+      const plan = planAlignment(unitsWithMembers(selectedUnits), button.dataset.align, alignmentReference.value, views.active.camera);
+      alignmentError.hidden = !plan.error;
+      alignmentError.textContent = plan.error ?? '';
+      if (plan.placements?.length) applyPlacements(plan.placements);
+    });
+  }
+
   wallPlacementForm.addEventListener('submit', event => {
     event.preventDefault();
     if (!wallPlacementDialog.open || fileActionPending) return;
     const movable = selectedMovable();
     const units = selectedUnits.length ? selectedUnits : movable ? [movable.group] : [];
     if (!units.length || !room?.walls.length) return;
-    const byRoot = new Map(sceneItems().map(item => [item.group, item]));
     const placements = [];
     const gap = readLength(wallGap);
-    for (const unit of units) {
-      const members = [];
-      unit.traverse(node => {
-        const item = byRoot.get(node);
-        if (item) members.push(item);
-      });
+    for (const { unit, members } of unitsWithMembers(units)) {
       const plan = planWallPlacement(members.map(item => item.group), room, gap);
       if (plan.error) {
         wallPlacementError.textContent = 'Nie można ustawić „' + unit.name + '”. ' + plan.error;
@@ -856,12 +894,8 @@ function initialize() {
       }
       members.forEach((item, index) => placements.push({ item, position: plan.positions[index] }));
     }
-    for (const { item, position } of placements) {
-      item.group.position.copy(position);
-      writeItemPose(item);
-    }
     wallPlacementDialog.close();
-    inspectObject(selectedObject, selectedUnits);
+    applyPlacements(placements);
   });
 
   function deleteSceneItems(items) {
