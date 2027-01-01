@@ -1,5 +1,6 @@
 import { pullOutTraySpec, pullOutTrayCutSizes, pullOutTrayParts } from './pull-out-tray.mjs';
 import { selectNominalLength } from './drawer-nominal-length.mjs';
+import { hasDrawerInnerFront, drawerInnerFrontCut, drawerInnerFrontParts } from './drawer-inner-front.mjs';
 // Blum 2024/25, pp. 412–413, 420–421. Side-mounted BLUMOTION S only.
 export const moventoLengths = Object.freeze({
   '760H': [250,270,300,320,350,380,400,420,450,480,500,520,550,600],
@@ -25,7 +26,8 @@ export function moventoSpec(bounds, thickness, model, frontWall=true) {
 }
 export function moventoCutSizes(bounds,item) {
   if(item.variant==='tray') return pullOutTrayCutSizes(bounds,item,moventoLengths);
-  if(item.variant!=='drawer' || Object.hasOwn(item,'innerFront') || Object.hasOwn(item,'trayLock')
+  if(item.variant==='drawer' && hasDrawerInnerFront(item)) return drawerInnerFrontCut(bounds,item,moventoCutSizes,moventoLift,moventoRecess);
+  if(item.variant!=='drawer' || Object.hasOwn(item,'trayLock')
     || (Object.hasOwn(item,'frontWall') && typeof item.frontWall!=='boolean')) return null;
   const s=moventoSpec(bounds,item.thickness,item.runnerModel,item.frontWall??true);
   if(!s || !Number.isFinite(item.height) || item.height<s.minHeight || item.height>s.maxHeight+eps) return null;
@@ -39,6 +41,7 @@ export function moventoParts(bounds,item) {
   const s=moventoCutSizes(bounds,item);
   if(!s) return null;
   if(item.variant==='tray') return pullOutTrayParts(bounds,s);
+  if(hasDrawerInnerFront(item)) return drawerInnerFrontParts(bounds,item,s,moventoParts);
   const w=(bounds.right-bounds.left)*10,t=s.thickness,h=s.sideHeight,l=s.length,n=s.nominalLength;
   const y=moventoLift,wallY=y+moventoRecess+t,parts=[];
   function box(key,name,material,sx,sy,sz,x,cy,z) {

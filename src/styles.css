@@ -405,7 +405,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .modal label { color: #cfdaea; font-size: 12px; font-weight: 600; }
 .modal label span { float: right; color: var(--muted); font-weight: 400; }
 
-.modal input, .modal select {
+.modal input:not([type="checkbox"]):not([type="radio"]), .modal select {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -416,6 +416,26 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   color: #e5edf8;
   font: inherit;
   font-size: 14px;
+}
+
+/* Keep native choice controls compact and aligned with their label text. */
+.modal label:has(> input:is([type="checkbox"], [type="radio"])):not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+.modal label[hidden] { display: none; }
+.modal input:is([type="checkbox"], [type="radio"]) {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.modal label:has(> input:is([type="checkbox"], [type="radio"]):disabled) {
+  color: var(--muted);
 }
 
 .cabinet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

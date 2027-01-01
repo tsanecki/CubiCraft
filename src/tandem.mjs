@@ -1,3 +1,4 @@
+import { hasDrawerInnerFront, drawerInnerFrontCut, drawerInnerFrontParts } from './drawer-inner-front.mjs';
 import { selectNominalLength } from './drawer-nominal-length.mjs';
 import { pullOutTraySpec, pullOutTrayCutSizes, pullOutTrayParts } from './pull-out-tray.mjs';
 export const tandemTraySpec = (bounds, thickness, model, innerFront) => pullOutTraySpec(bounds, thickness, model, tandemLengths, innerFront);
@@ -30,13 +31,15 @@ export function tandemSpec(bounds, thickness, frontWall = true) {
 }
 export function tandemFits(bounds, item) {
   if (item.variant === 'tray') return !!pullOutTrayCutSizes(bounds,item,tandemLengths);
-  if (item.variant !== undefined && item.variant !== 'drawer' || Object.hasOwn(item,'innerFront')) return false;
+  if (item.variant !== undefined && item.variant !== 'drawer') return false;
+  if (hasDrawerInnerFront(item)) return !!tandemCutSizes(bounds,item);
   const s = tandemSpec(bounds, item.thickness, item.frontWall ?? true);
   return !!s && (!Object.hasOwn(item, 'frontWall') || typeof item.frontWall === 'boolean')
     && (item.frontWall !== false || item.thickness >= 15) && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && selectNominalLength(s.lengths, item.nominalLength) !== null;
 }
 export function tandemCutSizes(bounds, item) {
   if (item.variant === 'tray') return pullOutTrayCutSizes(bounds,item,tandemLengths);
+  if (hasDrawerInnerFront(item)) return drawerInnerFrontCut(bounds,item,tandemCutSizes,tandemLift,tandemRecess);
   if (!tandemFits(bounds,item)) return null;
   const s = tandemSpec(bounds,item.thickness,item.frontWall ?? true);
   const n = selectNominalLength(s.lengths, item.nominalLength);
@@ -47,6 +50,7 @@ export function tandemParts(bounds,item) {
   const s = tandemCutSizes(bounds,item);
   if (!s) return null;
   if (item.variant === 'tray') return pullOutTrayParts(bounds,s);
+  if (hasDrawerInnerFront(item)) return drawerInnerFrontParts(bounds,item,s,tandemParts);
   const w = (bounds.right-bounds.left)*10, t=s.thickness, h=s.sideHeight, l=s.length;
   const n=l+10, y=tandemLift, wallY=y+tandemRecess+t;
   const parts=[];

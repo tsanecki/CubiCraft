@@ -5,7 +5,7 @@ import { tandemParts } from './tandem.mjs';
 import { moventoParts } from './movento.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations, runnerBoardDimensions, runnerBoardOperationCenter } from './runner-machining.mjs';
-import { drawerCamOperations, frontCamOperations } from './cam-machining.mjs';
+import { drawerCamOperations, drawerInnerFrontCamOperations, frontCamOperations } from './cam-machining.mjs';
 import { tandemRearHookOperations, moventoRearHookOperations, antaroBackOperations } from './blum-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
@@ -276,10 +276,11 @@ export function createCabinet(data) {
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
           else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {
-          const operations = isTandem && item.variant !== 'tray' ? tandemRearHookOperations(part)
+          const operations = part.key==='innerFront' ? drawerInnerFrontCamOperations(part,parts,item)
+            : isTandem && item.variant !== 'tray' ? tandemRearHookOperations(part)
             : item.type === 'movento' ? moventoRearHookOperations(item, part) : [];
-          if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations, 'y');
-          else addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+          if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations, part.key==='innerFront'?'z':'y');
+          else addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center, part.key==='innerFront'?{axis:'z'}:undefined);
         }
       }
     } else if (item.type === 'antaro') {

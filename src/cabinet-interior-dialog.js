@@ -19,9 +19,10 @@ export function describeItem(item, bounds) {
       : formatSize([item.height, item.nominalLength], 'mm');
     if (item.type === 'libraryObject') return [item.manufacturer, item.name].filter(Boolean).join(' ') + ' · ' + formatSize(item.dimensions);
     if (['tandem','movento'].includes(item.type) && item.variant === 'tray') return `${item.type.toUpperCase()} · tacka ${item.runnerModel} · ${length()} · płyta ${formatLength(item.thickness, 'mm')}`;
-    if (item.type === 'movento') return `MOVENTO ${item.runnerModel} · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
-    if (item.type === 'tandem') return `TANDEM · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
-    if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${box()}`;
+    const internal=item.innerFront?' · wewnętrzna':'';
+    if (item.type === 'movento') return `MOVENTO ${item.runnerModel}${internal} · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'tandem') return `TANDEM${internal} · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name}${internal} · ${box()}`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${length()}`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     if (item.type === 'panel') return item.axis ? 'Płyta · ' + formatLength(item.thickness) : 'Płyta · grubość z podziału';

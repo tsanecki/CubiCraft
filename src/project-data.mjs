@@ -48,7 +48,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -307,6 +307,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 63 && hasInteriorEquipment(cabinet.interior?.items, item => ['ballBearing','tandem','movento'].includes(item.type) && (item.variant==='tray' ? item.thickness===36 : Object.hasOwn(item,'innerFront')))) {
+        throw new Error('Szuflada wewnętrzna lub tacka 36 mm wymaga formatu CUBI 63.');
       }
       if (archiveVersion < 62 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'movento' && item.variant === 'drawer')) {
         throw new Error('Szuflada skrzynkowa MOVENTO wymaga formatu CUBI 62.');
@@ -942,6 +945,7 @@ export function interiorItemsError(items, space, divisionAxis) {
     } else {
       fields.push('height');
       if(Object.hasOwn(item,'frontWall')) fields.push('frontWall');
+      if(Object.hasOwn(item,'innerFront')) fields.push('innerFront');
     }
     if(!hasFields(item,fields)||!moventoFits(space,item)) return 'Szuflada MOVENTO nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
     return '';
@@ -950,7 +954,7 @@ export function interiorItemsError(items, space, divisionAxis) {
     const fields = item.variant === 'tray'
       ? ['type', 'variant', 'nominalLength', 'thickness', 'runnerModel', 'trayLock']
       : ['type', 'height', 'nominalLength', 'thickness'];
-    if (item.variant === 'tray' && Object.hasOwn(item,'innerFront')) fields.push('innerFront');
+    if (Object.hasOwn(item,'innerFront')) fields.push('innerFront');
     if (item.variant === 'drawer') fields.push('variant');
     if (item.variant !== 'tray' && typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
     if (!hasFields(item, fields) || !tandemFits(space, item)) {
@@ -960,6 +964,7 @@ export function interiorItemsError(items, space, divisionAxis) {
   }
   if (item?.type === 'ballBearing') {
     const fields = ['type', 'mechanism', 'slideThickness', 'thickness', 'height', 'nominalLength'];
+    if (Object.hasOwn(item,'innerFront')) fields.push('innerFront');
     if (typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
     if (!hasFields(item, fields) || !ballBearingCutSizes(space, item)) {
       return 'Szuflada na prowadnicach kulkowych nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';

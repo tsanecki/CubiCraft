@@ -1,4 +1,5 @@
 import { selectNominalLength } from './drawer-nominal-length.mjs';
+import { hasDrawerInnerFront, drawerInnerFrontCut, drawerInnerFrontParts } from './drawer-inner-front.mjs';
 
 // Nominal GTV H45 lengths from the Stolmet range and the GTV runner catalogue.
 // Drawer and runner dimensions are in mm. Cabinet bounds are in cm.
@@ -33,6 +34,7 @@ export function ballBearingSpec(bounds, { mechanism, thickness, slideThickness, 
 }
 
 export function ballBearingCutSizes(bounds, item) {
+  if (hasDrawerInnerFront(item)) return drawerInnerFrontCut(bounds,item,ballBearingCutSizes,0,0);
   const spec = ballBearingSpec(bounds, item);
   const { height, thickness } = item;
   const nominalLength = selectNominalLength(spec?.lengths ?? [], item.nominalLength);
@@ -44,6 +46,7 @@ export function ballBearingCutSizes(bounds, item) {
 export function ballBearingParts(bounds, item) {
   const cut = ballBearingCutSizes(bounds, item);
   if (!cut) return null;
+  if (hasDrawerInnerFront(item)) return drawerInnerFrontParts(bounds,item,cut,ballBearingParts);
   const { thickness, innerWidth, outerWidth, length, height, wallHeight } = cut;
   const frontWall = item.frontWall ?? true;
   const parts = [];

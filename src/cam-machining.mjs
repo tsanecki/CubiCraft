@@ -27,6 +27,23 @@ export function drawerCamOperations(part, parts, item) {
   return ['tandem','movento'].includes(item?.type) ? markBlumOperations(operations) : operations;
 }
 
+// A construction front belongs to the drawer, not the cabinet front.
+export function drawerInnerFrontCamOperations(part,parts,item) {
+  if (part.key!=='innerFront' || item.variant==='tray' || item.frontWall!==false) return [];
+  const [length,width,thickness]=part.size;
+  if (thickness<=camSpec.pilotDepth) return [];
+  const [x,y]=part.center;
+  const points=parts.filter(p=>p.key.startsWith('side/')).flatMap(side=>
+    drawerCamOperations(side,parts,item).filter(op=>op.face==='X1').map(op=>[
+      side.center[0]-x+length/2,
+      y-(side.center[1]-side.size[1]/2+op.center[0])+width/2
+    ]));
+  const r=camSpec.pilotDiameter/2;
+  if(points.length!==4 || !points.every(([u,v])=>u>=r && u<=length-r && v>=r && v<=width-r)) return [];
+  const ops=points.map(center=>({type:'circle',face:'B',depth:camSpec.pilotDepth,center,diameter:camSpec.pilotDiameter}));
+  return ['tandem','movento'].includes(item.type)?markBlumOperations(ops):ops;
+}
+
 // Front stock has basis (+X,+Z,-Y); B is the rear face. Match only a
 // front that contains all mounting points of the drawer, not an adjacent front.
 export function frontCamOperations(stock, drawers) {
@@ -35,7 +52,7 @@ export function frontCamOperations(stock, drawers) {
   const result = antaroFrontOperations(stock, drawers);
   if (thickness <= camSpec.pilotDepth) return result;
   for (const { bounds, item } of drawers) {
-    if (item.frontWall !== false || Math.abs(z - bounds.front) > 0.5) continue;
+    if (Object.hasOwn(item,'innerFront') || item.frontWall !== false || Math.abs(z - bounds.front) > 0.5) continue;
     const parts = item.type === 'tandem' ? tandemParts(bounds, item)
       : item.type === 'movento' ? moventoParts(bounds,item)
       : item.type === 'ballBearing' || !item.type ? ballBearingParts(bounds, item) : null;

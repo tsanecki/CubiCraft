@@ -1,5 +1,6 @@
 import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
 import { effectiveDrawerLength } from './drawer-length.mjs';
+import { drawerFrontSetback } from './drawer-inner-front.mjs';
 import { markBlumOperations } from './automatic-machining-label.mjs';
 import { blumRunnerMountingPoints } from './blum-machining.mjs';
 
@@ -77,7 +78,8 @@ export function runnerBoardOperations(points, stock, face) {
 }
 
 export function runnerPoints(bounds, item, member) {
-  const setback = ['tandem','movento'].includes(item.type) && item.variant === 'tray' ? item.innerFront?.thickness ?? 0 : 0;
+  if ((Object.hasOwn(item,'innerFront') || item.variant==='tray' && item.thickness===36) && effectiveDrawerLength(bounds,item)===null) return [];
+  const setback = drawerFrontSetback(item);
   return runnerMountingPoints(item, member, bounds).map(({ offset, height }) => ({
     y: bounds.bottom + height / 10, z: bounds.front - (offset + setback) / 10
   }));

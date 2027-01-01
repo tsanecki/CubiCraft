@@ -2,12 +2,14 @@ import { selectNominalLength } from './drawer-nominal-length.mjs';
 import { trayInnerFrontSpec, trayInnerFrontPart } from './tray-inner-front.mjs';
 
 // Single shelf with lock; Blum 2024/25, pp. 452–454.
-// A 25 mm blank is a deliberately conservative application constraint.
+// A 25 mm blank retains the original geometry; 36 mm is a custom thick
+// blank, with the same underside datum and fitting interfaces. Manual fitting
+// and verification against actual hardware are required for both blanks.
 export function pullOutTraySpec(bounds, thickness, model, lengths, innerFront) {
   const w = (bounds.right - bounds.left) * 10;
   const h = (bounds.top - bounds.bottom) * 10;
   const d = (bounds.front - bounds.rear) * 10;
-  if (![w,h,d].every(Number.isFinite) || thickness !== 25 || !Object.hasOwn(lengths, model)) return null;
+  if (![w,h,d].every(Number.isFinite) || ![25,36].includes(thickness) || !Object.hasOwn(lengths, model)) return null;
   const narrow = model !== '560F';
   const lift = model === '760H' || model === '766H' ? 28.5 : 27.5;
   const width = w - (narrow ? 22 : 29);
@@ -28,7 +30,7 @@ export function pullOutTrayCutSizes(bounds, item, lengths) {
   const nominalLength = selectNominalLength(s.lengths, item.nominalLength);
   if (nominalLength === null) return null;
   return { ...s, nominalLength, length: nominalLength - 38,
-    rebateWidth: 10, rebateDepth: 13 };
+    rebateWidth: 10, rebateDepth: 13, ...(s.thickness===36 && {customThickBlank:true}) };
 }
 
 // Simplified hardware envelopes. The board is a single stock blank;

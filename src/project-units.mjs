@@ -32,8 +32,9 @@ function convertObjects(objects, unit, reading) {
       case 'panel': return mapFields(item, { thickness: cm, offset: cm });
       case 'movento':
       case 'tandem': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm,
-        innerFront: front => mapFields(front, { thickness:mm,height:mm,leftGap:mm,rightGap:mm,topOffset:mm }) });
-      case 'ballBearing': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm, slideThickness: mm });
+        innerFront: front => mapFields(front, { thickness:mm,height:mm,leftGap:mm,rightGap:mm,topOffset:mm,setback:mm }) });
+      case 'ballBearing': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm, slideThickness: mm,
+        innerFront: front => mapFields(front, { thickness:mm,height:mm,leftGap:mm,rightGap:mm,topOffset:mm,setback:mm }) });
       case 'antaro': return mapFields(item, { nominalLength: mm });
       default: return item;
     }
