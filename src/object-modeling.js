@@ -22,8 +22,12 @@ function bodyGroup(item, world = false) {
   return group;
 }
 
+export function localModelBounds(item) {
+  return new THREE.Box3().setFromObject(bodyGroup(item), true);
+}
+
 export function localModelSize(item) {
-  return new THREE.Box3().setFromObject(bodyGroup(item), true).getSize(new THREE.Vector3()).toArray();
+  return localModelBounds(item).getSize(new THREE.Vector3()).toArray();
 }
 
 function packedRecord(model, name, position, rotation) {
@@ -74,12 +78,16 @@ export function showScaleDialog(item, commit) {
   const original = localModelSize(item);
   const dialog = document.createElement('dialog');
   dialog.dataset.objectScale = '';
-  dialog.innerHTML = `<form><h2>Skaluj obiekt</h2>
+  dialog.className = 'modal';
+  dialog.setAttribute('aria-labelledby', 'objectScaleTitle');
+  dialog.innerHTML = `<form><div class="modal-header"><h2 id="objectScaleTitle">Skaluj obiekt</h2>
+    <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button></div>
     <label>Tryb <select name="mode"><option value="size">Wymiar docelowy</option><option value="percent">Procent wymiaru początkowego</option></select></label>
     <label><input type="checkbox" name="locked" checked> Zachowaj proporcje</label>
-    <p>Osie lokalne obiektu. 100% oznacza rozmiar w chwili otwarcia okna.</p>
-    <div data-axes></div><p data-error role="alert"></p>
-    <button type="button" data-cancel>Anuluj</button> <button type="submit">Skaluj</button></form>`;
+    <p class="modal-intro">Osie lokalne obiektu. 100% oznacza rozmiar w chwili otwarcia okna.</p>
+    <div class="cabinet-fields" data-axes></div><p class="form-error" data-error role="alert" hidden></p>
+    <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
+    <button type="submit" class="primary-button">Skaluj</button></div></form>`;
   const form = dialog.querySelector('form'), mode = form.elements.mode, locked = form.elements.locked;
   const fields = [], factors = [1,1,1];
   for (const [i,axis] of ['X','Y','Z'].entries()) {
@@ -107,7 +115,7 @@ export function showScaleDialog(item, commit) {
   }
   mode.onchange = () => render();
   locked.onchange = () => { if (locked.checked) factors.fill(factors[0]); render(); };
-  form.querySelector('[data-cancel]').onclick = () => dialog.close();
+  for (const button of form.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
   form.onsubmit = event => {
     event.preventDefault();
     try {
@@ -119,7 +127,7 @@ export function showScaleDialog(item, commit) {
       if (locked.checked) { const i = fields.findIndex(({input}) => !input.disabled); factors.fill(factors[i]); }
       commit(scaledModel(item,factors)); dialog.close();
     }
-    catch (error) { form.querySelector('[data-error]').textContent = error.message; }
+    catch (error) { const message = form.querySelector('[data-error]'); message.textContent = error.message; message.hidden = false; }
   };
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
   render(); document.body.append(dialog); dialog.showModal();

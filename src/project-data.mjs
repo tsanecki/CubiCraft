@@ -13,7 +13,7 @@ import { outlineWallId, validRoomOutline } from './room-outline.mjs';
 import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
-import { customFrontProfile, hasCustomFront, customFrontDepth } from './custom-fronts.mjs';
+import { customFrontProfile, hasCustomFront, customFrontDepth, customFrontFits } from './custom-fronts.mjs';
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
@@ -663,8 +663,7 @@ export function frontLayout(cabinet) {
         if (!claim(cell.id)) return null;
         if (cell.type === 'customFront') {
           const profile = customFrontProfile(cell.profile);
-          const min = Math.min(space.right - space.left, space.top - space.bottom);
-          if (!profile || min <= 2 * (profile.kind === 'alu' ? profile.rear : profile.border)) return null;
+          if (!customFrontFits(profile, space.right - space.left, space.top - space.bottom)) return null;
         }
         const tolerance = 1e-8;
         if (front.inset && (space.left < opening.left - tolerance || space.right > opening.right + tolerance

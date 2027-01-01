@@ -1,3 +1,5 @@
+import { milledFrontCatalog } from './milled-fronts.mjs';
+
 // Catalog dimensions are in internal CubiCraft centimetres.
 // Source: https://queneco.pl/ramki-aluminiowe/ (Q1–Q5 technical images).
 // Q4+ is a handle profile; the rear envelope is an approximation.
@@ -51,11 +53,13 @@ export function fluteArchTop(profile, width, height, x) {
   return height-b-rise + rise*Math.sqrt(Math.max(0, 1-u*u));
 }
 
-export const customFrontCatalog = Object.freeze([...queneco, ...optifront]);
+export const customFrontCatalog = Object.freeze([...queneco, ...optifront, ...milledFrontCatalog]);
 export const customFrontManufacturers = Object.freeze([...new Set(customFrontCatalog.map(p => p.manufacturer))]);
 
 export function customFrontFits(profile, width, height) {
   if (!profile || !(width > 0 && height > 0)) return false;
+  // Milled profiles adapt the visual frame to small fronts.
+  if (profile.kind === 'milled') return Number.isFinite(width) && Number.isFinite(height);
   return profile.kind === 'alu' ? Math.min(width, height) > 2 * profile.rear
     : Math.min(width, height) > 2 * profile.border;
 }

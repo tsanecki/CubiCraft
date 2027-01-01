@@ -15,7 +15,7 @@ import { createBasicShape } from './basic-shape.js';
 import { setupBasicShapeDialog } from './basic-shape-dialog.js';
 import { createExternalObject } from './external-object.js';
 import { setupExternalObjectDialog } from './external-object-dialog.js';
-import { modelable, showScaleDialog, booleanModel } from './object-modeling.js';
+import { modelable, showScaleDialog, booleanModel, scaledModel } from './object-modeling.js';
 import { maxExternalProjectBytes } from './external-mesh-data.mjs';
 import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
 import { basicShapeNames, maxPlinthSegment, plinthError, validObjectDisplayName } from './scene-object-data.mjs';
@@ -2261,6 +2261,19 @@ function initialize() {
         angleDimensionButton: byId('angleDimensionTool'),
         seriesDimensionButton: byId('seriesDimensionTool'),
         selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
+        scaleButton: byId('scaleTool'), scaleHint: byId('scaleHint'),
+        onScale: (item, factors, delta) => {
+          const record = scaledModel(item, factors);
+          const shift = delta.clone();
+          if (record.bytes && item.group.parent) {
+            item.group.parent.updateWorldMatrix(true, false);
+            shift.applyMatrix3(new THREE.Matrix3().setFromMatrix4(item.group.parent.matrixWorld));
+          }
+          for (const axis of ['x','y','z']) record.data.position[axis] += shift[axis];
+          if (!Object.values(record.data.position).every(Number.isFinite) || record.data.position.y < 0 ||
+            Object.values(record.data.position).some(v => Math.abs(v) > 10000)) throw new Error('Położenie poza zakresem projektu.');
+          commitScaledObject(item, record);
+        },
         selectOptions: byId('selectToolOptions'),
         selectPartButton: byId('selectPartTool'), selectPartHint: byId('selectPartHint'),
         snapButtons: { corners: byId('snapCorners'), edges: byId('snapEdges'), surfaces: byId('snapSurfaces') },
@@ -2325,6 +2338,16 @@ function initialize() {
 
     canvas.addEventListener('dblclick', (event) => {
       if (event.button !== 0 || event.shiftKey || fileActionPending || editorsOpen()) return;
+      if (rotationTool.scaling) {
+        const hit = pickSceneHit(event, view);
+        if (hit && modelable(hit.item)) {
+          const item = hit.item;
+          inspectObject(item.group);
+          try { showScaleDialog(item, record => commitScaledObject(item, record)); }
+          catch (error) { window.alert(error.message); }
+        }
+        return;
+      }
       const dimension = dimensions.pickSaved(view, event);
       if (dimension) {
         editSceneObject(dimension);

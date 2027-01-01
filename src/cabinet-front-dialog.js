@@ -1,6 +1,7 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
 import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
 import { customFrontCatalog, customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
+import { milledRecesses } from './milled-fronts.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu', customFront: 'Front niestandardowy' };
@@ -13,7 +14,7 @@ function catalogPicker(selected, onPick) {
   const list = document.createElement('div');
   list.className = 'custom-front-catalog';
   picker.append(navigation, list);
-  function folder(manufacturer) {
+  function folder(manufacturer, kind) {
     navigation.replaceChildren();
     list.replaceChildren();
     if (!manufacturer) {
@@ -30,12 +31,22 @@ function catalogPicker(selected, onPick) {
     const back = document.createElement('button');
     back.type = 'button';
     back.className = 'outline-button';
-    back.textContent = '← Producenci';
-    back.onclick = () => folder(null);
+    back.textContent = kind ? '← Kategorie' : '← Producenci';
+    back.onclick = () => kind ? folder(manufacturer) : folder(null);
     const heading = document.createElement('strong');
-    heading.textContent = manufacturer;
+    heading.textContent = manufacturer + (kind === 'milled' ? ' / Frezowane' : kind === 'fluted' ? ' / Ryflowane' : '');
     navigation.append(back, heading);
-    for (const profile of customFrontCatalog.filter(p => p.manufacturer === manufacturer)) {
+    if (manufacturer === 'Optifront' && !kind) {
+      for (const [type,label] of [['fluted','Fronty ryflowane'],['milled','Fronty frezowane']]) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'outline-button';
+        button.textContent = '📁 ' + label + ' (' + customFrontCatalog.filter(p => p.manufacturer === manufacturer && p.kind === type).length + ')';
+        button.onclick = () => folder(manufacturer,type);
+        list.append(button);
+      }
+      return;
+    }
+    for (const profile of customFrontCatalog.filter(p => p.manufacturer === manufacturer && (!kind || p.kind === kind))) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'outline-button';
@@ -53,6 +64,17 @@ function catalogPicker(selected, onPick) {
         const edge = Math.max(0.7, profile.face * 3);
         rect(15, 5, 70, 110, '#626970');
         rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
+      } else if (profile.kind === 'milled') {
+        rect(15, 5, 70, 110, '#c5ad92');
+        const scale = 70/60;
+        for (const recess of milledRecesses(profile,60,110/scale)) {
+          for (const [contour,fill,stroke] of [[recess.outer,'#9b826b','#887361'],[recess.inner,'#b8a087','#d9c4aa']]) {
+            const path = document.createElementNS(ns,'path');
+            path.setAttribute('d','M '+contour.map(([x,y])=>`${15+x*scale} ${115-y*scale}`).join(' L ')+' Z');
+            path.setAttribute('fill',fill); path.setAttribute('stroke',stroke); path.setAttribute('stroke-width','.45');
+            svg.append(path);
+          }
+        }
       } else {
         rect(15, 5, 70, 110, '#c5ad92');
         const scale = 70 / 60, height = 110 / scale;

@@ -57,6 +57,9 @@
         <button id="rotateTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Obracaj obiekt" title="Obracaj obiekt (R)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-3 6.2"/></svg>
         </button>
+        <button id="scaleTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Zmień rozmiar" title="Zmień rozmiar (S)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9h11v11H4M10 14 20 4m-7 0h7v7"/></svg>
+        </button>
         <div class="dimension-tool-group">
           <button id="dimensionTool" type="button" class="scene-tool" aria-pressed="false" aria-expanded="false"
             aria-controls="dimensionToolOptions" aria-label="Wymiar osiowy" title="Wymiar osiowy (D) · Przytrzymaj, aby wybrać narzędzie wymiarowania">
@@ -87,6 +90,7 @@
           <span id="fitObjectHint" class="hidden" role="status"></span>
           <span id="selectPartHint" class="hidden">Kliknij podświetlony element, aby wskazać go w inspektorze.</span>
           <span id="moveHint" class="hidden">Przesuwanie: przeciągnij narożnik. Alt · bez przyciągania.</span>
+          <span id="scaleHint" class="hidden" role="status">Skalowanie: przeciągnij narożnik. Shift · proporcje. Alt · bez przyciągania.</span>
           <span id="rotateHint" class="hidden">Obrót: wybierz obiekt, przeciągnij pierścień X / Y / Z. Shift · skok co 45°.</span>
         </div>
         <div id="cornerLayer" aria-hidden="true"></div>

@@ -1,5 +1,6 @@
-import { readLength } from './display-units.js';
+import { readLength, formatSize } from './display-units.js';
 import * as THREE from 'three';
+import { modelable, localModelBounds } from './object-modeling.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { validScenePosition, scenePositionLimit } from './scene-object-data.mjs';
 import { nearestSnap } from './corner-snap.mjs';
@@ -39,7 +40,7 @@ const visible = item => {
 };
 
 export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
-  selectOptions, selectPartButton, selectPartHint,
+  scaleButton, scaleHint, onScale, selectOptions, selectPartButton, selectPartHint,
   dimensionButton, freeDimensionButton, angleDimensionButton, seriesDimensionButton, dimensionOptions, dimensions,
   hint, moveHint, panel, layer, snapButtons, getItems, getRoom, canSwitch, onChange, onRedraw }) {
   const transform = new TransformControls(camera, canvas);
@@ -84,9 +85,17 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     marker.hidden = !p;
     if (p) marker.style.transform = `translate(${p[0]}px,${p[1]}px) translate(-50%,-50%)`;
   }
+  function scaleCorners() {
+    const box = gesture?.kind === 'scale' ? gesture.bounds : localModelBounds(selected);
+    selected.group.updateWorldMatrix(true, false);
+    return Array.from({length:8}, (_,i) => new THREE.Vector3(
+      i&1 ? box.max.x : box.min.x, i&2 ? box.max.y : box.min.y,
+      i&4 ? box.max.z : box.min.z).applyMatrix4(selected.group.matrixWorld));
+  }
   function update() {
     camera.updateMatrixWorld(true);
-    const points = mode === 'move' && visible(selected) ? cornersOf(selected) : [];
+    const points = !visible(selected) ? [] : mode === 'move' ? cornersOf(selected)
+      : mode === 'scale' && modelable(selected) ? scaleCorners() : [];
     markers.forEach((marker,i)=>showMarker(marker,points[i] ? project(points[i]) : null));
     showMarker(targetMarker,target ? project(target) : null);
   }
@@ -106,7 +115,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (transform.object !== selected.group) transform.attach(selected.group);
       transform.enabled = true;
     } else { transform.detach(); transform.enabled = false; }
-    for (const [button,value] of [[selectPartButton,'select-part'],[moveButton,'move'],[rotateButton,'rotate'],...subtools])
+    for (const [button,value] of [[selectPartButton,'select-part'],[moveButton,'move'],[rotateButton,'rotate'],[scaleButton,'scale'],...subtools])
       button.setAttribute('aria-pressed',String(mode===value));
     selectButton.setAttribute('aria-pressed', String(selecting()));
     selectButton.toggleAttribute('data-individual', mode === 'select-part');
@@ -123,7 +132,9 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     dimensionButton.setAttribute('aria-label', subtool ? subtool + ' · Przełącz na wymiar osiowy' : 'Wymiar osiowy');
     hint.classList.toggle('hidden',mode!=='rotate');
     moveHint.classList.toggle('hidden',mode!=='move');
-    panel.classList.toggle('hidden',selecting()||measuring()||!available);
+    scaleHint.classList.toggle('hidden',mode!=='scale');
+    if (mode === 'scale') scaleHint.textContent = modelable(selected) ? 'Skalowanie: przeciągnij narożnik. Shift · proporcje. Alt · bez przyciągania.' : 'Wybierz płytę, bryłę podstawową lub importowany obiekt.';
+    panel.classList.toggle('hidden',selecting()||measuring()||mode==='scale'||!available);
     rotationLabel.textContent = selected?.members ? 'Obrót względem wyboru XYZ (°)' : 'Obrót XYZ (°)';
     if (available) refreshFields();
     update();
@@ -188,6 +199,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     selectButton.focus();
   });
   moveButton.addEventListener('click',()=>switchTool('move'));
+  scaleButton.addEventListener('click',()=>switchTool('scale'));
   const snapping = Object.fromEntries(Object.entries(snapButtons).map(([kind, button]) =>
     [kind, button.getAttribute('aria-pressed') === 'true']));
   for (const [kind, button] of Object.entries(snapButtons)) {
@@ -253,7 +265,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (!dimensions.cancel()) switchTool('select');
       return;
     }
-    const next={v:'select',i:'select-part',g:'move',r:'rotate',d:'dimension'}[event.key.toLowerCase()];
+    const next={v:'select',i:'select-part',g:'move',r:'rotate',s:'scale',d:'dimension'}[event.key.toLowerCase()];
     if(next) switchTool(next);
   });
   window.addEventListener('keyup',event=>{
@@ -328,10 +340,11 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (!transform.dragging) {finish();return false;}
       return true;
     }
-    if (mode!=='move') return false;
+    if (mode!=='move' && (mode!=='scale' || !modelable(selected))) return false;
     camera.updateMatrixWorld(true);
     const rect=canvas.getBoundingClientRect(), mouse=[event.clientX-rect.left,event.clientY-rect.top];
-    const hits=cornersOf(selected).map(v=>({v,p:project(v)})).filter(o=>o.p)
+    const handles = mode==='scale' ? scaleCorners() : cornersOf(selected);
+    const hits=handles.map((v,i)=>({v,i,p:project(v)})).filter(o=>o.p)
       .map(o=>({...o,d:Math.hypot(o.p[0]-mouse[0],o.p[1]-mouse[1])})).filter(o=>o.d<=12)
       .sort((a,b)=>a.d-b.d||a.v.distanceToSquared(camera.position)-b.v.distanceToSquared(camera.position));
     if (!hits.length) return false;
@@ -357,7 +370,14 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       }
     }
     const surfaces = snapping.surfaces && roomSnapSurfaces((selected.members ?? [selected]).map(item => item.group), getRoom());
-    acquire(event,'move',{anchor,plane,start,corners,edges,surfaces});
+    if (mode === 'scale') {
+      const bounds = localModelBounds(selected), matrix = selected.group.matrixWorld.clone();
+      const inverse = matrix.clone().invert();
+      const fixed = handles[hits[0].i ^ 7].clone().applyMatrix4(inverse);
+      const dragged = anchor.clone().applyMatrix4(inverse);
+      acquire(event,'scale',{anchor,plane,start,corners,edges,bounds,matrix,inverse,fixed,dragged,
+        scale:selected.group.scale.clone(), factors:[1,1,1], delta:new THREE.Vector3()});
+    } else acquire(event,'move',{anchor,plane,start,corners,edges,surfaces});
     return true;
   }
   function move(event, suppressSnap = event.altKey) {
@@ -373,6 +393,47 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(!hit) return true;
     const offset = hit.sub(gesture.start);
     const raw = gesture.anchor.clone().add(offset);
+    if (gesture.kind === 'scale') {
+      const g = gesture, root = selected.group;
+      const projected = !suppressSnap && project(raw);
+      const result = projected && nearestSnap(raw.toArray(), g.corners, g.edges, 15,
+        p => project(new THREE.Vector3(...p)), projected, 14,
+        ([x,y,z]) => new THREE.Vector3(x*2/canvas.clientWidth-1,1-y*2/canvas.clientHeight,z).unproject(camera).toArray());
+      target = result ? new THREE.Vector3(...result.point) : null;
+      const factorsAt = destination => {
+        const local = destination.clone().applyMatrix4(g.inverse).sub(g.fixed);
+        const diagonal = g.dragged.clone().sub(g.fixed);
+        if (event.shiftKey) {
+          const factor = Math.max(.001, local.dot(diagonal)/diagonal.lengthSq());
+          return axes.map(() => factor);
+        }
+        return axes.map(a => Math.abs(diagonal[a]) < 1e-8 ? 1 : Math.max(.001,local[a]/diagonal[a]));
+      };
+      const preview = factors => {
+        g.factors = factors;
+        root.scale.copy(g.scale).multiply(new THREE.Vector3(...factors));
+        const shift = g.fixed.clone().multiply(g.scale.clone().sub(root.scale)).applyQuaternion(g.quaternion);
+        root.position.copy(g.position).add(shift);
+        g.delta.copy(shift);
+        root.updateWorldMatrix(true,true);
+      };
+      preview(factorsAt(target ?? raw));
+      if (projected && !target && snapping.surfaces) {
+        const surfaces = roomSnapSurfaces([root],getRoom());
+        const correction = snapToRoom(surfaces,new THREE.Vector3(), shift => {
+          const p = project(raw.clone().add(shift));
+          return shift.length() <= 15 && p && Math.hypot(p[0]-projected[0],p[1]-projected[1]) <= 14;
+        });
+        if (correction) {
+          const corner = g.dragged.clone().applyMatrix4(root.matrixWorld).add(correction);
+          preview(factorsAt(corner));
+          target = corner;
+        }
+      }
+      const sizes = g.bounds.getSize(new THREE.Vector3()).toArray().map((v,i)=>v*g.factors[i]);
+      scaleHint.textContent = 'XYZ: '+formatSize(sizes)+' · '+g.factors.map(v=>(v*100).toFixed(1)+'%').join(' / ');
+      update(); onRedraw(); return true;
+    }
     const projected = !suppressSnap && project(raw);
     // Screen tolerance plus a world-space limit avoids snapping to distant objects behind the cursor.
     const tolerance = 15, pixels = 14;
@@ -401,6 +462,20 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     if(!gesture) return;
     const old=gesture; gesture=null; target=null;
     if(old.kind==='rotate') transform.pointerUp(null);
+    if (old.kind === 'scale' && selected) {
+      const item = selected;
+      item.group.scale.copy(old.scale);
+      item.group.position.copy(old.position);
+      item.group.updateWorldMatrix(true,true);
+      controls.enabled=true;
+      canvas.classList.remove('dragging');
+      if(canvas.hasPointerCapture(old.id)) canvas.releasePointerCapture(old.id);
+      if (!cancel && old.factors.some(f => Math.abs(f-1)>1e-8)) {
+        try { onScale(item,old.factors,old.delta); }
+        catch (error) { window.alert(error.message); }
+      }
+      sync(); onChange(); return;
+    }
     if (cancel && selected) {
       selected.group.position.copy(old.position);
       selected.group.quaternion.copy(old.quaternion);
@@ -432,6 +507,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       update();
     },
     get active(){return !selecting();}, get dragging(){return Boolean(gesture);},
+    get scaling(){return mode==='scale';},
     get individualSelection(){return mode==='select-part';},
     select(item) {
       if (gesture) return;

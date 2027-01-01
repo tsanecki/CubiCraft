@@ -11,6 +11,7 @@ import { frontOpeningMark } from './front-opening-marks.js';
 import { sceneNode } from './scene-nodes.js';
 import { customFrontProfile } from './custom-fronts.mjs';
 import { flutedFrontGeometry } from './fluted-front-geometry.js';
+import { milledFrontGeometry } from './milled-front-geometry.js';
 
 export function createCabinet(data) {
   const { legHeight, position } = data;
@@ -98,9 +99,9 @@ export function createCabinet(data) {
     const profile = customFrontProfile(cell.profile);
     const key = 'fronts/' + cell.id;
     const properties = { section: 'front', frontId: cell.id };
-    if (profile.kind === 'fluted') {
+    if (profile.kind === 'fluted' || profile.kind === 'milled') {
       const material = new THREE.MeshStandardMaterial({ color: 0xc5ad92, roughness: 0.7 });
-      const geometry = flutedFrontGeometry(profile, cell.width, cell.height);
+      const geometry = (profile.kind === 'milled' ? milledFrontGeometry : flutedFrontGeometry)(profile, cell.width, cell.height);
       const z = data.front.inset ? measures.frontZ : data.dimensions.depth / 2;
       const mesh = addMesh(parent, key, 'Front MDF – ' + profile.name, material,
         geometry, cell.x, cell.y, z, false);

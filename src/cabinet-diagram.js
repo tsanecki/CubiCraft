@@ -1,5 +1,6 @@
 import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
 import { customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
+import { milledRecesses } from './milled-fronts.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
@@ -167,6 +168,13 @@ function drawFronts(svg, cabinet) {
         svg.append(element('rect', { x: x(panel.x-panel.width/2+edge), y: y(panel.y+panel.height/2-edge),
           width: (panel.width-2*edge)*scale, height: (panel.height-2*edge)*scale,
           fill: '#b4d3de', 'fill-opacity': '0.65', stroke: '#626970' }));
+      } else if (profile.kind === 'milled') {
+        for (const recess of milledRecesses(profile,panel.width,panel.height)) {
+          for (const [contour,fill] of [[recess.outer,'#9b826b'],[recess.inner,'#b8a087']]) {
+            const d = 'M '+contour.map(([px,py])=>`${x(panel.x-panel.width/2+px)} ${y(panel.y-panel.height/2+py)}`).join(' L ')+' Z';
+            svg.append(element('path',{d,fill,stroke:'#887361','stroke-width':'.5'}));
+          }
+        }
       } else {
         const span = panel.width - 2*profile.border;
         const count = Math.max(1, Math.min(200, Math.round(span/profile.pitch)));

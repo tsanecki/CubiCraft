@@ -7,10 +7,11 @@ const leaf = { type: 'customFront', id: 'alu1', profile: 'queneco-q2' };
 const division = { type: 'frontDivision', id: 'root', direction: 'horizontal', sizes: ['*'], gap: 0,
   margins: { top: 0, bottom: 0, left: 0, right: 0 }, cells: [leaf] };
 
-test('catalog retains six Queneco models and adds 32 Optifront models', () => {
+test('catalog retains Queneco and both Optifront categories', () => {
   assert.equal(customFrontCatalog.filter(p => p.manufacturer === 'Queneco').length, 6);
-  assert.equal(customFrontCatalog.filter(p => p.manufacturer === 'Optifront').length, 32);
-  assert.equal(new Set(customFrontCatalog.map(p => p.id)).size, 38);
+  assert.equal(customFrontCatalog.filter(p => p.kind === 'fluted').length, 32);
+  assert.equal(customFrontCatalog.filter(p => p.kind === 'milled').length, 56);
+  assert.equal(new Set(customFrontCatalog.map(p => p.id)).size, 94);
   assert.equal(customFrontProfile('optifront-f504').depth, 2.2);
   assert.equal(customFrontProfile('queneco-q2').face, 0.92);
   assert.equal(customFrontDepth(division), 2.07);
