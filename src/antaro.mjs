@@ -11,18 +11,23 @@ export const antaroHeights = Object.freeze({
   C: { back: 167, side: 83.6, clearance: 192, lengths: standardLengths, gallery: true },
   D: { back: 199, side: 83.6, clearance: 224, lengths: standardLengths, gallery: true }
 });
-export function antaroOptions(bounds) {
+// Catalogue 2024/25, pp. 298-311. Internal front is a system profile,
+// not a wooden panel. M uses the low handle configuration.
+export const antaroInnerClearance = Object.freeze({ M:106, K:136.5, C:192, D:224});
+export function antaroOptions(bounds, internal = false) {
   const w = (bounds.right - bounds.left) * 10;
   const h = (bounds.top - bounds.bottom) * 10;
   const d = (bounds.front - bounds.rear) * 10;
   // Conservative minimum clear width for the standard (not SPACE TWIN) layout.
   if (![w,h,d].every(Number.isFinite) || w < 275 - 1e-7 || w > 1168 + 1e-7) return [];
   return Object.entries(antaroHeights).flatMap(([height, spec]) =>
-    h + 1e-7 >= spec.clearance ? spec.lengths.filter(n => n + 3 <= d + 1e-7)
-      .map(nominalLength => ({ height, nominalLength })) : []);
+    h + 1e-7 >= (internal ? antaroInnerClearance[height] ?? Infinity : spec.clearance)
+      ? spec.lengths.filter(n => n + 3 <= d + 1e-7)
+        .map(nominalLength => ({ height, nominalLength })) : []);
 }
 export function antaroNominalLength(bounds, item) {
-  const lengths = antaroOptions(bounds).filter(o => o.height === item.height).map(o => o.nominalLength);
+  if (Object.hasOwn(item, 'internal') && item.internal !== true) return null;
+  const lengths = antaroOptions(bounds, item.internal === true).filter(o => o.height === item.height).map(o => o.nominalLength);
   return selectNominalLength(lengths, item.nominalLength);
 }
 export function antaroFits(bounds, item) {
@@ -51,9 +56,11 @@ export function antaroParts(bounds, item) {
     box('side/'+suffix, 'Bok '+label, 'white', 24, s.side, n-4, x(25.5), 10+s.side/2, n/2);
     box('lip/'+suffix, 'Dolny profil boku '+label, 'white', 12, 6, n-4, x(40), 15, n/2);
     box('rear-fixing/'+suffix, 'Uchwyt tylu '+label, 'steel', 12, s.back, 12, x(37.5), 12+s.back/2, n-6);
-    box('front-fixing/'+suffix, 'Mocowanie frontu '+label, 'steel', 12, 36, 12, x(30), 38, 6);
+    if (item.internal) {
+      box('front-fixing/'+suffix, 'Mocowanie frontu wewnętrznego '+label, 'white', 52.5, s.side, 12, x(39.75), 10+s.side/2, 6);
+    } else box('front-fixing/'+suffix, 'Mocowanie frontu '+label, 'steel', 12, 36, 12, x(30), 38, 6);
     box('cap/'+suffix, 'Zaslepka '+label, 'cap', 1, 15, 35, x(38), 10+s.side-15, 48);
-    if (item.height === 'K') box('dowel/'+suffix, 'Kolek pozycjonujacy '+label, 'steel', 6, 8, 6, x(30), 100, 8);
+    if (item.height === 'K' && !item.internal) box('dowel/'+suffix, 'Kolek pozycjonujacy '+label, 'steel', 6, 8, 6, x(30), 100, 8);
     if (s.gallery) {
       const length = n-63;
       const y = s.clearance-16;
@@ -61,6 +68,12 @@ export function antaroParts(bounds, item) {
       box('gallery-front/'+suffix, 'Mocowanie relingu '+label, 'white', 12, 18, 30, x(30), y, 16);
       box('gallery-back/'+suffix, 'Mocowanie relingu tyl '+label, 'white', 12, 18, 30, x(30), y, n-16);
     }
+  }
+  if (item.internal) {
+    // Profile and cross gallery cutting lengths are exact; sections schematic.
+    box('inner-profile', 'Profil aluminiowy frontu wewnętrznego', 'white', w-132, s.side, 12, w/2, 10+s.side/2, 6);
+    if (s.gallery) box('cross-gallery', 'Reling poprzeczny frontu', 'white', w-122, 12, 12, w/2, s.clearance-16, 16);
+    else box('inner-handle', 'Uchwyt frontu wewnętrznego', 'white', 60, 12, 12, w/2, 10+s.side+6, 6);
   }
   return parts;
 }

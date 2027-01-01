@@ -59,7 +59,7 @@ export function antaroFrontOperations(stock, drawers) {
   const depth = 1.2, diameter = 1, r = diameter / 2;
   if (thickness <= depth) return result;
   for (const { bounds, item } of drawers) {
-    if (item.type !== 'antaro' || !antaroFits(bounds, item)
+    if (item.type !== 'antaro' || item.internal || !antaroFits(bounds, item)
       || Math.abs(z - bounds.front) > 0.5) continue;
     const points = [bounds.left + 1.55, bounds.right - 1.55].flatMap(cx =>
       frontHeights[item.height].map(h => [cx - x + length / 2, y - bounds.bottom - h / 10 + width / 2]));
