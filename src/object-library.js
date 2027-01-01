@@ -1,5 +1,5 @@
 import { formatSize } from './display-units.js';
-import { objectCategories, validLibraryEntry } from './object-library-data.mjs';
+import { objectCategories, validLibraryEntry, validObjectMetadata, defaultObjectMetadata } from './object-library-data.mjs';
 import { defaultLibraryObjects } from './object-library-presets.js';
 import { setupObjectThumbnails } from './object-thumbnail.js';
 
@@ -29,7 +29,52 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
   const content = find('#objectLibraryContent'), search = find('input[type=search]');
   const list = find('.material-list'), status = find('[role=status]'), addButton = find('[data-add-object]');
   const expanded = new Set(), collapsedResults = new Set();
-  const local = new Map();
+  const local = new Map(), overrides = new Map();
+  const editor = document.createElement('dialog');
+  editor.className = 'modal material-editor object-metadata-editor';
+  editor.dataset.objectMetadataEditor = '';
+  editor.setAttribute('aria-labelledby', 'objectMetadataTitle');
+  editor.innerHTML = `<div class="modal-header"><h2 id="objectMetadataTitle">Edytuj obiekt</h2></div>
+    <form>
+      <label>Nazwa obiektu<input name="name" required maxlength="255"></label>
+      <label>Producent<input name="manufacturer" maxlength="255"></label>
+      <label><input type="checkbox" name="builtIn"> Obiekt do zabudowy</label>
+      <p data-error role="alert" hidden></p>
+      <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
+      <button type="submit">Zapisz</button></div>
+    </form>`;
+  document.body.append(editor);
+  const form = editor.querySelector('form'), field = name => form.elements.namedItem(name);
+  const submit = form.querySelector('[type=submit]'), cancel = form.querySelector('[data-cancel]');
+  const editError = form.querySelector('[data-error]');
+  let editing = null, saving = false;
+  function openEditor(entry) {
+    if (busy || saving || document.querySelector('dialog[open]')) return;
+    editing = entry.id;
+    field('name').value = entry.name;
+    field('manufacturer').value = entry.manufacturer;
+    field('builtIn').checked = entry.builtIn;
+    editError.hidden = true;
+    editor.showModal();
+  }
+  cancel.onclick = () => { if (!saving) editor.close(); };
+  editor.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!editor.open || editor.inert || saving || !editing) return;
+    const value = { name: field('name').value.trim(), manufacturer: field('manufacturer').value.trim(), builtIn: field('builtIn').checked };
+    if (!validObjectMetadata(value)) {
+      editError.textContent = 'Nieprawidłowa nazwa lub producent.'; editError.hidden = false; return;
+    }
+    saving = submit.disabled = cancel.disabled = true;
+    try {
+      const saved = await api.saveObjectMetadata(editing, value);
+      if (!saved || saved.id !== editing || !validObjectMetadata(saved)) throw new Error('Nie zapisano danych obiektu.');
+      overrides.set(editing, saved);
+      editor.close(); render();
+    } catch (error) { editError.textContent = error.message; editError.hidden = false; }
+    finally { saving = submit.disabled = cancel.disabled = false; }
+  };
   const thumbnail = setupObjectThumbnails(api);
   const thumbnailEntries = new WeakMap();
   const observer = new IntersectionObserver(entries => {
@@ -49,12 +94,15 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     observer.disconnect();
     if (!open || panel.hidden) return;
     const query = normalize(search.value.trim());
-    const records = [...defaultLibraryObjects(), ...local.values()];
+    const records = [...defaultLibraryObjects(), ...local.values()].map(entry => ({
+      ...entry, ...(entry.manufacturer === undefined ? defaultObjectMetadata(entry.id, entry.name) : {}),
+      ...overrides.get(entry.id)
+    }));
     list.replaceChildren();
     let matches = 0;
     for (const [category, label] of Object.entries(objectCategories)) {
       const entries = records.filter(record => record.category === category
-        && normalize(record.name + ' ' + label).includes(query));
+        && normalize(record.name + ' ' + record.manufacturer + ' ' + label + (record.builtIn ? ' do zabudowy' : '')).includes(query));
       if (query && !entries.length) continue;
       matches += entries.length;
       const group = document.createElement('details');
@@ -82,9 +130,9 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         description.className = 'material-row-description';
         const name = document.createElement('span'), dimensions = document.createElement('span');
         name.className = 'material-row-name';
-        name.textContent = entry.name;
+        name.textContent = [entry.manufacturer, entry.name].filter(Boolean).join(' ');
         dimensions.className = 'material-row-detail';
-        dimensions.textContent = formatSize(entry.dimensions);
+        dimensions.textContent = formatSize(entry.dimensions) + (entry.builtIn ? ' · Do zabudowy' : '');
         description.append(name, dimensions);
         const button = document.createElement('button');
         button.type = 'button';
@@ -99,7 +147,17 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
           catch (error) { status.textContent = error.message || 'Nie udało się wstawić modelu.'; }
           finally { busy = button.disabled = false; }
         };
-        row.append(preview, description, button);
+        const edit = document.createElement('button');
+        edit.type = 'button'; edit.className = 'material-icon';
+        edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/></svg>';
+        edit.title = 'Edytuj: ' + entry.name;
+        edit.setAttribute('aria-label', edit.title);
+        edit.disabled = !loaded;
+        edit.onclick = () => openEditor(entry);
+        const actions = document.createElement('div');
+        actions.className = 'object-library-actions';
+        actions.append(edit, button);
+        row.append(preview, description, actions);
         group.append(row);
         observer.observe(preview);
       }
@@ -117,9 +175,10 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     if (loaded || loading) return;
     loading = true;
     try {
-      const entries = await api.listLibraryObjects();
+      const [entries, metadata] = await Promise.all([api.listLibraryObjects(), api.listObjectMetadata()]);
       if (!Array.isArray(entries) || !entries.every(validLibraryEntry)) throw new Error('Nieprawidłowy katalog modeli.');
       for (const entry of entries) local.set(entry.id, entry);
+      for (const entry of metadata) if (validObjectMetadata(entry)) overrides.set(entry.id, entry);
       loaded = true;
       status.textContent = '';
       render();

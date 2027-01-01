@@ -5,7 +5,7 @@ import { packMesh } from './external-object.js';
 import { fixedLength } from './length-units.mjs';
 import { buildSamsungFridge } from './samsung-fridge-models.mjs';
 import { disposeSceneObject } from './scene-nodes.js';
-import { objectLibraryPresets } from './object-library-data.mjs';
+import { objectLibraryPresets, defaultObjectMetadata } from './object-library-data.mjs';
 import { belloToilet, kasosToilet } from './toilet-models.mjs';
 
 function part(group, geometry, color, x, y, z) {
@@ -205,7 +205,7 @@ export function defaultLibraryObjects() {
       builders[id](group);
       const { bytes, span, ratio } = packMesh(group);
       const size = fixedLength(span);
-      return { id, name, category, size, bytes, dimensions: ratio.toArray().map(value => value * size),
+      return { id, ...defaultObjectMetadata(id, name), category, size, bytes, dimensions: ratio.toArray().map(value => value * size),
         ...(materialId && { materialId }) };
     } finally { disposeSceneObject({ group }); }
   });

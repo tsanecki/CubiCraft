@@ -73,6 +73,24 @@ export const objectLibraryPresets = Object.freeze({
 });
 export const objectThumbnailSize = Object.freeze({ width: 192, height: 144 });
 
+const builtInPresets = new Set(['oven', 'samsung-brb38g705dww',
+  'samsung-brb80f30adf0', 'samsung-brb80f26acs0']);
+
+export function defaultObjectMetadata(id, name) {
+  const manufacturer = ['Franke', 'Roca', 'Samsung', 'GROHE', 'SAPHO', 'Kerra']
+    .find(brand => name.toLowerCase().includes(brand.toLowerCase())) ?? '';
+  return { name: manufacturer && name.startsWith(manufacturer + ' ')
+    ? name.slice(manufacturer.length + 1) : name,
+    manufacturer, builtIn: builtInPresets.has(id) };
+}
+
+export function validObjectMetadata(value) {
+  return Boolean(value && validObjectDisplayName(value.name)
+    && typeof value.manufacturer === 'string' && value.manufacturer.length <= 255
+    && !/[\x00-\x1f\x7f]/.test(value.manufacturer)
+    && typeof value.builtIn === 'boolean');
+}
+
 export function validLibraryObject({ name, category, size } = {}) {
   return validObjectDisplayName(name) && typeof category === 'string' && Object.hasOwn(objectCategories, category)
     && Number.isFinite(size) && size >= minExternalObjectSize && size <= scenePositionLimit;

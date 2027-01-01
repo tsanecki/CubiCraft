@@ -1554,7 +1554,7 @@ function initialize() {
       || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open
       || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open || lightDialog.open || lightingDialog.open
       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
-      || Boolean(document.querySelector('dialog[data-material-editor][open], dialog[data-object-scale][open]'))
+      || Boolean(document.querySelector('dialog[data-material-editor][open], dialog[data-object-scale][open], dialog[data-object-metadata-editor][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
   }
 
@@ -2001,7 +2001,7 @@ function initialize() {
   function runFileAction(action, closing = false) {
     return async (...args) => {
       if (fileActionPending || (!closing && (copyDialog.open || settingsDialog.open || rotationTool.dragging
-        || document.querySelector('dialog[data-material-editor][open]')))) return;
+        || document.querySelector('dialog[data-material-editor][open], dialog[data-object-metadata-editor][open]')))) return;
       fileActionPending = true;
       workspace.inert = true;
       dialog.inert = true;
@@ -2272,7 +2272,7 @@ function initialize() {
         if (!model) { error = 'Nie można odczytać modelu.'; return; }
         const [x, y, z] = model.dimensions.map(value => value / model.size);
         error = insertExternalObject({
-          type: 'externalObject', name: model.name, size: model.size,
+          type: 'externalObject', name: entry.name, size: model.size,
           assetId: crypto.randomUUID().replaceAll('-', ''),
           position: { x: 0, y: 0, z: 0 }, rotation: identityRotation(), hiddenParts: []
         }, model.bytes, { x, y, z }, model.materialId);

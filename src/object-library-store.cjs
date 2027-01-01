@@ -140,4 +140,47 @@ async function saveThumbnail(root, id, image) {
   } finally { await rm(temporary, { force: true }); }
 }
 
-module.exports = { listObjects, saveObject, readObject: (root, id) => readEntry(root, id, true), readThumbnail, saveThumbnail };
+// Metadata overrides are separate from geometry and survive application updates.
+async function metadataPath(root, id) {
+  const { externalAssetId } = await meshData;
+  const { objectLibraryPresets } = await objectData;
+  if (typeof id !== 'string' || (!Object.hasOwn(objectLibraryPresets, id) && !externalAssetId.test(id))) {
+    throw new Error('Nieprawidłowy identyfikator modelu.');
+  }
+  if (!Object.hasOwn(objectLibraryPresets, id)) await readEntry(root, id);
+  return join(root, 'metadata-v1', id + '.json');
+}
+
+async function listMetadata(root) {
+  const { objectLibraryPresets, validObjectMetadata } = await objectData;
+  const entries = [...Object.keys(objectLibraryPresets), ...(await listObjects(root)).map(entry => entry.id)];
+  const result = [];
+  for (const id of entries) {
+    try {
+      const file = await open(await metadataPath(root, id), 'r');
+      try {
+        const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(4097) });
+        if (bytesRead > 4096) continue;
+        const value = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
+        if (validObjectMetadata(value)) result.push({ id, name: value.name, manufacturer: value.manufacturer, builtIn: value.builtIn });
+      } finally { await file.close(); }
+    } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+  }
+  return result;
+}
+
+async function saveMetadata(root, id, value) {
+  const { validObjectMetadata } = await objectData;
+  if (!validObjectMetadata(value)) throw new Error('Nieprawidłowe dane obiektu.');
+  const path = await metadataPath(root, id);
+  const record = { name: value.name.trim(), manufacturer: value.manufacturer.trim(), builtIn: value.builtIn };
+  await mkdir(join(root, 'metadata-v1'), { recursive: true });
+  const temporary = path + '.' + randomUUID() + '.tmp';
+  try {
+    await writeFile(temporary, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
+  return { id, ...record };
+}
+
+module.exports = { listObjects, saveObject, readObject: (root, id) => readEntry(root, id, true), readThumbnail, saveThumbnail, listMetadata, saveMetadata };

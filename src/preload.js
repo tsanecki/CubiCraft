@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('cubicraft', {
   finishOpenProject: opened => ipcRenderer.invoke('project:finish-open', opened),
   openExternalObject: () => ipcRenderer.invoke('object:open'),
   listLibraryObjects: () => ipcRenderer.invoke('library-objects:list'),
+  listObjectMetadata: () => ipcRenderer.invoke('library-objects:metadata'),
+  saveObjectMetadata: (id, value) => ipcRenderer.invoke('library-objects:save-metadata', id, value),
   readLibraryObject: id => ipcRenderer.invoke('library-objects:read', id),
   saveLibraryObject: (metadata, bytes) => ipcRenderer.invoke('library-objects:save', metadata, bytes),
   readObjectThumbnail: id => ipcRenderer.invoke('library-objects:thumbnail', id),

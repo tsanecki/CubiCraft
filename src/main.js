@@ -176,6 +176,8 @@ handleProjectCommand('materials:catalog-image', (_window, _session, id) => mater
 const objectStore = require('./object-library-store.cjs');
 const objectRoot = () => path.join(app.getPath('userData'), 'object-library');
 handleProjectCommand('library-objects:list', () => objectStore.listObjects(objectRoot()));
+handleProjectCommand('library-objects:metadata', () => objectStore.listMetadata(objectRoot()));
+handleProjectCommand('library-objects:save-metadata', (_window, _session, id, value) => objectStore.saveMetadata(objectRoot(), id, value));
 handleProjectCommand('library-objects:read', (_window, _session, id) => objectStore.readObject(objectRoot(), id));
 handleProjectCommand('library-objects:save', (_window, _session, metadata, bytes) => objectStore.saveObject(objectRoot(), metadata, bytes));
 handleProjectCommand('library-objects:thumbnail', (_window, _session, id) => objectStore.readThumbnail(objectRoot(), id));

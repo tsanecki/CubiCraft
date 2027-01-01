@@ -47,6 +47,9 @@
   gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line);
 }
 .object-library-row button { padding: 5px 8px; font-size: 11px; }
+.object-library-actions { display: grid; justify-items: end; gap: 4px; }
+.object-metadata-editor form { display: grid; gap: 12px; margin-top: 14px; }
+.object-metadata-editor input[type=checkbox] { display: inline-block; width: auto; margin: 0 6px 0 0; }
 .object-library-row .material-thumbnail { background: #263244; }
 .material-editor { width: min(570px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: hidden; }
 .material-editor[open] { display: flex; flex-direction: column; }
