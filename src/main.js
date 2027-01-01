@@ -78,6 +78,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 650,
     backgroundColor: '#111827',
+    icon: path.join(__dirname, 'assets', 'cubicraft-icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -100,7 +101,8 @@ function createWindow() {
   });
   mainWindow.webContents.on('did-finish-load', () => {
     const menu = Menu.getApplicationMenu();
-    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray'], ['front-openings', 'menu:front-openings'],
+    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray'],
+      ['auto-hide-walls', 'menu:auto-hide-walls'], ['front-openings', 'menu:front-openings'],
       ['show-material-library', 'menu:material-library'], ['show-object-library', 'menu:object-library']]) {
       const item = menu?.getMenuItemById(id);
       if (item) mainWindow.webContents.send(channel, item.checked);
@@ -448,6 +450,9 @@ function buildMenu() {
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:walls-xray', item.checked);
         } },
+      { label: 'Automatycznie ukrywaj ściany', type: 'checkbox', id: 'auto-hide-walls',
+        checked: previous?.getMenuItemById('auto-hide-walls')?.checked ?? false,
+        click: item => sendToRenderer('menu:auto-hide-walls', item.checked) },
       { type: 'separator' }, { role: 'reload' }, { role: 'toggledevtools' }
     ] }
   ];

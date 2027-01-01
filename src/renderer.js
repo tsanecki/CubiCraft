@@ -730,6 +730,7 @@ function initialize() {
     add(!multiple && object.userData?.materialId, 'Usuń przypisanie materiału', () => setObjectMaterial(object, null));
     add(dimension || collective || movableRoot || selectedCabinet || selectedPlinth || sceneRoot(object) === room?.group,
       multiple ? 'Usuń zaznaczenie' : 'Usuń', deleteSelectedObject, 'Delete');
+    add(true, 'Zwiń całe drzewo', () => objectTree.collapseAll());
     return actions;
   }
 
@@ -2266,6 +2267,10 @@ function initialize() {
   fileActions.onMenu('menu:place-on-wall', showWallPlacement);
   fileActions.onMenu('menu:unbanded', value => { edgeBanding.setEnabled(value); views.redraw(); });
   fileActions.onMenu('menu:walls-xray', value => views.setWallsXray(value));
+  fileActions.onMenu('menu:auto-hide-walls', value => {
+    clearPartHover();
+    views.setAutoHideWalls(value);
+  });
   fileActions.onMenu('menu:front-openings', value => views.setFrontOpenings(value));
   fileActions.onMenu('menu:cabinet', () => {
     if (!editorsOpen() && !fileActionPending) showCabinetDialog(insertCabinet);
@@ -2694,6 +2699,7 @@ function initialize() {
   let views;
   views = setupViews(scene, () => room, sceneBounds, bindCanvas, {
     annotations, gizmos, dimensions, preview,
+    cutawayObjects: () => [...furniture(), ...basicShapes, ...externalObjects].map(({ group }) => group),
     dragging: () => Boolean(rotationTool?.dragging),
     activate(view) {
       clearMaterialHover();

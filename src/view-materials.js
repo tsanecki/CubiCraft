@@ -139,9 +139,15 @@ function finish(mesh, textured, surface, opaque, wallsXray, photo = false) {
 
 // The normal 3D scene also contains the grid and outlines. Temporarily swap
 // only assigned meshes so shared cabinet materials never leak between boards.
-export function drawColors(renderer, scene, camera, lookup = viewFinish, wallsXray = true) {
+export function drawColors(renderer, scene, camera, lookup = viewFinish, wallsXray = true, hiddenWalls = []) {
   const originals = [];
+  const hiddenMeshes = [];
   try {
+    for (const { mesh } of hiddenWalls) {
+      if (!mesh.visible) continue;
+      mesh.visible = false;
+      hiddenMeshes.push(mesh);
+    }
     scene.traverseVisible(mesh => {
       if (!mesh.isMesh) return;
       const id = inheritedMaterial(mesh);
@@ -154,6 +160,7 @@ export function drawColors(renderer, scene, camera, lookup = viewFinish, wallsXr
     });
     renderer.render(scene, camera);
   } finally {
+    for (const mesh of hiddenMeshes) mesh.visible = true;
     for (const [mesh, material, geometry] of originals) {
       mesh.material = material;
       mesh.geometry = geometry;
@@ -163,11 +170,7 @@ export function drawColors(renderer, scene, camera, lookup = viewFinish, wallsXr
 
 export function shownWall(view, wall) {
   if (view.type === 'plan') return view.direction === 'top' || view.direction === wall.id;
-  if (view.detail !== 'photo') return true;
-  // Cut away walls between the outside camera and the interior.
-  const eye = view.camera.isPerspectiveCamera ? view.camera.position.clone().sub(wall.mesh.position)
-    : view.camera.getWorldDirection(new THREE.Vector3()).negate();
-  return wall.inward.dot(eye) > 0;
+  return !view.hiddenWalls?.has(wall);
 }
 
 export function displayScene(source, view, room, lookup = viewFinish) {

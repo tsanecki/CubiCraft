@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { cameraChoices, details, finishes, fitCamera, layouts, makeCamera, resizeProjection, types } from './view-cameras.mjs';
 import { drawColors, displayScene, drawProjection, shownWall, syncPositions } from './view-materials.js';
 import { setupViewSplitters } from './view-splitters.js';
+import { furnitureViewTargets, wallsHiddenFrom } from './wall-cutaway.mjs';
 
 function field(bar, name) {
   const label = document.createElement('label');
@@ -25,7 +26,7 @@ const defaults = [
   ['plan', 'east', 'dashed'], ['axon', 'se', 'texture']
 ];
 
-function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray, frontOpenings) {
+function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, maximizeView, viewOptions, getTargets) {
   const panel = document.createElement('section');
   panel.className = 'view';
   panel.id = 'cameraView' + (index + 1);
@@ -59,11 +60,12 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
   grid.append(panel);
   const [initial, preferred, finish] = defaults[index];
   const view = {
-    number: index + 1, canvas, panel, type: initial, direction: preferred, detail: finish, wallsXray, frontOpenings,
+    number: index + 1, canvas, panel, type: initial, direction: preferred, detail: finish, ...viewOptions,
+    hiddenWalls: new Set(),
     shows: wall => shownWall(view, wall)
   };
   options(type, Object.entries(types), initial);
-  let display, sample, loading, failure, cutaway;
+  let display, sample, loading, failure;
   renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
     const log = gl.getProgramInfoLog(program) || gl.getShaderInfoLog(fragment) || gl.getShaderInfoLog(vertex);
     console.error(log);
@@ -168,20 +170,24 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
   function render(dragging) {
     if (panel.hidden) return;
     if (view.controls.enabled) view.controls.update();
+    if (changed || moved) {
+      const { hiddenWalls } = view;
+      const next = view.autoHideWalls && view.type !== 'plan' ? wallsHiddenFrom(getRoom(), view.camera, getTargets) : new Set();
+      if (hiddenWalls.size !== next.size || [...next].some(wall => !hiddenWalls.has(wall))) {
+        view.hiddenWalls = next;
+        display = null;
+        changed = true;
+      }
+    }
     if (changed) tools.dimensions.draw(view);
     const isPhoto = view.detail === 'photo';
     const accumulating = isPhoto && !complete && !failure && display?.objects.length;
     if (!changed && !moved && !accumulating && !redraw) return;
     if (isPhoto && moved && !dragging) display = null;
     if (changed) complete = false;
-    if (isPhoto && changed) {
-      const key = getRoom()?.walls.filter(view.shows).map(wall => wall.id).join();
-      if (key !== cutaway) display = null;
-      cutaway = key;
-    }
     let message = '';
     if (view.detail === 'color' && view.type !== 'plan') {
-      drawColors(renderer, scene, view.camera, undefined, view.wallsXray);
+      drawColors(renderer, scene, view.camera, undefined, view.wallsXray, view.hiddenWalls);
     } else {
       if (!display) display = displayScene(scene, view, getRoom());
       else if (moved) syncPositions(display);
@@ -239,8 +245,9 @@ function makeView(grid, index, scene, getRoom, bounds, bind, tools, activate, ma
 
 export function setupViews(scene, getRoom, bounds, bind, tools) {
   const { dragging } = tools;
-  let active;
-  let wallsXray = true, frontOpenings = false;
+  let active, targets;
+  const viewOptions = { wallsXray: true, frontOpenings: false, autoHideWalls: false };
+  const getTargets = () => targets ??= furnitureViewTargets(tools.cutawayObjects());
   function activate(view) {
     if (active === view || dragging()) return;
     if (active) active.active = false;
@@ -259,7 +266,7 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
     grid.dataset.count = count;
     splitters.layout(count);
     while (views.length < count) {
-      views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, maximizeView, wallsXray, frontOpenings));
+      views.push(makeView(grid, views.length, scene, getRoom, bounds, bind, tools, activate, maximizeView, viewOptions, getTargets));
     }
     const shown = count === 1 ? [views.find(pane => pane.view === single) ?? views[0]] : views.slice(0, count);
     for (const pane of views) if (!shown.includes(pane)) pane.show(false, count > 1);
@@ -286,23 +293,36 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
     get active() { return active; },
     activate,
     setFrontOpenings(enabled) {
-      frontOpenings = enabled;
+      viewOptions.frontOpenings = enabled;
       for (const pane of views) {
         pane.view.frontOpenings = enabled;
         pane.redraw();
       }
     },
     setWallsXray(enabled) {
-      wallsXray = enabled;
+      viewOptions.wallsXray = enabled;
       for (const pane of views) {
         pane.view.wallsXray = enabled;
         pane.refresh();
       }
     },
+    setAutoHideWalls(enabled) {
+      viewOptions.autoHideWalls = enabled;
+      for (const pane of views) {
+        pane.view.autoHideWalls = enabled;
+        pane.refresh();
+      }
+    },
     roomChanged: () => views.forEach(view => view.roomChanged()),
     frame: () => views.forEach(view => view.frame()),
-    refresh: () => views.forEach(view => view.refresh()),
+    refresh() {
+      targets = undefined;
+      views.forEach(view => view.refresh());
+    },
     redraw: () => views.forEach(view => view.redraw()),
-    move: () => views.forEach(view => view.move())
+    move() {
+      targets = undefined;
+      views.forEach(view => view.move());
+    }
   };
 }

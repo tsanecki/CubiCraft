@@ -22,25 +22,20 @@ body { margin: 0; overflow: hidden; }
   border-bottom: 1px solid var(--line);
 }
 
-.brand, .scene-status {
+.brand-logo {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 46px;
+}
+
+.scene-status {
   display: flex;
   align-items: center;
   gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
 }
-
-.brand { font-weight: 700; }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid #5da6ff;
-  border-radius: 6px;
-  color: #64abff;
-  font-size: 19px;
-}
-
-.scene-status { color: var(--muted); font-size: 12px; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #57c7a2; }
 
 button {

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createRoom, disposeRoom } from '../src/room.js';
 import { cameraChoices, details, fitCamera, layouts, makeCamera, resizeProjection, viewZoom } from '../src/view-cameras.mjs';
-import { surfaceSlot, displayScene, drawProjection, shownWall, syncPositions } from '../src/view-materials.js';
+import { surfaceSlot, displayScene, drawColors, drawProjection, shownWall, syncPositions } from '../src/view-materials.js';
+import { furnitureViewTargets, wallsHiddenFrom } from '../src/wall-cutaway.mjs';
 import { previewFinish } from '../src/view-library.js';
 import { catalogAssets, defaultMaterials } from '../src/material-data.mjs';
 import { createCabinet, disposeCabinet } from '../src/cabinet.js';
@@ -117,17 +118,52 @@ test('wire passes draw only occluded dashes and keep project data intact', () =>
   disposeRoom(room);
 });
 
-test('photo cutaway leaves the back walls and respects explicitly hidden objects', () => {
+test('3D cutaway leaves the back walls and respects explicitly hidden objects in every render mode', () => {
   const room = createRoom(dimensions, ['west']);
   const scene = new THREE.Scene();
   scene.add(room.group);
   for (const type of ['orbit','axon']) {
     const camera = makeCamera(type, type === 'orbit' ? 'orbit' : 'se', room);
     fitCamera(camera, v(), new THREE.Box3().setFromObject(room.group), 1);
-    const result = displayScene(scene, {type, camera, detail:'photo'}, room);
-    assert.deepEqual(result.objects.map(item => item.object.name), ['Podłoga', 'Ściana północna']);
+    const hiddenWalls = wallsHiddenFrom(room, camera, () => []);
+    assert.deepEqual([...hiddenWalls].map(wall => wall.id), ['east', 'south']);
+    const renderer = { render(source) {
+      assert.deepEqual(room.walls.filter(wall => wall.mesh.visible).map(wall => wall.id), ['north']);
+      assert.equal(source, scene);
+    } };
+    drawColors(renderer, scene, camera, () => null, true, hiddenWalls);
+    for (const detail of ['texture', 'photo']) {
+      const result = displayScene(scene, { type, camera, detail, hiddenWalls }, room);
+      assert.deepEqual(result.objects.map(item => item.object.name), ['Podłoga', 'Ściana północna']);
+    }
+    const uncut = displayScene(scene, { type, camera, detail: 'photo' }, room);
+    assert.equal(uncut.objects.length, 4);
+    assert.deepEqual(room.walls.filter(wall => !wall.mesh.visible).map(wall => wall.id), ['west']);
   }
   disposeRoom(room);
+});
+
+test('an interior camera cuts away walls across a recess only when they block visible furniture', () => {
+  const outline = [[0, 0], [400, 0], [400, 150], [150, 150], [150, 400], [0, 400]];
+  const room = createRoom(dimensions, [], outline);
+  const camera = makeCamera('orbit', 'orbit', room);
+  const cabinet = createCabinet(defaultCabinet());
+  cabinet.group.position.set(-125, 0, 100);
+  const hidden = () => [...wallsHiddenFrom(room, camera, () => furnitureViewTargets([cabinet.group]))].map(wall => wall.id);
+  try {
+    camera.position.set(100, 120, -100);
+    camera.lookAt(-125, 40, 100);
+    assert.deepEqual(hidden(), ['edge3', 'edge4']);
+    cabinet.group.visible = false;
+    assert.deepEqual(hidden(), []);
+    cabinet.group.visible = true;
+    camera.position.set(-125, 120, 25);
+    camera.lookAt(-125, 40, 100);
+    assert.deepEqual(hidden(), []);
+  } finally {
+    disposeCabinet(cabinet);
+    disposeRoom(room);
+  }
 });
 
 test('library preview covers all five surface categories including countertops', () => {

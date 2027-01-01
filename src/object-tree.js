@@ -197,13 +197,13 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
 
     const children = object.children.filter((child) => child.userData.sceneNode);
     const branch = document.createElement('ul');
-    let disclosure;
+    let disclosure, setExpanded;
     if (children.length) {
       disclosure = document.createElement('button');
       disclosure.type = 'button';
       disclosure.className = 'object-tree-icon object-tree-disclosure';
       disclosure.append(icon('M9 5l7 7-7 7'));
-      const setExpanded = (expanded) => {
+      setExpanded = (expanded) => {
         expansion.set(key, expanded);
         disclosure.setAttribute('aria-expanded', expanded);
         disclosure.setAttribute('aria-label', (expanded ? 'Zwiń ' : 'Rozwiń ') + object.name);
@@ -254,7 +254,7 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     }
     entry.append(label);
     if (children.length) entry.append(branch);
-    rows.set(key, { object, visibility, label, name, disclosure, badge, clear });
+    rows.set(key, { object, visibility, label, name, disclosure, setExpanded, badge, clear });
     return entry;
   }
 
@@ -269,6 +269,16 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
   }
 
   return {
+    collapseAll() {
+      for (const { setExpanded } of rows.values()) setExpanded?.(false);
+      if (!anchor) return;
+      let branch = anchor.closest('ul');
+      while (branch !== container) {
+        anchor = branch.previousElementSibling.querySelector('.object-tree-name');
+        branch = anchor.closest('ul');
+      }
+      anchor.focus();
+    },
     rebuild(roots, reset = false) {
       closeMenu();
       const previousFocus = [...rows].find(([, row]) => [row.name, row.visibility, row.disclosure].includes(document.activeElement));

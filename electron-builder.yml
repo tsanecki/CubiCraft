@@ -1,5 +1,6 @@
 appId: io.github.tsanecki.cubicraft
 productName: CubiCraft
+icon: src/assets/cubicraft-icon.png
 copyright: Copyright (c) CubiCraft contributors
 # Keep the renderer's file:// imports and WASM loading on real files.
 asar: false
@@ -21,6 +22,7 @@ extraResources:
       - '**/*'
 afterPack: ./scripts/verify-package.cjs
 win:
+  icon: src/assets/cubicraft-icon.ico
   target:
     - target: nsis
       arch: [x64]
