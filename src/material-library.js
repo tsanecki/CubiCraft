@@ -1,7 +1,7 @@
 import { displayLength, formatLength, formatSize, readLength, syncLengthFields } from './display-units.js';
 import { materialType } from './material-assignments.js';
 import { setupViewLibrary } from './view-library.js';
-import { materialGroups, catalogAssets, wallTextures, defaultTextureScale, filterMaterials, imageDataInfo,
+import { materialGroups, catalogAssets, builtinTextures, woodTextures, defaultTextureScale, filterMaterials, imageDataInfo,
   maxImageBytes, newMaterial, validMaterial, validPixelSize } from './material-data.mjs';
 import { paintMaterial } from './material-preview.js';
 
@@ -131,8 +131,9 @@ function initializeMaterialLibrary(workspace,api) {
     if (texture.source === 'builtin') {
       const { textureId } = texture;
       if (!builtInImages.has(textureId)) {
-        const fileName = wallTextures[textureId].fileName;
-        builtInImages.set(textureId, decodeImage(new URL('./assets/walls/' + fileName, import.meta.url).href));
+        const fileName = builtinTextures[textureId].fileName;
+        const folder = Object.hasOwn(woodTextures, textureId) ? 'wood' : 'walls';
+        builtInImages.set(textureId, decodeImage(new URL('./assets/' + folder + '/' + fileName, import.meta.url).href));
       }
       return builtInImages.get(textureId);
     }
@@ -346,7 +347,7 @@ function initializeMaterialLibrary(workspace,api) {
   retryTexture.addEventListener('click',()=>{ if(state?.texture?.source==='egger'&&!state.saving&&!state.uploading) loadEditorImage(state,true); });
   reset.addEventListener('click',()=>{
     if(!state?.image||state.saving) return;
-    const scale = state.texture?.source === 'builtin' ? wallTextures[state.texture.textureId]
+    const scale = state.texture?.source === 'builtin' ? builtinTextures[state.texture.textureId]
       : defaultTextureScale(state.image.naturalWidth, state.image.naturalHeight);
     setScale(scale); showError(''); refreshEditor();
   });

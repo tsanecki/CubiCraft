@@ -1,7 +1,7 @@
 import { ralColors, ncsColors } from './standard-colors.mjs';
 
 // All physical texture sizes are in millimetres. Transparency is a percentage.
-export const materialGroups = Object.freeze({ laminated: 'Płyty laminowane', acrylic: 'Płyty akrylowe', worktops: 'Materiały blatów',
+export const materialGroups = Object.freeze({ laminated: 'Płyty laminowane', acrylic: 'Płyty akrylowe', worktops: 'Materiały blatów', wood: 'Płyty drewniane',
   walls: 'Materiały ścian', solid: 'Kolory jednolite', ral: 'Kolory RAL', ncs: 'Kolory NCS', other: 'Inne' });
 export const maxImageBytes = 8 * 1024 * 1024;
 export const maxImageDimension = 8192;
@@ -57,6 +57,8 @@ export const catalogAssets = Object.freeze({
   ...Object.fromEntries(additionalEggerBoards.map(([code, , path, color]) =>
     [eggerId(code), asset(code, path, color, eggerScanPreview)]))
 });
+export { woodTextures } from './wood-materials.mjs';
+import { woodTextures, woodMaterials } from './wood-materials.mjs';
 export const wallTextures = Object.freeze({
   plaster: { name: 'Tynk wapienny', fileName: 'plaster.jpg', widthMm: 500, heightMm: 500, fallback: '#e8e2d5' },
   concrete: { name: 'Beton architektoniczny', fileName: 'concrete.jpg', widthMm: 1000, heightMm: 1000, fallback: '#a6a5a1' },
@@ -64,9 +66,11 @@ export const wallTextures = Object.freeze({
   tiles: { name: 'Białe płytki cegiełki', fileName: 'tiles.jpg', widthMm: 600, heightMm: 600, fallback: '#efede4' }
 });
 
+export const builtinTextures = Object.freeze({ ...wallTextures, ...woodTextures });
+
 export function textureFallback(texture) {
   if (texture?.source === 'egger') return catalogAssets[texture.catalogId]?.fallback;
-  if (texture?.source === 'builtin') return wallTextures[texture.textureId]?.fallback;
+  if (texture?.source === 'builtin') return builtinTextures[texture.textureId]?.fallback;
 }
 
 export const wallMaterial = category => ['walls', 'solid', 'ral', 'ncs'].includes(category);
@@ -201,6 +205,7 @@ export function defaultMaterials() {
     ...rehauMaterials(),
     ...hubertusMaterials(hubertusGlossDecors, 'gloss', 'Super Połysk', 0.13),
     ...hubertusMaterials(hubertusMattDecors, 'matt', 'Super Mat', 0.85),
+    ...woodMaterials(),
     solid('boards-hdf-3mm-white', 'HDF 3 mm – Biała', '#f7f7f4', 0, 'laminated'),
     solid('boards-hdf-3mm-black', 'HDF 3 mm – Czarna', '#181818', 0, 'laminated'),
     solid('boards-hdf-3mm-gray', 'HDF 3 mm – Szara', '#8e9092', 0, 'laminated'),
@@ -285,7 +290,7 @@ export function validMaterial(record) {
   if (t?.source === 'egger') return exact(t,['source','catalogId','widthMm','heightMm'])
     && typeof t.catalogId === 'string' && Object.hasOwn(catalogAssets,t.catalogId) && (scale || t.widthMm === null && t.heightMm === null);
   if (t?.source === 'builtin') return exact(t,['source','textureId','widthMm','heightMm'])
-    && typeof t.textureId === 'string' && Object.hasOwn(wallTextures,t.textureId) && scale;
+    && typeof t.textureId === 'string' && Object.hasOwn(builtinTextures,t.textureId) && scale;
   return exact(t,['source','fileName','dataUrl','pixelWidth','pixelHeight','widthMm','heightMm'])
     && t.source === 'file' && typeof t.fileName === 'string' && t.fileName.length > 0 && t.fileName.length <= 180
     && scale && validPixelSize(t.pixelWidth,t.pixelHeight) && Boolean(imageDataInfo(t.dataUrl));

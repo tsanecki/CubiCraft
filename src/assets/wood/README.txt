@@ -1,0 +1,1 @@
+Original procedurally generated illustrative JPEG textures. Not photographs or manufacturer samples. Grain runs along image height. Plywood depicts the face veneer only. Nominal repeat: 600 x 1200 mm.
