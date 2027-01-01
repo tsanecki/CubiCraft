@@ -233,6 +233,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .selected-wall-card { margin-top: 12px; font-size: 14px; font-weight: 650; }
 
 .cabinet-position { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#lightModal [data-light-fields][hidden], #lightLengthRow[hidden] { display: none; }
+#lightModal [data-light-fields] { margin-top: 12px; }
+.light-enable { display: flex; align-items: center; gap: 7px; }
 .cabinet-position label, .height-position { min-width: 0; color: var(--muted); font-size: 11px; line-height: 16px; }
 .height-position-heading { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
 .height-reference {

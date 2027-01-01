@@ -179,6 +179,8 @@ export function displayScene(source, view, room, lookup = viewFinish) {
   const photo = view.detail === 'photo';
   const textured = photo || view.detail === 'texture';
   const objects = [];
+  const lights = [];
+  scene.userData.ambient = source.userData.ambient ?? 1;
   const excluded = new Set();
   for (const wall of room?.walls ?? []) {
     if (!shownWall(view, wall)) wall.mesh.traverse(node => excluded.add(node));
@@ -186,10 +188,21 @@ export function displayScene(source, view, room, lookup = viewFinish) {
   source.updateMatrixWorld(true);
   source.traverseVisible(object => {
     if (object.isLight) {
-      if (!wire && !(photo && object.isHemisphereLight)) scene.add(object.clone());
+      if (!wire && !(photo && object.isHemisphereLight)) {
+        const ambient = photo && object.userData.defaultSceneLight ? scene.userData.ambient : 1;
+        if (ambient === 0) return;
+        const light = object.clone();
+        light.intensity *= ambient;
+        const item = { object, light };
+        syncLight(item);
+        scene.add(light);
+        if (light.target) scene.add(light.target);
+        lights.push(item);
+      }
       return;
     }
     if (!object.isMesh || !object.geometry.getAttribute('position')?.count) return;
+    if (photo && object.userData.lightMarker) return;
     if (excluded.has(object)) return;
     const wall = object.userData.sceneNode?.wallId;
     const slot = textured ? surfaceSlot(object) : null;
@@ -218,7 +231,13 @@ export function displayScene(source, view, room, lookup = viewFinish) {
     }
     objects.push({ object, mesh, edges });
   });
-  return { scene, lines, objects };
+  return { scene, lines, objects, lights };
+}
+
+function syncLight({ object, light }) {
+  object.updateWorldMatrix(true, false);
+  object.matrixWorld.decompose(light.position, light.quaternion, light.scale);
+  if (light.target) object.target.getWorldPosition(light.target.position);
 }
 
 export function syncPositions(display) {
@@ -231,6 +250,7 @@ export function syncPositions(display) {
       edges.matrixWorldNeedsUpdate = true;
     }
   }
+  for (const light of display.lights) syncLight(light);
 }
 
 export function drawProjection(renderer, display, view) {

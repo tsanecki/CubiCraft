@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('cubicraft', {
   onMenu: (channel, callback) => {
-    const allowed = ['menu:new', 'menu:settings', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:basic-board', 'menu:basic-shape', 'menu:external-object', 'menu:plinth', 'menu:fit-object', 'menu:open', 'menu:open-recent', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:walls-xray', 'menu:front-openings', 'menu:cut-list', 'menu:group', 'menu:ungroup', 'menu:place-on-wall', 'menu:undo', 'menu:redo', 'menu:copy', 'menu:paste', 'menu:duplicate'];
+    const allowed = ['menu:new', 'menu:settings', 'menu:room', 'menu:cabinet', 'menu:countertop', 'menu:basic-board', 'menu:basic-shape', 'menu:external-object', 'menu:plinth', 'menu:light', 'menu:lighting', 'menu:fit-object', 'menu:open', 'menu:open-recent', 'menu:save', 'menu:save-as', 'menu:unbanded', 'menu:walls-xray', 'menu:front-openings', 'menu:cut-list', 'menu:group', 'menu:ungroup', 'menu:place-on-wall', 'menu:undo', 'menu:redo', 'menu:copy', 'menu:paste', 'menu:duplicate'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_event, value) => callback(value));
   },
   updateObjectMenu: (canGroup, canUngroup, canPlaceOnWall, canCopy, canPaste) =>

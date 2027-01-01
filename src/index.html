@@ -88,6 +88,7 @@
           <span id="dimensionHint" class="hidden" role="status"></span>
           <span id="plinthPickHint" class="hidden" role="status"></span>
           <span id="fitObjectHint" class="hidden" role="status"></span>
+          <span id="ledPickHint" class="hidden" role="status"></span>
           <span id="selectPartHint" class="hidden">Kliknij podświetlony element, aby wskazać go w inspektorze.</span>
           <span id="moveHint" class="hidden">Przesuwanie: przeciągnij narożnik. Alt · bez przyciągania.</span>
           <span id="scaleHint" class="hidden" role="status">Skalowanie: przeciągnij narożnik. Shift · proporcje. Alt · bez przyciągania.</span>
@@ -381,6 +382,26 @@
             <label>Z (<span data-length-unit>cm</span>)<input data-length="cm" id="plinthPositionZ" type="number" step="any" required></label>
           </form>
         </div>
+        <div id="lightPanel" class="hidden">
+          <label class="light-enable"><input id="lightEnabled" type="checkbox"> Światło włączone</label>
+          <dl class="dimension-card">
+            <div><dt>Moc</dt><dd id="lightPower"></dd></div>
+            <div><dt>Barwa</dt><dd id="lightKelvin"></dd></div>
+            <div id="lightLengthRow" hidden><dt>Długość listwy</dt><dd id="lightLength"></dd></div>
+          </dl>
+          <form id="lightPositionForm" class="dimension-card cabinet-position" aria-label="Pozycja światła">
+            <label>X (<span data-length-unit>cm</span>)<input data-length="cm" id="lightPositionX" type="number" step="any" required></label>
+            <div class="height-position">
+              <div class="height-position-heading">
+                <label for="lightPositionY">Y (<span data-length-unit>cm</span>)</label>
+                <button type="button" class="height-reference" data-height-reference aria-label="Wysokość najniższego punktu">⊙</button>
+              </div>
+              <input data-length="cm" id="lightPositionY" type="number" step="any" required>
+            </div>
+            <label>Z (<span data-length-unit>cm</span>)<input data-length="cm" id="lightPositionZ" type="number" step="any" required></label>
+          </form>
+          <button id="editLightButton" type="button" class="outline-button full">Edytuj światło</button>
+        </div>
         <section id="edgeBandingPanel" class="hidden edge-banding-panel" aria-label="Oklejanie krawędzi">
           <div class="section-label">OKLEJANIE KRAWĘDZI</div>
           <label>Płyta <select aria-label="Wybierz płytę"></select></label>
@@ -498,6 +519,52 @@
         <div class="modal-actions">
           <button type="button" class="outline-button" data-cancel>Anuluj</button>
           <button type="submit" class="primary-button">Wstaw na ścianę</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="lightingModal" class="modal" aria-labelledby="lightingTitle">
+      <div class="modal-header">
+        <h2 id="lightingTitle">Oświetlenie otoczenia</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <label>Jasność otoczenia w fotorealistyce (%)<input name="ambient" type="number" min="0" max="200" step="1" required></label>
+        <div class="modal-actions"><button type="submit" class="primary-button">Zastosuj</button></div>
+      </form>
+    </dialog>
+    <dialog id="lightModal" class="modal" aria-labelledby="lightTitle">
+      <div class="modal-header">
+        <h2 id="lightTitle">Światło</h2>
+        <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+      </div>
+      <form>
+        <div class="cabinet-fields">
+          <label>Moc (<span data-light-power-unit>lm</span>)<input name="power" type="number" min="0" max="100000" step="any" required></label>
+          <label>Temperatura barwowa (K)<input name="kelvin" type="number" min="1000" max="12000" step="1" list="lightTemperatures" required></label>
+          <datalist id="lightTemperatures"><option value="2700"><option value="3000"><option value="4000"></datalist>
+          <label><input name="enabled" type="checkbox" checked> Włączone</label>
+        </div>
+        <div class="cabinet-fields" data-light-fields="spot" hidden>
+          <label>Kąt wiązki (°)<input name="beam" type="number" min="2" max="175" step="any" required></label>
+          <label>Miękkość krawędzi (%)<input name="softness" type="number" min="0" max="100" step="any" required></label>
+        </div>
+        <div class="cabinet-fields" data-light-fields="led" hidden>
+          <label>Szerokość (<span data-length-unit>cm</span>)<input name="width" data-length="cm" type="number" min="0.5" max="10" step="any" required></label>
+          <label>Pochylenie wiązki (°)<input name="tilt" type="number" min="-45" max="45" step="any" required></label>
+        </div>
+        <div class="cabinet-fields" data-light-fields="length" hidden>
+          <label>Długość (<span data-length-unit>cm</span>)<input name="length" data-length="cm" type="number" min="1" max="2000" step="any" required></label>
+        </div>
+        <div data-light-fields="mount" hidden>
+          <label>Odsunięcie od najbliższej krawędzi (<span data-length-unit>cm</span>)<input name="inset" data-length="cm" type="number" min="0" step="any"></label>
+          <p class="panel-note">Puste pole zachowuje położenie wskazane na powierzchni.</p>
+          <label><input name="across" type="checkbox"> Poprowadź listwę poprzecznie</label>
+          <p class="panel-note" data-led-result role="status"></p>
+        </div>
+        <p class="form-error" data-error role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="outline-button" data-cancel>Anuluj</button>
+          <button type="submit" class="primary-button">Zastosuj</button>
         </div>
       </form>
     </dialog>

@@ -14,6 +14,7 @@ import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
 import { customFrontProfile, hasCustomFront, customFrontDepth, customFrontFits } from './custom-fronts.mjs';
+import { lightError, validAmbient } from './light-data.mjs';
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
@@ -25,7 +26,7 @@ export function hasFrontOpeningDirections(boards) {
 }
 
 const wallIds = new Set(['north', 'east', 'south', 'west']);
-const groupableTypes = new Set(['cabinet', 'countertop', 'plinth', 'basicBoard', 'basicShape', 'externalObject', 'group']);
+const groupableTypes = new Set(['cabinet', 'countertop', 'plinth', 'basicBoard', 'basicShape', 'externalObject', 'light', 'group']);
 const dimensionRanges = {
   length: [1, 2000],
   width: [1, 2000],
@@ -44,7 +45,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -89,7 +90,7 @@ function validateSceneData(project, archiveVersion = 0) {
         fields.displayName = displayName;
       }
       if (object && Object.hasOwn(object, 'materials')) {
-        if (object.type === 'dimension') throw new Error('Wymiar nie może mieć materiałów.');
+        if (['dimension', 'lighting'].includes(object.type)) throw new Error('Ten wpis nie może mieć materiałów.');
         if (!materials || typeof materials !== 'object' || Array.isArray(materials)
           || !validHiddenParts(Object.keys(materials))
           || !Object.values(materials).every(id => typeof id === 'string' && materialIdPattern.test(id))) {
@@ -139,8 +140,22 @@ function validateGeometry(project, archiveVersion = 0) {
   }
   const objects = [];
   const externalIds = new Set();
-  let hasRoom = false;
+  let hasRoom = false, hasLighting = false;
   for (const object of project.objects) {
+    if (archiveVersion >= 55 && object?.type === 'light') {
+      const error = lightError(object);
+      if (error) throw new Error(error);
+      objects.push(object);
+      continue;
+    }
+    if (archiveVersion >= 55 && object?.type === 'lighting') {
+      if (hasLighting || !hasFields(object, ['type', 'ambient']) || !validAmbient(object.ambient)) {
+        throw new Error('Nieprawidłowe oświetlenie otoczenia w formacie CUBI.');
+      }
+      hasLighting = true;
+      objects.push(object);
+      continue;
+    }
     if (archiveVersion < 52 && hasEdgeMachining(object)) throw new Error('Wiercenia czołowe wymagają formatu CUBI 52.');
     if (archiveVersion < 45 && object && Object.hasOwn(object, 'rotatedGrain')) {
       throw new Error('Obrót usłojenia wymaga formatu CUBI 45.');

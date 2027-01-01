@@ -38,8 +38,9 @@ export function createPhotoView(renderer) {
   let previous;
   return function sample(scene, camera, cameraChanged) {
     if (previous !== scene) {
-      scene.environment = sky;
-      scene.environmentIntensity = 1.6;
+      const ambient = scene.userData.ambient ?? 1;
+      scene.environment = ambient > 0 ? sky : null;
+      scene.environmentIntensity = 1.6 * ambient;
       tracer.setScene(scene, camera);
       previous = scene;
     } else if (cameraChanged) tracer.updateCamera();

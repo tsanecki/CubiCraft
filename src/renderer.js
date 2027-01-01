@@ -23,6 +23,10 @@ import { basicShapeNames, maxPlinthSegment, plinthError, validObjectDisplayName 
 import { createPlinth } from './plinth.js';
 import { planPlinth } from './plinth-layout.mjs';
 import { setupPlinthDialog } from './plinth-dialog.js';
+import { defaultLight, ledHeight, lightNames, validAmbient } from './light-data.mjs';
+import { createSceneLight } from './scene-light.js';
+import { setupLightDialog } from './light-dialog.js';
+import { ledMount, planLed } from './led-layout.js';
 import { setupEdgeBanding } from './edge-banding.js';
 import { setupRotationTool } from './rotation-tool.js';
 import { createSelectionTransform, writeItemPose } from './selection-transform.mjs';
@@ -83,6 +87,7 @@ function initialize() {
   scene.add(new THREE.HemisphereLight(0xd9e6ff, 0x556278, 2));
   const keyLight = new THREE.DirectionalLight(0xffffff, 2);
   keyLight.position.set(300, 800, 400);
+  keyLight.userData.defaultSceneLight = true;
   scene.add(keyLight);
 
   const grid = new THREE.GridHelper(4000, 80, 0x40536e, 0x26354c);
@@ -124,14 +129,19 @@ function initialize() {
   const showExternalObjectDialog = setupExternalObjectDialog(externalObjectDialog);
   const plinthDialog = byId('plinthModal');
   const showPlinthDialog = setupPlinthDialog(plinthDialog);
+  const lightDialog = byId('lightModal');
+  const showLightDialog = setupLightDialog(lightDialog);
+  const lightingDialog = byId('lightingModal');
   const wallPlacementDialog = byId('wallPlacementModal');
   const plinthPickHint = byId('plinthPickHint');
+  const ledPickHint = byId('ledPickHint');
   const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
   const editEquipment = setupEquipmentDialogs(shelfDialog, interiorPanelDialog);
   const objectTree = setupObjectTree(byId('objectTree'), {
     assign: setObjectMaterial,
     select(object, { range, toggle, shift }) {
       if (fileActionPending || editorsOpen()) return;
+      if (isPickingLed()) return;
       if (!isPickingPlinth()) {
         if (toggle || shift) selectWithModifier(object, range, toggle);
         else inspectObject(object);
@@ -175,18 +185,20 @@ function initialize() {
   const basicShapes = [];
   const externalObjects = [];
   const plinths = [];
+  const lights = [];
   let cabinetNumber = 0;
   let countertopNumber = 0;
   let basicBoardNumber = 0;
   let basicShapeNumber = 0;
   let externalObjectNumber = 0;
   let plinthNumber = 0;
+  let lightNumber = 0;
   let groupNumber = 0;
-  const sceneItems = () => [...cabinets, ...countertops, ...basicBoards, ...basicShapes, ...externalObjects, ...plinths];
+  const sceneItems = () => [...cabinets, ...countertops, ...basicBoards, ...basicShapes, ...externalObjects, ...plinths, ...lights];
   const furniture = () => [...cabinets, ...countertops, ...basicBoards, ...plinths];
   const furnitureFactories = { cabinet: createCabinet, countertop: createCountertop, basicBoard: createBasicBoard, plinth: createPlinth };
   const addItem = { cabinet: addCabinet, countertop: addCountertop, plinth: addPlinth, basicBoard: addBasicBoard,
-    basicShape: addBasicShape, externalObject: addExternalObject };
+    basicShape: addBasicShape, externalObject: addExternalObject, light: addLight };
   const fitHint = byId('fitObjectHint');
   const fitDialog = byId('fitObjectModal');
   const fittedCutsDialog = byId('fittedCutsModal');
@@ -202,7 +214,8 @@ function initialize() {
   let selectedPlinth = null;
   let selectedBasicShape = null;
   let selectedExternalObject = null;
-  const selectedMovable = () => selectedCabinet ?? selectedCountertop ?? selectedBasicBoard ?? selectedBasicShape ?? selectedExternalObject ?? selectedPlinth;
+  let selectedLight = null;
+  const selectedMovable = () => selectedCabinet ?? selectedCountertop ?? selectedBasicBoard ?? selectedBasicShape ?? selectedExternalObject ?? selectedPlinth ?? selectedLight;
   let selectedObject = null;
   let selectedUnits = [];
   let collective = null;
@@ -321,6 +334,7 @@ function initialize() {
     byId('basicShapePanel').classList.toggle('hidden', selectedBasicShape === null);
     byId('externalObjectPanel').classList.toggle('hidden', selectedExternalObject === null);
     byId('plinthPanel').classList.toggle('hidden', selectedPlinth === null);
+    byId('lightPanel').classList.toggle('hidden', selectedLight === null);
     byId('editFittedCuts').hidden = !movable?.fittedCuts?.length;
     byId('selectionPositionForm').classList.toggle('hidden', !collective);
     byId('alignmentPanel').hidden = selectedUnits.length < 2;
@@ -337,6 +351,7 @@ function initialize() {
       ? 'Szafki: ' + cabinets.length + ' · Blaty: ' + countertops.length
         + (basicBoards.length ? ' · Płyty: ' + basicBoards.length : '') + (plinths.length ? ' · Cokoły: ' + plinths.length : '')
         + (basicShapes.length ? ' · Kształty: ' + basicShapes.length : '')
+        + (lights.length ? ' · Światła: ' + lights.length : '')
         + (externalObjects.length ? ' · Importowane: ' + externalObjects.length : '')
       : room ? 'Pomieszczenie utworzone' : dimensions.objects.length ? 'Wymiary: ' + dimensions.objects.length : 'Pusta scena';
     updateProjectTitle();
@@ -380,6 +395,14 @@ function initialize() {
       byId('plinthLength').textContent = formatLength(length);
       byId('plinthHeight').textContent = formatLength(height);
       byId('plinthSegments').textContent = segments.length;
+      renderMovablePosition();
+    } else if (selectedLight) {
+      const { enabled, power, kelvin, kind, dimensions } = selectedLight.data;
+      byId('lightEnabled').checked = enabled;
+      byId('lightPower').textContent = power + ' ' + (kind === 'led' ? 'lm/m' : kind === 'directional' ? 'lx' : 'lm');
+      byId('lightKelvin').textContent = kelvin + ' K';
+      byId('lightLengthRow').hidden = kind !== 'led';
+      byId('lightLength').textContent = dimensions ? formatLength(dimensions.length) : '';
       renderMovablePosition();
     } else if (collective) {
       renderMovablePosition();
@@ -469,7 +492,7 @@ function initialize() {
     input.min = displayLength(axis === 'y' ? 0 : -cabinetPositionLimit);
     input.max = displayLength(cabinetPositionLimit);
   }
-  const positionPrefixes = ['cabinet', 'countertop', 'basicBoard', 'basicShape', 'externalObject', 'plinth', 'selection'];
+  const positionPrefixes = ['cabinet', 'countertop', 'basicBoard', 'basicShape', 'externalObject', 'plinth', 'light', 'selection'];
   for (const prefix of positionPrefixes) {
     for (const axis of positionAxes) {
       const input = positionField(prefix, axis);
@@ -550,6 +573,7 @@ function initialize() {
     selectedBasicShape = basicShapes.find(({ group }) => group === root) ?? null;
     selectedExternalObject = externalObjects.find(({ group }) => group === root) ?? null;
     selectedPlinth = plinths.find(({ group }) => group === root) ?? null;
+    selectedLight = lights.find(({ group }) => group === root) ?? null;
     refreshSelectionBoxes();
     views.refresh();
     renderInspector();
@@ -640,7 +664,7 @@ function initialize() {
   }
 
   function objectContextActions(object) {
-    if (fileActionPending || editorsOpen() || isPickingPlinth() || pickingFitObject) return [];
+    if (fileActionPending || editorsOpen() || isPickingPlinth() || isPickingLed() || pickingFitObject) return [];
     if (object !== selectedObject && !selectedUnits.includes(object)) inspectObject(object);
     const multiple = selectedUnits.length > 1;
     const selected = multiple ? selectedUnits : [object];
@@ -787,7 +811,7 @@ function initialize() {
     let prepared;
     try {
       prepared = prepareCopies(records, getSceneObjects(true), {
-        ...furnitureFactories, basicShape: createBasicShape, externalObject: createExternalObject
+        ...furnitureFactories, basicShape: createBasicShape, externalObject: createExternalObject, light: createSceneLight
       });
     } catch (error) {
       window.alert(error.message);
@@ -938,7 +962,7 @@ function initialize() {
   byId('alignmentContent').addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || button.disabled || selectedUnits.length < 2 || fileActionPending || editorsOpen()
-      || isPickingPlinth() || pickingFitObject) return;
+      || isPickingPlinth() || isPickingLed() || pickingFitObject) return;
     const { align, distribute, axis } = button.dataset;
     const units = unitsWithMembers(selectedUnits);
     const camera = alignmentView && !alignmentView.panel.hidden ? alignmentView.camera : views.active.camera;
@@ -972,7 +996,7 @@ function initialize() {
 
   function deleteSceneItems(items) {
     const lists = { cabinet: cabinets, countertop: countertops, basicBoard: basicBoards, basicShape: basicShapes,
-      externalObject: externalObjects, plinth: plinths };
+      externalObject: externalObjects, plinth: plinths, light: lights };
     for (const item of items) {
       const list = lists[item.data.type];
       const parent = item.group.parent;
@@ -1104,7 +1128,8 @@ function initialize() {
       return index;
     }
     for (const group of scene.children.filter(isObjectGroup)) appendGroup(group);
-    return objects.concat(dimensions.objects);
+    const ambient = scene.userData.ambient ?? 1;
+    return objects.concat(dimensions.objects, ambient === 1 ? [] : [{ type: 'lighting', ambient }]);
   }
 
   function hasUnsavedChanges() {
@@ -1122,7 +1147,7 @@ function initialize() {
       return { name: group.name, treeKey: objectTreeKey(group), number };
     });
     return { key, assets, identity,
-      counters: [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber] };
+      counters: [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber, lightNumber] };
   }
 
   function updateHistoryMenu() {
@@ -1196,6 +1221,41 @@ function initialize() {
     scene.add(item.group);
     return item;
   }
+
+  function addLight(data, prepared) {
+    const item = prepared ?? createSceneLight(data);
+    item.group.name = lightNames[data.kind] + ' ' + ++lightNumber;
+    applyHiddenSceneParts(item.group, data.hiddenParts);
+    lights.push(item);
+    scene.add(item.group);
+    return item;
+  }
+
+  function insertLight(data) {
+    const item = addLight(data);
+    if (sceneItems().length === 1 && !room) views.frame();
+    rebuildTree();
+    inspectIndividualPart(item.group);
+  }
+
+  function editLight(item) {
+    inspectObject(item.group);
+    showLightDialog(sceneItemData(item), data => replacePanel(item, data, createSceneLight, item.group.name));
+  }
+
+  byId('lightEnabled').addEventListener('change', event => {
+    if (!selectedLight || editorsOpen() || fileActionPending) return;
+    const enabled = event.target.checked;
+    const item = selectedLight;
+    const error = replacePanel(item, { ...sceneItemData(item), enabled }, createSceneLight, item.group.name);
+    if (error) {
+      event.target.checked = item.data.enabled;
+      window.alert(error);
+    }
+  });
+  byId('editLightButton').addEventListener('click', () => {
+    if (selectedLight && !editorsOpen() && !fileActionPending) editLight(selectedLight);
+  });
 
   function addBasicBoard(data, prepared) {
     const item = prepared ?? createBasicBoard(data);
@@ -1292,6 +1352,52 @@ function initialize() {
 
   function isPickingPlinth() {
     return !plinthPickHint.classList.contains('hidden');
+  }
+
+  function setLedPickHint(message = '') {
+    ledPickHint.textContent = message;
+    ledPickHint.classList.toggle('hidden', !message);
+  }
+
+  function isPickingLed() {
+    return !ledPickHint.classList.contains('hidden');
+  }
+
+  function promptForLed(hit) {
+    const mount = ledMount(hit, sceneRoot(hit.object));
+    const meshes = [];
+    for (const root of [...sceneItems().map(item => item.group), room?.group].filter(Boolean)) {
+      if (visibleInScene(root)) root.traverseVisible(mesh => {
+        if (mesh.isMesh && !mesh.userData.lightMarker) meshes.push(mesh);
+      });
+    }
+    setLedPickHint();
+    const guide = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+      new THREE.MeshBasicMaterial({ color: 0x70f5d0, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
+    preview.add(guide);
+    lightDialog.addEventListener('close', () => {
+      disposeSceneObject({ group: guide });
+      views.redraw();
+    }, { once: true });
+    let previousKey, plan;
+    showLightDialog(defaultLight('led'), insertLight, settings => {
+      const key = JSON.stringify(settings);
+      if (key !== previousKey) {
+        try { plan = planLed(mount, meshes, settings); }
+        catch { plan = { error: 'Nie udało się wyznaczyć odcinka. Spróbuj wskazać inny punkt płyty.' }; }
+        previousKey = key;
+      }
+      return plan;
+    }, data => {
+      guide.visible = Boolean(data);
+      if (data) {
+        const { position, rotation, dimensions } = data;
+        guide.position.set(position.x, position.y, position.z);
+        guide.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+        guide.scale.set(dimensions.length, ledHeight, dimensions.width);
+      }
+      views.redraw();
+    });
   }
 
   function setFitHint(message = '', picking = false) {
@@ -1445,7 +1551,7 @@ function initialize() {
   function editorsOpen() {
     return copyDialog.open || openingDialog.open || settingsDialog.open || dialog.open || cabinetDialog.open || countertopDialog.open
       || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open
-      || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open
+      || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open || lightDialog.open || lightingDialog.open
       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
       || Boolean(document.querySelector('dialog[data-material-editor][open], dialog[data-object-scale][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
@@ -1603,6 +1709,8 @@ function initialize() {
     const target = editTarget(object);
     if (!target) return;
     const root = sceneRoot(object);
+    const light = lights.find(({ group }) => group === root);
+    if (light) { editLight(light); return; }
     if (target.runnerBoard) { editRunnerBoard(target.runnerBoard); return; }
     if (target.grainBoard) {
       const item = [...cabinets, ...plinths].find(({ group }) => group === root);
@@ -1757,6 +1865,7 @@ function initialize() {
     for (const item of basicShapes) disposeSceneObject(item);
     for (const item of externalObjects) disposeSceneObject(item);
     for (const item of plinths) disposeSceneObject(item);
+    for (const item of lights) disposeSceneObject(item);
     for (const group of scene.children.filter(isObjectGroup)) group.removeFromParent();
     cabinets.length = 0;
     countertops.length = 0;
@@ -1764,7 +1873,8 @@ function initialize() {
     basicShapes.length = 0;
     externalObjects.length = 0;
     plinths.length = 0;
-    cabinetNumber = countertopNumber = basicBoardNumber = basicShapeNumber = externalObjectNumber = plinthNumber = groupNumber = 0;
+    lights.length = 0;
+    cabinetNumber = countertopNumber = basicBoardNumber = basicShapeNumber = externalObjectNumber = plinthNumber = groupNumber = lightNumber = 0;
     selectedObject = null;
     selectedUnits = [];
     collective = null;
@@ -1774,6 +1884,8 @@ function initialize() {
     selectedBasicShape = null;
     selectedExternalObject = null;
     selectedPlinth = null;
+    selectedLight = null;
+    scene.userData.ambient = objects.find(({ type }) => type === 'lighting')?.ambient ?? 1;
     refreshSelectionBoxes();
     setRoom(roomRecord, roomChanged, nextRoom);
     const nodes = [];
@@ -1807,7 +1919,7 @@ function initialize() {
       nodes[index] = item.group;
     }
     if (state) {
-      [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber] = state.counters;
+      [cabinetNumber, countertopNumber, basicBoardNumber, basicShapeNumber, externalObjectNumber, plinthNumber, groupNumber, lightNumber] = state.counters;
     }
     dialog.close();
     shelfDialog.close();
@@ -1820,11 +1932,14 @@ function initialize() {
     basicShapeDialog.close();
     externalObjectDialog.close();
     plinthDialog.close();
+    lightDialog.close();
+    lightingDialog.close();
     wallPlacementDialog.close();
     openingDialog.close();
     fitDialog.close();
     fittedCutsDialog.close();
     setPlinthPickHint();
+    setLedPickHint();
     setFitHint();
     dimensions.replace(objects);
     rebuildTree(!state);
@@ -1898,7 +2013,7 @@ function initialize() {
       shelfDialog.inert = true;
       interiorPanelDialog.inert = true;
       const editors = [...nestedCabinetDialogs(),
-        ...document.querySelectorAll('#settingsModal[open], #openingModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], dialog[data-material-editor][open]')];
+        ...document.querySelectorAll('#settingsModal[open], #openingModal[open], #wallPlacementModal[open], #fitObjectModal[open], #fittedCutsModal[open], #lightModal[open], #lightingModal[open], dialog[data-material-editor][open]')];
       for (const editor of editors) editor.inert = true;
       try {
         return await action(...args);
@@ -2105,7 +2220,7 @@ function initialize() {
   fileActions.onMenu('menu:room', showRoomDialog);
   const copyActions = { c: copySelection, v: pasteSelection, d: duplicateSelection };
   function runCopyAction(action) {
-    if (!fileActionPending && !editorsOpen() && !isPickingPlinth() && !pickingFitObject) action();
+    if (!fileActionPending && !editorsOpen() && !isPickingPlinth() && !isPickingLed() && !pickingFitObject) action();
   }
   fileActions.onMenu('menu:copy', () => runCopyAction(copySelection));
   fileActions.onMenu('menu:paste', () => runCopyAction(pasteSelection));
@@ -2154,8 +2269,43 @@ function initialize() {
     if (selectedCabinet?.data.legHeight > 0) promptForPlinth(selectedCabinet);
     else setPlinthPickHint('Wskaż szafkę z nóżkami · Esc anuluje');
   }
+  fileActions.onMenu('menu:light', kind => {
+    if (editorsOpen() || fileActionPending || !Object.hasOwn(lightNames, kind)) return;
+    byId('selectTool').click();
+    if (kind === 'led') {
+      setLedPickHint('Wskaż powierzchnię płyty w miejscu montażu listwy LED · Esc anuluje');
+      return;
+    }
+    const data = defaultLight(kind);
+    const centre = sceneBounds().getCenter(new THREE.Vector3());
+    data.position.x = fixedLength(THREE.MathUtils.clamp(centre.x, -cabinetPositionLimit, cabinetPositionLimit));
+    data.position.z = fixedLength(THREE.MathUtils.clamp(centre.z, -cabinetPositionLimit, cabinetPositionLimit));
+    showLightDialog(data, insertLight);
+  });
+  const lightingForm = lightingDialog.querySelector('form');
+  const ambientInput = lightingForm.elements.namedItem('ambient');
+  lightingDialog.querySelector('[data-cancel]').onclick = () => lightingDialog.close();
+  lightingForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (lightingDialog.inert || !lightingDialog.open || fileActionPending) return;
+    const ambient = ambientInput.valueAsNumber / 100;
+    if (!validAmbient(ambient)) return;
+    scene.userData.ambient = ambient;
+    lightingDialog.close();
+    views.refresh();
+    updateProjectTitle();
+  });
+  fileActions.onMenu('menu:lighting', () => {
+    if (editorsOpen() || fileActionPending) return;
+    setPlinthPickHint();
+    setLedPickHint();
+    setFitHint();
+    ambientInput.value = Math.round((scene.userData.ambient ?? 1) * 100);
+    lightingDialog.showModal();
+  });
   document.querySelector('.tool-palette').addEventListener('click', () => {
     setPlinthPickHint();
+    setLedPickHint();
     setFitHint();
   });
 
@@ -2172,7 +2322,9 @@ function initialize() {
     pointRayAt(event, view);
     const meshes = [];
     for (const { group } of items) {
-      if (visibleInScene(group)) group.traverseVisible((object) => { if (object.isMesh) meshes.push(object); });
+      if (visibleInScene(group)) group.traverseVisible(object => {
+        if (object.isMesh && !(view.detail === 'photo' && object.userData.lightMarker)) meshes.push(object);
+      });
     }
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return null;
@@ -2226,7 +2378,7 @@ function initialize() {
   }
 
   function canHoverPart() {
-    return rotationTool.individualSelection && !fileActionPending && !editorsOpen()
+    return (rotationTool.individualSelection || isPickingLed()) && !fileActionPending && !editorsOpen()
       && !isPickingPlinth() && !pickingFitObject;
   }
 
@@ -2247,6 +2399,11 @@ function initialize() {
     }
     const { event, view } = pendingPartHover;
     pendingPartHover = null;
+    if (isPickingLed() && view.active) {
+      const hit = pickSurface(event, view);
+      setPartHover(hit?.object.userData.board ? hit.object : null, view);
+      return;
+    }
     if (!view.active || dimensions.pickSaved(view, event)) {
       setPartHover(null);
       return;
@@ -2257,18 +2414,18 @@ function initialize() {
 
   function canDropMaterial(view) {
     return !view.panel.hidden && !fileActionPending && !editorsOpen()
-      && !rotationTool?.dragging && !isPickingPlinth() && !pickingFitObject;
+      && !rotationTool?.dragging && !isPickingPlinth() && !isPickingLed() && !pickingFitObject;
   }
 
-  function pickMaterialTarget(event, view, id) {
-    const record = libraryRecord(id);
-    if (!record || !canDropMaterial(view)) return null;
+  function pickSurface(event, view) {
     pointRayAt(event, view);
     const meshes = [];
     const add = root => {
       if (!visibleInScene(root)) return;
       root.updateWorldMatrix(true, true);
-      root.traverseVisible(mesh => { if (mesh.isMesh) meshes.push(mesh); });
+      root.traverseVisible(mesh => {
+        if (mesh.isMesh && !(view.detail === 'photo' && mesh.userData.lightMarker)) meshes.push(mesh);
+      });
     };
     for (const { group } of sceneItems()) add(group);
     if (room) {
@@ -2278,7 +2435,13 @@ function initialize() {
     }
     // Include room and furniture in the same depth comparison; do not paint
     // a hidden object behind a visible, incompatible surface.
-    const hit = raycaster.intersectObjects(meshes, false)[0];
+    return raycaster.intersectObjects(meshes, false)[0];
+  }
+
+  function pickMaterialTarget(event, view, id) {
+    const record = libraryRecord(id);
+    if (!record || !canDropMaterial(view)) return null;
+    const hit = pickSurface(event, view);
     if (!hit || hit.object.userData.glazing) return null;
     let part = hit.object;
     while (part && !part.userData.sceneNode) part = part.parent;
@@ -2352,6 +2515,13 @@ function initialize() {
     canvas.addEventListener('pointerdown', (event) => {
       clearPartHover();
       if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
+      if (isPickingLed()) {
+        const hit = pickSurface(event, view);
+        if (hit?.object.userData.board && hit.face) promptForLed(hit);
+        else setLedPickHint('Kliknij powierzchnię płyty · Esc anuluje');
+        event.stopImmediatePropagation();
+        return;
+      }
       if (pickingFitObject) {
         const item = pickSceneHit(event, view)?.item;
         if (canFitObject(item)) showFitDialog(item);
@@ -2480,8 +2650,10 @@ function initialize() {
   window.addEventListener('drop', finishMaterialDrag);
   window.addEventListener('blur', () => { finishMaterialDrag(); clearPartHover(); });
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && (isPickingPlinth() || pickingFitObject)) {
+    if (event.key === 'Escape' && (isPickingPlinth() || isPickingLed() || pickingFitObject)) {
       setPlinthPickHint();
+      setLedPickHint();
+      clearPartHover();
       setFitHint();
       return;
     }

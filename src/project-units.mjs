@@ -62,6 +62,7 @@ function convertObjects(objects, unit, reading) {
         });
       case 'basicBoard': return mapFields(item, { ...common, machining, booleanMachining });
       case 'basicShape':
+      case 'light':
       case 'countertop': return mapFields(item, common);
       case 'externalObject': return mapFields(item, { position: records, size: cm });
       case 'plinth': return mapFields(item, { ...common, segments });

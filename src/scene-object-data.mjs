@@ -222,7 +222,7 @@ export function countertopError(data) {
   return '';
 }
 
-function validHiddenParts(parts) {
+export function validHiddenParts(parts) {
   return Array.isArray(parts) && Array.from(parts).every(key =>
     typeof key === 'string' && /^[a-z0-9]+(?:\/[a-z0-9]+)*$/.test(key))
     && new Set(parts).size === parts.length;

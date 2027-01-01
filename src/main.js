@@ -394,7 +394,15 @@ function buildMenu() {
         { label: 'Płyta podstawowa…', click: () => sendToRenderer('menu:basic-board') },
         { label: 'Kształt podstawowy…', click: () => sendToRenderer('menu:basic-shape') },
         { label: 'Obiekt…', click: () => sendToRenderer('menu:external-object') },
-        { label: 'Cokół', click: () => sendToRenderer('menu:plinth') }
+        { label: 'Cokół', click: () => sendToRenderer('menu:plinth') },
+        { label: 'Światło', submenu: [
+          { label: 'Punktowe…', click: () => sendToRenderer('menu:light', 'point') },
+          { label: 'Reflektor…', click: () => sendToRenderer('menu:light', 'spot') },
+          { label: 'Kierunkowe…', click: () => sendToRenderer('menu:light', 'directional') },
+          { label: 'Listwa LED', click: () => sendToRenderer('menu:light', 'led') },
+          { type: 'separator' },
+          { label: 'Oświetlenie otoczenia…', click: () => sendToRenderer('menu:lighting') }
+        ] }
       ]
     },
     { label: 'Obiekt', submenu: [
