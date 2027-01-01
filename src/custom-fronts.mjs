@@ -34,8 +34,22 @@ const optifront = [
   [546, 2.0, .45, 'round'], [547, 2.5, .45, 'v']
 ].map(([code, pitch, relief, shape, border = 0]) => Object.freeze({
   id: 'optifront-f' + code, name: 'Optifront F' + code, manufacturer: 'Optifront',
-  kind: 'fluted', depth: 2.2, pitch, relief, shape, border
+  kind: 'fluted', depth: 2.2, pitch, relief, shape, border,
+  arch: [539, 541, 542].includes(code)
 }));
+
+// Visual approximation: semicircular head on tall doors, elliptical on
+// short/wide fronts. Keep at least one third of the opening straight.
+export function fluteArchTop(profile, width, height, x) {
+  const b = profile.border;
+  const span = width - 2*b;
+  const opening = height - 2*b;
+  if (!profile.arch || span <= 0 || opening <= 0) return height-b;
+  const radius = span/2;
+  const rise = Math.min(radius, opening*2/3);
+  const u = Math.min(1, Math.abs(x-width/2)/radius);
+  return height-b-rise + rise*Math.sqrt(Math.max(0, 1-u*u));
+}
 
 export const customFrontCatalog = Object.freeze([...queneco, ...optifront]);
 export const customFrontManufacturers = Object.freeze([...new Set(customFrontCatalog.map(p => p.manufacturer))]);
