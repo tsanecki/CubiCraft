@@ -1,6 +1,7 @@
 import { markBlumOperations } from './automatic-machining-label.mjs';
 import { tandemLengths } from './tandem.mjs';
 import { antaroHeights, antaroFits } from './antaro.mjs';
+import { moventoRunnerMountingPoints } from './movento.mjs';
 
 // Catalogue 2024/25, pp. 435, 443, 461; MD-031/2 (03.22), p. 3.
 // Selected cabinet mounting holes (not every slot). All offsets in mm
@@ -8,8 +9,9 @@ import { antaroHeights, antaroFits } from './antaro.mjs';
 // 560F: TD-131/3, p. 21. Check the actual hardware revision.
 function tandemOffsets(item) {
   const t = item.thickness, n = item.nominalLength;
-  if (!Number.isInteger(t) || t < 11 || t > 19) return [];
-  const model = t <= 16 ? '560H' : '560F';
+  if (item.variant !== 'tray' && (!Number.isInteger(t) || t < 11 || t > 19)) return [];
+  const model = item.variant === 'tray' ? item.runnerModel : t <= 16 ? '560H' : '560F';
+  if (!Object.hasOwn(tandemLengths, model)) return [];
   if (!tandemLengths[model].includes(n)) return [];
   if (model === '560F' && n <= 270) return [37, 69, 133, 197];
   if (n <= 270) return [37, 69, 133];
@@ -39,6 +41,7 @@ export function blumRunnerMountingPoints(item, member) {
   // the GTV side-wall mounting holes do not apply to either Blum system.
   if (member !== 'cabinet') return [];
   if (item.type === 'tandem') return tandemOffsets(item).map(offset => ({ offset, height: 37 }));
+  if (item.type === 'movento') return moventoRunnerMountingPoints(item, member);
   if (item.type === 'antaro') return antaroOffsets(item).map(offset => ({ offset, height: 33 }));
   return [];
 }
@@ -71,6 +74,16 @@ export function antaroFrontOperations(stock, drawers) {
 // existing bottom/back joint cannot safely contain the complete bore.
 export function tandemRearHookOperations(part) {
   if (part.key !== 'bottom' || part.size[1] < 1.5) return [];
+  return markBlumOperations([0.7, part.size[0]-0.7].map(x => ({ type: 'circle', face: 'Z0',
+    depth: 1, center: [x, 1.1], diameter: 0.6 })));
+}
+
+// MOVENTO planning brochure p. 20: Ø6 x 10, 7 mm from the inside side,
+// 11 mm above the lower face of the bottom. The shortened back is above
+// the bottom in our model. A thinner bottom cannot contain the whole bore.
+export function moventoRearHookOperations(item, part) {
+  if (item.type !== 'movento' || item.variant !== 'drawer' || part.key !== 'bottom'
+    || part.size[1] < 1.5 || part.size[1] > 1.6+1e-7) return [];
   return markBlumOperations([0.7, part.size[0]-0.7].map(x => ({ type: 'circle', face: 'Z0',
     depth: 1, center: [x, 1.1], diameter: 0.6 })));
 }

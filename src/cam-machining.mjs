@@ -1,6 +1,7 @@
 import { markBlumOperations } from './automatic-machining-label.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { tandemParts } from './tandem.mjs';
+import { moventoParts } from './movento.mjs';
 import { antaroFrontOperations } from './blum-machining.mjs';
 
 // Nominal dimensions in cm. Verify against the actual hardware before drilling.
@@ -23,7 +24,7 @@ export function drawerCamOperations(part, parts, item) {
         center: [y, thickness / 2], diameter: camSpec.edgeDiameter }
     ];
   });
-  return item?.type === 'tandem' ? markBlumOperations(operations) : operations;
+  return ['tandem','movento'].includes(item?.type) ? markBlumOperations(operations) : operations;
 }
 
 // Front stock has basis (+X,+Z,-Y); B is the rear face. Match only a
@@ -36,6 +37,7 @@ export function frontCamOperations(stock, drawers) {
   for (const { bounds, item } of drawers) {
     if (item.frontWall !== false || Math.abs(z - bounds.front) > 0.5) continue;
     const parts = item.type === 'tandem' ? tandemParts(bounds, item)
+      : item.type === 'movento' ? moventoParts(bounds,item)
       : item.type === 'ballBearing' || !item.type ? ballBearingParts(bounds, item) : null;
     if (!parts) continue;
     const points = parts.filter(p => p.key.startsWith('side/')).flatMap(side =>
@@ -47,7 +49,7 @@ export function frontCamOperations(stock, drawers) {
     if (points.length !== 4 || !points.every(([u,v]) => u >= r && u <= length-r && v >= r && v <= width-r)) continue;
     const ops = points.map(center => ({ type: 'circle', face: 'B', depth: camSpec.pilotDepth,
       center, diameter: camSpec.pilotDiameter }));
-    result.push(...(item.type === 'tandem' ? markBlumOperations(ops) : ops));
+    result.push(...(['tandem','movento'].includes(item.type) ? markBlumOperations(ops) : ops));
   }
   return result;
 }

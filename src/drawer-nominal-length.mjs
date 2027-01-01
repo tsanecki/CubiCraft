@@ -8,5 +8,5 @@ export function selectNominalLength(lengths, requested) {
 
 export function isAutomaticDrawer(item) {
   return item?.nominalLength === automaticNominalLength
-    && ['tandem', 'antaro', 'ballBearing'].includes(item.type);
+    && ['tandem', 'movento', 'antaro', 'ballBearing'].includes(item.type);
 }

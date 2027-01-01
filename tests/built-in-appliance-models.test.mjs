@@ -54,7 +54,10 @@ test('mounting envelope persists across project units and needs CUBI 57',()=>{
   const id='bosch-hba534es3', m=applianceModels[id], {size,bytes}=packed(m);
   const item=createBuiltInObject({id,name:m.name,manufacturer:m.manufacturer,builtIn:true,size,mountingDimensions:m.mountingDimensions},bytes,'c'.repeat(32));
   const {meshData,...record}=item;
-  const cabinet=withEquipment(defaultCabinet(),[],record);
+  const base=defaultCabinet();
+  base.front={thickness:1.8,bodyGap:0,toFloor:false,division:{type:'frontDivision',id:'root',
+    direction:'vertical',sizes:['*'],gap:0,margins:{top:0,bottom:0,left:0,right:0},cells:[null]}};
+  const cabinet=withEquipment(base,[],record);
   assert.equal(cabinetIssue(cabinet),null);
   for(const unit of ['mm','cm','m']) {
     const project={format:'cubicraft',version:57,unit,objects:encodeProjectLengths([cabinet],unit)};

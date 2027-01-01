@@ -7,9 +7,13 @@ import { createRoom, disposeRoom } from '../src/room.js';
 import { lowestSceneY, lowestMeshProjection } from '../src/scene-height.mjs';
 const project = p => [p[0],p[1]];
 const pick = (p,c,e,t=15) => nearestSnap(p,c,e,t,project,project(p));
-test('corner priority even if edge is closer',()=>{
+test('corner wins over a slightly closer edge within its screen-space preference',()=>{
+  const r=pick([0,0,0],[[3,0,0]],[[[-10,1,0],[10,1,0]]]);
+  assert.equal(r.kind,'corner');assert.deepEqual(r.point,[3,0,0]);
+});
+test('edge wins when corner is outside its screen-space preference',()=>{
   const r=pick([0,0,0],[[5,0,0]],[[[-10,1,0],[10,1,0]]]);
-  assert.equal(r.kind,'corner');assert.deepEqual(r.point,[5,0,0]);
+  assert.equal(r.kind,'edge');assert.deepEqual(r.point,[0,1,0]);
 });
 test('nearest eligible corner',()=>{
   assert.deepEqual(pick([0,0,0],[[4,0,0],[2,0,0]],[]).point,[2,0,0]);

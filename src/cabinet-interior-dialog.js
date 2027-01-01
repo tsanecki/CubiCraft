@@ -18,6 +18,8 @@ export function describeItem(item, bounds) {
     const box = () => automatic ? `${formatLength(item.height, 'mm')} × ${length()}`
       : formatSize([item.height, item.nominalLength], 'mm');
     if (item.type === 'libraryObject') return [item.manufacturer, item.name].filter(Boolean).join(' ') + ' · ' + formatSize(item.dimensions);
+    if (['tandem','movento'].includes(item.type) && item.variant === 'tray') return `${item.type.toUpperCase()} · tacka ${item.runnerModel} · ${length()} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'movento') return `MOVENTO ${item.runnerModel} · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
     if (item.type === 'tandem') return `TANDEM · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
     if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${box()}`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${length()}`;
@@ -155,7 +157,7 @@ export function setupEquipmentDialogs(shelfDialog, panelDialog, api) {
   return function editEquipment(type, item, bounds, boardThickness, onSave, divisionAxis) {
     if (type === 'libraryObject') showBuiltInObjectDialog(item, bounds, onSave);
     if (type === 'panel') editPanel(item, bounds, boardThickness, onSave, divisionAxis);
-    if (type === 'tandem') showTandemDialog(item, bounds, describeSpace, onSave);
+    if (type === 'tandem' || type === 'movento') showTandemDialog(item, bounds, describeSpace, onSave, type);
     if (type === 'ballBearing') showBallBearingDialog(item, bounds, boardThickness, describeSpace, onSave);
     if (type === 'antaro') showAntaroDialog(item, bounds, describeSpace, onSave);
     if (type === 'shelves') editShelves(item, bounds, boardThickness, onSave);

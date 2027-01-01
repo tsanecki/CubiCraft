@@ -1,20 +1,38 @@
 import { readDrawerLength, setDrawerLengthOptions } from './drawer-length-dialog.js';
 import { displayLength, formatLength, formatSize, lengthNumber, readLength, syncLengthFields } from './display-units.js';
-import { tandemSpec, tandemFits, tandemCutSizes, tandemLift, tandemTopGap } from './tandem.mjs';
+import { tandemSpec, tandemFits, tandemCutSizes, tandemLift, tandemTopGap, tandemTraySpec } from './tandem.mjs';
+import { defaultTrayInnerFront } from './tray-inner-front.mjs';
+import { moventoTraySpec, moventoCutSizes, moventoFits, moventoSpec, moventoLift, moventoTopGap } from './movento.mjs';
 
-export function showTandemDialog(item, bounds, describeSpace, onSave) {
+export function showTandemDialog(item, bounds, describeSpace, onSave, system = 'tandem') {
+  const movento=system==='movento';
+  const brand=movento?'MOVENTO':'TANDEM';
+  const traySpec=movento?moventoTraySpec:tandemTraySpec;
+  const cutSizes=movento?moventoCutSizes:tandemCutSizes;
+  const fits=movento?moventoFits:tandemFits;
+  const drawerSpec=(b,t,m,f)=>movento?moventoSpec(b,t,m,f):tandemSpec(b,t,f);
   const dialog = document.createElement('dialog');
   dialog.className = 'modal cabinet-modal';
   dialog.dataset.divisionEditor = '';
-  dialog.setAttribute('aria-label', 'Szuflada Blum TANDEM');
-  dialog.innerHTML = `<div class="modal-header"><h2>Szuflada Blum TANDEM</h2>
+  dialog.setAttribute('aria-label', 'Szuflada Blum '+brand);
+  dialog.innerHTML = `<div class="modal-header"><h2>Szuflada Blum ${brand}</h2>
     <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button></div>
     <p class="modal-intro" data-space></p>
-    <form><fieldset><legend>Parametry skrzynki</legend><div class="cabinet-fields">
+    <form><fieldset><legend>Parametry konstrukcji</legend><div class="cabinet-fields">
+      <label class="cabinet-wide">Rodzaj konstrukcji <select name="variant"><option value="drawer">Szuflada standardowa</option><option value="tray">Tacka z blokadą</option></select></label>
+      <label class="cabinet-wide" data-tray-model hidden>Model prowadnicy <select name="runnerModel"><option>560H</option><option>560F</option></select></label>
       <label>Grubość płyty <span data-length-unit>mm</span><select name="thickness" required autofocus></select></label>
       <label>Wysokość skrzynki <span data-length-unit>mm</span><input name="height" data-length="mm" type="number" step="any" required></label>
       <label class="cabinet-wide">Długość nominalna prowadnicy <select name="length" required></select></label>
       <label class="cabinet-wide"><input name="frontWall" type="checkbox" checked> Przednia ścianka skrzynki</label>
+      <label class="cabinet-wide" data-tray-front hidden><input name="innerFrontEnabled" type="checkbox"> Front wewnętrzny tacki</label>
+      <fieldset class="cabinet-wide" data-tray-front-fields hidden><legend>Front wewnętrzny</legend><div class="cabinet-fields">
+        <label>Grubość <span data-length-unit>mm</span><input name="ifThickness" data-length="mm" type="number" step="any" required></label>
+        <label>Wysokość <span data-length-unit>mm</span><input name="ifHeight" data-length="mm" type="number" step="any" required></label>
+        <label>Luz lewy <span data-length-unit>mm</span><input name="ifLeftGap" data-length="mm" type="number" step="any" required></label>
+        <label>Luz prawy <span data-length-unit>mm</span><input name="ifRightGap" data-length="mm" type="number" step="any" required></label>
+        <label>Wysunięcie ponad tackę <span data-length-unit>mm</span><input name="ifTopOffset" data-length="mm" type="number" step="any" required></label>
+      </div></fieldset>
     </div></fieldset><p class="modal-intro" data-info></p><p class="form-error" data-error role="alert" hidden></p>
     <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
       <button type="submit" class="primary-button">Zatwierdź szufladę</button></div></form>`;
@@ -29,20 +47,60 @@ export function showTandemDialog(item, bounds, describeSpace, onSave) {
   thickness.value=String(item?.thickness ?? 18);
   const frontWall=field('frontWall');
   frontWall.checked=item?.frontWall ?? true;
-  function read(){return {type:'tandem',thickness:Number(thickness.value),height:readLength(height,'mm'),nominalLength:readDrawerLength(length),
-    ...(!frontWall.checked && {frontWall:false})};}
+  const variant=field('variant'), runnerModel=field('runnerModel');
+  if(movento){
+    runnerModel.replaceChildren(new Option('760H · 40 kg','760H'),new Option('766H · 60/70 kg','766H'));
+  }
+  variant.value=item?.variant ?? 'drawer';
+  runnerModel.value=item?.runnerModel ?? (movento?'760H':'560H');
+  const isTray=()=>variant.value==='tray';
+  const frontEnabled=field('innerFrontEnabled'), frontFields=dialog.querySelector('[data-tray-front-fields]');
+  const frontKeys=['thickness','height','leftGap','rightGap','topOffset'];
+  const frontInput=k=>field('if'+k[0].toUpperCase()+k.slice(1));
+  frontEnabled.checked=!!item?.innerFront;
+  for(const k of frontKeys) frontInput(k).value=displayLength(item?.innerFront?.[k] ?? defaultTrayInnerFront[k],'mm');
+  const readFront=()=>isTray()&&frontEnabled.checked?Object.fromEntries(frontKeys.map(k=>[k,readLength(frontInput(k),'mm')])):undefined;
+  function read(){
+    const common={type:system,thickness:Number(thickness.value),nominalLength:readDrawerLength(length)};
+    if(isTray()) return {...common,variant:'tray',runnerModel:runnerModel.value,trayLock:true,...(readFront() && {innerFront:readFront()})};
+    return {...common,...(movento && {variant:'drawer',runnerModel:runnerModel.value}),height:readLength(height,'mm'),...(!frontWall.checked && {frontWall:false})};
+  }
   function updateInfo(){
-    const value=read(), spec=tandemSpec(bounds,value.thickness,frontWall.checked), cut=tandemCutSizes(bounds,value);
+    const value=read(), cut=cutSizes(bounds,value);
+    if(isTray()){
+      submit.disabled=!cut; error.hidden=!!cut;
+      error.textContent=cut?'':'Brak miejsca na tackę, nieprawidłowy front lub brak odpowiedniej prowadnicy.';
+      info.textContent=cut?`${cut.model} · ${cut.lockPart} · tacka ${formatSize([cut.width,cut.length,cut.thickness],'mm')} · reling ${formatLength(cut.shaftLength,'mm')}. Frezowanie od spodu 10 × 13 mm i montaż okuć ręcznie według instrukcji Blum. Model 3D pokazuje formatkę przed frezowaniem.`:'';
+      if(cut && movento) info.textContent+=' Wybrane nawiercenia prowadnic w bokach korpusu; frezowania i mocowania tacki pozostają ręczne.';
+      if(cut?.innerFront) info.textContent+=` Front: ${formatSize([cut.innerFront.width,cut.innerFront.height,cut.innerFront.thickness],'mm')}. Prowadnice cofnięte o ${formatLength(cut.innerFront.thickness,'mm')}. Mocowanie ręczne.`;
+      return;
+    }
+    const spec=drawerSpec(bounds,value.thickness,runnerModel.value,frontWall.checked);
     submit.disabled=!cut;
     error.hidden=!!cut;
     error.textContent=cut?'':!frontWall.checked && value.thickness<15?'Mocowanie frontu na mimośrody wymaga płyty o grubości co najmniej 15 mm.':spec?`Wysokość musi wynosić ${lengthNumber(spec.minHeight,'mm')}–${formatLength(spec.maxHeight,'mm')}.`:'Brak pasującej prowadnicy lub miejsca na skrzynkę.';
-    info.textContent=spec?`${spec.model} BLUMOTION · 30 kg. Przestrzeń pod bokami: ${formatLength(tandemLift,'mm')}; luz nad skrzynką: ${formatLength(tandemTopGap,'mm')}. Maks. wysokość: ${formatLength(spec.maxHeight,'mm')}.`:'';
+    info.textContent=spec?`${spec.model} BLUMOTION · ${movento?(spec.model==='760H'?40:(cut?.nominalLength>=700?60:cut?70:'60/70')):30} kg. Przestrzeń pod bokami: ${formatLength(movento?moventoLift:tandemLift,'mm')}; luz nad skrzynką: ${formatLength(movento?moventoTopGap:tandemTopGap,'mm')}. Maks. wysokość: ${formatLength(spec.maxHeight,'mm')}.`:'';
     if(cut) info.textContent+=` Prowadnica: ${formatLength(cut.length+10,'mm')}. Boki: ${formatSize([cut.length,cut.sideHeight],'mm')} (2 szt.); dno: ${formatSize([cut.bottomWidth,cut.bottomLength],'mm')}; ${frontWall.checked?'przód i tył':'tył'}: ${formatSize([cut.innerWidth,cut.wallHeight],'mm')} (${frontWall.checked?2:1} szt.).${frontWall.checked?'':' Boki mocowane do frontu na mimośrody.'}`;
+    if(cut && movento) info.textContent+=` Sprzęgła T51.7601; montaż według wzornika Blum. ${cut.thickness<15?'Nawierty haków tylnych ręcznie (cienkie dno).':'Nawierty haków tylnych automatyczne.'}${cut.thickness===16?' Ograniczona regulacja boczna przy bokach 16 mm.':''}`;
   }
   function updateOptions(preferredLength, initialHeight){
-    const spec=tandemSpec(bounds,Number(thickness.value),frontWall.checked);
+    frontEnabled.closest('label').hidden=!isTray();
+    frontEnabled.disabled=!isTray();
+    frontFields.hidden=!(isTray()&&frontEnabled.checked);
+    frontFields.disabled=frontFields.hidden;
+    runnerModel.disabled=!isTray()&&!movento;
+    runnerModel.closest('label').hidden=!isTray()&&!movento;
+    height.closest('label').hidden=isTray();
+    frontWall.closest('label').hidden=isTray();
+    frontWall.disabled=isTray();
+    const oldThickness=Number(thickness.value);
+    const choices=isTray()?[25]:movento?[12,13,14,15,16]:Array.from({length:9},(_,i)=>i+11);
+    thickness.replaceChildren(...choices.map(n=>new Option(lengthNumber(n,'mm'),n)));
+    thickness.value=String(choices.includes(oldThickness)?oldThickness:isTray()?25:movento?16:18);
+    const spec=isTray()?traySpec(bounds,Number(thickness.value),runnerModel.value,readFront()):drawerSpec(bounds,Number(thickness.value),runnerModel.value,frontWall.checked);
     setDrawerLengthOptions(length, spec?.lengths ?? [], preferredLength);
-    height.disabled=!spec;
+    height.disabled=isTray()||!spec;
+    if(isTray()){updateInfo();return;}
     if(spec){height.min=displayLength(spec.minHeight,'mm');height.max=displayLength(spec.maxHeight,'mm');
       if(initialHeight!==undefined) height.value=displayLength(initialHeight,'mm');
       else if(!Number.isFinite(height.valueAsNumber)) height.value=displayLength(Math.min(150,spec.maxHeight),'mm');
@@ -50,11 +108,15 @@ export function showTandemDialog(item, bounds, describeSpace, onSave) {
     updateInfo();
   }
   updateOptions(item?.nominalLength,item?.height);
+  variant.addEventListener('change',()=>updateOptions(length.value));
+  runnerModel.addEventListener('change',()=>updateOptions(length.value));
+  frontEnabled.addEventListener('change',()=>updateOptions(length.value));
+  for(const k of frontKeys) frontInput(k).addEventListener('input',()=>updateOptions(length.value));
   thickness.addEventListener('change',()=>updateOptions(length.value));
   frontWall.addEventListener('change',()=>updateOptions(length.value));
   height.addEventListener('input',updateInfo);
   length.addEventListener('change',updateInfo);
-  form.addEventListener('submit',event=>{event.preventDefault();if(dialog.inert)return;const value=read();if(!tandemFits(bounds,value)){updateInfo();return;}dialog.close();onSave(value);});
+  form.addEventListener('submit',event=>{event.preventDefault();if(dialog.inert)return;const value=read();if(!fits(bounds,value)){updateInfo();return;}dialog.close();onSave(value);});
   for(const button of dialog.querySelectorAll('[data-cancel]')) button.addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);dialog.showModal();

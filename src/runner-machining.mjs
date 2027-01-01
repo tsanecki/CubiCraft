@@ -58,7 +58,7 @@ export function runnerMountingPoints(item, member, bounds) {
     if (nominalLength === null) return [];
     item = { ...item, nominalLength };
   }
-  if (item.type === 'tandem' || item.type === 'antaro') return blumRunnerMountingPoints(item, member);
+  if (item.type === 'tandem' || item.type === 'movento' || item.type === 'antaro') return blumRunnerMountingPoints(item, member);
   const row = patterns[item.mechanism]?.[item.nominalLength];
   if (!row) return [];
   const offsets = row[member === 'cabinet' ? 0 : 1];
@@ -77,15 +77,16 @@ export function runnerBoardOperations(points, stock, face) {
 }
 
 export function runnerPoints(bounds, item, member) {
+  const setback = ['tandem','movento'].includes(item.type) && item.variant === 'tray' ? item.innerFront?.thickness ?? 0 : 0;
   return runnerMountingPoints(item, member, bounds).map(({ offset, height }) => ({
-    y: bounds.bottom + height / 10, z: bounds.front - offset / 10
+    y: bounds.bottom + height / 10, z: bounds.front - (offset + setback) / 10
   }));
 }
 
 export function collectRunnerDrawers(items, bounds, divisionParts, result = []) {
   const item = items?.[0];
   if (!item) return result;
-  if (['ballBearing', 'tandem', 'antaro'].includes(item.type)) result.push({ bounds, item });
+  if (['ballBearing', 'tandem', 'movento', 'antaro'].includes(item.type)) result.push({ bounds, item });
   else if (item.type === 'division') {
     (divisionParts(bounds, item) ?? []).forEach((part, i) =>
       collectRunnerDrawers(item.cells[i], part, divisionParts, result));
@@ -106,7 +107,7 @@ export function supportRunnerOperations(stock, drawers) {
     const points = runnerPoints(bounds, item, 'cabinet');
     const append = face => {
       const ops = runnerBoardOperations(points, stock, face);
-      operations.push(...(['tandem', 'antaro'].includes(item.type) ? markBlumOperations(ops) : ops));
+      operations.push(...(['tandem', 'movento', 'antaro'].includes(item.type) ? markBlumOperations(ops) : ops));
     };
     if (Math.abs(bounds.left - stock.right) < 1e-6)
       append('A');

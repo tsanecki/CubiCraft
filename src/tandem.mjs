@@ -1,4 +1,6 @@
 import { selectNominalLength } from './drawer-nominal-length.mjs';
+import { pullOutTraySpec, pullOutTrayCutSizes, pullOutTrayParts } from './pull-out-tray.mjs';
+export const tandemTraySpec = (bounds, thickness, model, innerFront) => pullOutTraySpec(bounds, thickness, model, tandemLengths, innerFront);
 
 // Blum catalogue 2024/25, pp. 434-435 and 442-443.
 // All catalogue and stored drawer dimensions are mm; scene bounds are cm.
@@ -27,11 +29,14 @@ export function tandemSpec(bounds, thickness, frontWall = true) {
   return { model, innerWidth, outerWidth, minHeight, maxHeight, lengths };
 }
 export function tandemFits(bounds, item) {
+  if (item.variant === 'tray') return !!pullOutTrayCutSizes(bounds,item,tandemLengths);
+  if (item.variant !== undefined && item.variant !== 'drawer' || Object.hasOwn(item,'innerFront')) return false;
   const s = tandemSpec(bounds, item.thickness, item.frontWall ?? true);
   return !!s && (!Object.hasOwn(item, 'frontWall') || typeof item.frontWall === 'boolean')
     && (item.frontWall !== false || item.thickness >= 15) && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && selectNominalLength(s.lengths, item.nominalLength) !== null;
 }
 export function tandemCutSizes(bounds, item) {
+  if (item.variant === 'tray') return pullOutTrayCutSizes(bounds,item,tandemLengths);
   if (!tandemFits(bounds,item)) return null;
   const s = tandemSpec(bounds,item.thickness,item.frontWall ?? true);
   const n = selectNominalLength(s.lengths, item.nominalLength);
@@ -41,6 +46,7 @@ export function tandemCutSizes(bounds, item) {
 export function tandemParts(bounds,item) {
   const s = tandemCutSizes(bounds,item);
   if (!s) return null;
+  if (item.variant === 'tray') return pullOutTrayParts(bounds,s);
   const w = (bounds.right-bounds.left)*10, t=s.thickness, h=s.sideHeight, l=s.length;
   const n=l+10, y=tandemLift, wallY=y+tandemRecess+t;
   const parts=[];

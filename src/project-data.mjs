@@ -6,6 +6,7 @@ import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
 import { validGrainRotation } from './board-grain.mjs';
 import { shelfWidth, upgradeShelfClearance } from './shelf-clearance.mjs';
 import { tandemFits } from './tandem.mjs';
+import { moventoFits } from './movento.mjs';
 import { antaroFits } from './antaro.mjs';
 import { ballBearingCutSizes } from './ball-bearing-drawer.mjs';
 import { basicBoardError, validBoardBooleanOperations, basicShapeError, countertopError, externalObjectError, identityRotation, plinthError, scenePositionLimit, validFittedCuts, validObjectDisplayName, validScenePosition, validRotation } from './scene-object-data.mjs';
@@ -47,7 +48,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -306,6 +307,18 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 62 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'movento' && item.variant === 'drawer')) {
+        throw new Error('Szuflada skrzynkowa MOVENTO wymaga formatu CUBI 62.');
+      }
+      if (archiveVersion < 61 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'movento')) {
+        throw new Error('Szuflada MOVENTO wymaga formatu CUBI 61.');
+      }
+      if (archiveVersion < 60 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'tandem' && Object.hasOwn(item, 'innerFront'))) {
+        throw new Error('Front wewnętrzny tacki wymaga formatu CUBI 60.');
+      }
+      if (archiveVersion < 59 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'tandem' && Object.hasOwn(item, 'variant'))) {
+        throw new Error('Wariant szuflady TANDEM wymaga formatu CUBI 59.');
       }
       if (archiveVersion < 58 && hasInteriorEquipment(cabinet.interior?.items, isAutomaticDrawer)) {
         throw new Error('Automatyczna długość prowadnicy wymaga formatu CUBI 58.');
@@ -921,9 +934,25 @@ export function interiorItemsError(items, space, divisionAxis) {
     if (interiorPanel(space, item, divisionAxis)) return '';
     return divisionAxis ? 'Nieprawidłowa płyta w części podziału.' : 'Płyta musi mieścić się w dostępnej przestrzeni. Sprawdź położenie i grubość.';
   }
+  if (item?.type === 'movento') {
+    const fields=['type','variant','nominalLength','thickness','runnerModel'];
+    if(item.variant==='tray') {
+      fields.push('trayLock');
+      if(Object.hasOwn(item,'innerFront')) fields.push('innerFront');
+    } else {
+      fields.push('height');
+      if(Object.hasOwn(item,'frontWall')) fields.push('frontWall');
+    }
+    if(!hasFields(item,fields)||!moventoFits(space,item)) return 'Szuflada MOVENTO nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
+    return '';
+  }
   if (item?.type === 'tandem') {
-    const fields = ['type', 'height', 'nominalLength', 'thickness'];
-    if (typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
+    const fields = item.variant === 'tray'
+      ? ['type', 'variant', 'nominalLength', 'thickness', 'runnerModel', 'trayLock']
+      : ['type', 'height', 'nominalLength', 'thickness'];
+    if (item.variant === 'tray' && Object.hasOwn(item,'innerFront')) fields.push('innerFront');
+    if (item.variant === 'drawer') fields.push('variant');
+    if (item.variant !== 'tray' && typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
     if (!hasFields(item, fields) || !tandemFits(space, item)) {
       return 'Szuflada TANDEM nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
     }

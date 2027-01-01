@@ -3,7 +3,7 @@ export const emptyBanding = () => ({ left: false, right: false, front: false, re
 
 export function validEdgeBanding(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-    && Object.entries(value).every(([key, flags]) => /^[a-z0-9]+(?:\/[a-z0-9]+)*$/.test(key)
+    && Object.entries(value).every(([key, flags]) => /^(?:[a-z0-9]+(?:\/[a-z0-9]+)*|interior(?:\/[a-z0-9]+)*\/innerFront)$/.test(key)
       && flags !== null && typeof flags === 'object' && !Array.isArray(flags)
       && Object.keys(flags).length === 4 && edgeNames.every(edge => Object.hasOwn(flags, edge)
         && typeof flags[edge] === 'boolean'));
@@ -64,6 +64,7 @@ export function defaultBanding(data, key) {
 
   // Equipment keys may be nested inside any number of divisions.
   if (key.startsWith('interior/')) {
+    if (/\/innerFront$/.test(key)) return { left: true, right: true, front: true, rear: true };
     if (/\/shelf\/\d+$/.test(key)) flags.front = true;
     else if (/\/side\/(left|right)$/.test(key)) {
       // Wooden TANDEM sides: top and both ends, but not the underside.

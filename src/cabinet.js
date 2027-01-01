@@ -2,10 +2,11 @@ import { builtInError, builtInPosition, checkBuiltInMesh } from './built-in-obje
 import { externalMesh } from './external-object.js';
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
+import { moventoParts } from './movento.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations, runnerBoardDimensions, runnerBoardOperationCenter } from './runner-machining.mjs';
 import { drawerCamOperations, frontCamOperations } from './cam-machining.mjs';
-import { tandemRearHookOperations, antaroBackOperations } from './blum-machining.mjs';
+import { tandemRearHookOperations, moventoRearHookOperations, antaroBackOperations } from './blum-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
@@ -52,7 +53,7 @@ export function createCabinet(data) {
     if (material === board || material === front || material === backMaterial) {
       const boardKey = key ?? parent.userData.sceneNode.key;
       let axis = 'y';
-      if (material === front || material === backMaterial || /\/(back|front)$/.test(boardKey)) axis = 'z';
+      if (material === front || material === backMaterial || /\/(back|front|innerFront)$/.test(boardKey)) axis = 'z';
       else if (/^body\/(left|right)$|\/side\/(left|right)$/.test(boardKey)) axis = 'x';
       mesh.userData.board = { key: boardKey, axis: part?.axis ?? axis,
         grainRotated: part?.grainRotated ?? data.rotatedGrain?.includes(part?.key ?? boardKey) };
@@ -255,14 +256,14 @@ export function createCabinet(data) {
           { axis: panel.axis, grainRotated: item.grainRotated });
       Object.assign(mesh.userData.sceneNode, { itemPath, interiorPanel: true });
       mesh.userData.interiorOutline = true;
-    } else if (item.type === 'tandem' || item.type === 'ballBearing') {
+    } else if (item.type === 'tandem' || item.type === 'movento' || item.type === 'ballBearing') {
       const isTandem = item.type === 'tandem';
-      const parts = isTandem ? tandemParts(bounds, item) : ballBearingParts(bounds, item);
+      const parts = isTandem ? tandemParts(bounds, item) : item.type === 'movento' ? moventoParts(bounds,item) : ballBearingParts(bounds, item);
       if (!parts) return;
-      const drawer = addGroup(parent, key, isTandem ? 'Blum TANDEM' : 'Szuflada kulkowa GTV', { itemPath });
+      const drawer = addGroup(parent, key, item.type === 'movento' ? (item.variant === 'tray' ? 'Blum MOVENTO – tacka' : 'Blum MOVENTO') : isTandem ? (item.variant === 'tray' ? 'Blum TANDEM – tacka' : 'Blum TANDEM') : 'Szuflada kulkowa GTV', { itemPath });
       drawer.userData.interiorOutline = true;
       const materials = { board, steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }) };
-      if (isTandem) materials.orange = new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 });
+      if (isTandem || item.type === 'movento') materials.orange = new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 });
       for (const part of parts) {
         if (part.shape === 'cam') {
           const [depth, diameter] = part.size;
@@ -275,7 +276,8 @@ export function createCabinet(data) {
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
           else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {
-          const operations = isTandem ? tandemRearHookOperations(part) : [];
+          const operations = isTandem && item.variant !== 'tray' ? tandemRearHookOperations(part)
+            : item.type === 'movento' ? moventoRearHookOperations(item, part) : [];
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations, 'y');
           else addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
         }
