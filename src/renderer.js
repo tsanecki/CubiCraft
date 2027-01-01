@@ -16,10 +16,11 @@ import { createBasicShape } from './basic-shape.js';
 import { setupBasicShapeDialog } from './basic-shape-dialog.js';
 import { createExternalObject } from './external-object.js';
 import { setupExternalObjectDialog } from './external-object-dialog.js';
+import { setupObjectLibrary } from './object-library.js';
 import { modelable, showScaleDialog, booleanModel, scaledModel } from './object-modeling.js';
 import { maxExternalProjectBytes } from './external-mesh-data.mjs';
 import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
-import { basicShapeNames, maxPlinthSegment, plinthError, validObjectDisplayName } from './scene-object-data.mjs';
+import { basicShapeNames, identityRotation, maxPlinthSegment, plinthError, validObjectDisplayName } from './scene-object-data.mjs';
 import { createPlinth } from './plinth.js';
 import { planPlinth } from './plinth-layout.mjs';
 import { setupPlinthDialog } from './plinth-dialog.js';
@@ -1823,12 +1824,13 @@ function initialize() {
     inspectObject(item.group);
   }
 
-  function insertExternalObject(data, bytes, ratio) {
+  function insertExternalObject(data, bytes, ratio, materialId) {
     const usedBytes = externalObjects.reduce((total, item) => total + item.bytes.byteLength, 0);
     if (usedBytes + bytes.byteLength > maxExternalProjectBytes) return 'Siatki w projekcie przekraczają limit 64 MiB.';
     const error = placeNewObject(data, data.size * ratio.x, data.size * ratio.y, data.size * ratio.z);
     if (error) return error;
     const item = addExternalObject(data, undefined, bytes);
+    if (materialId) assignMaterial(item.group, materialId);
     views.frame();
     rebuildTree();
     inspectObject(item.group);
@@ -2249,6 +2251,34 @@ function initialize() {
     let source;
     await runFileAction(async () => { source = await fileActions.openExternalObject(); })();
     if (source) showExternalObjectDialog(source, insertExternalObject);
+  });
+  const addLibraryEntry = setupObjectLibrary(workspace, fileActions, {
+    async add() {
+      if (editorsOpen() || fileActionPending) return;
+      let source;
+      await runFileAction(async () => { source = await fileActions.openExternalObject(); })();
+      if (!source) return;
+      showExternalObjectDialog(source, async (data, bytes, _ratio, category) => {
+        const saved = await fileActions.saveLibraryObject({ name: data.name, category, size: data.size }, bytes);
+        if (!saved) return 'Nie udało się dodać modelu do biblioteki.';
+        addLibraryEntry(saved);
+      }, { library: true });
+    },
+    async insert(entry) {
+      if (editorsOpen() || fileActionPending) return;
+      let error;
+      await runFileAction(async () => {
+        const model = entry.bytes ? entry : await fileActions.readLibraryObject(entry.id);
+        if (!model) { error = 'Nie można odczytać modelu.'; return; }
+        const [x, y, z] = model.dimensions.map(value => value / model.size);
+        error = insertExternalObject({
+          type: 'externalObject', name: model.name, size: model.size,
+          assetId: crypto.randomUUID().replaceAll('-', ''),
+          position: { x: 0, y: 0, z: 0 }, rotation: identityRotation(), hiddenParts: []
+        }, model.bytes, { x, y, z }, model.materialId);
+      })();
+      return error;
+    }
   });
   fileActions.onMenu('menu:fit-object', startFit);
   function startFit() {

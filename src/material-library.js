@@ -222,7 +222,7 @@ function initializeMaterialLibrary(workspace,api) {
   }
   function renderList() {
     stopThumbnails();
-    if(!records||!open) return;
+    if(!records||!open||panel.hidden) return;
     const version=listVersion, jobs=new Map(), groups=filterMaterials(records,search.value);
     const expansion = activeExpansion(), searching = expansion === searchExpansion;
     list.replaceChildren();
@@ -292,6 +292,12 @@ function initializeMaterialLibrary(workspace,api) {
     else stopThumbnails();
   }
   toggle.addEventListener('click',()=>setOpen(!open));
+  api.onMenu('menu:material-library', visible => {
+    if (panel.hidden === !visible) return;
+    panel.hidden = !visible;
+    if (visible && open) renderList();
+    else if (!visible) stopThumbnails();
+  });
   retryLibrary.addEventListener('click',loadLibrary);
   search.addEventListener('input', () => { searchExpansion.clear(); palettePages.clear(); renderList(); });
   add.addEventListener('click',()=>openEditor(null));

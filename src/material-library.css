@@ -11,6 +11,10 @@
   border-left: 1px solid var(--line);
 }
 .material-library.is-open { width: clamp(244px, 23vw, 330px); }
+.material-library[hidden] { display: none; }
+.workspace:has(.object-library.is-open:not([hidden])):has(.material-library.is-open:not(.object-library, [hidden])) > .material-library.is-open {
+  width: clamp(200px, 18vw, 270px);
+}
 .material-library [hidden], .material-editor [hidden] { display: none !important; }
 .material-library-header { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 3px; border-bottom: 1px solid var(--line); }
 .material-library.is-open .material-library-header { justify-content: space-between; padding: 12px 10px 12px 13px; }
@@ -38,6 +42,12 @@
 .material-row-name { font-size: 12px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .material-row-detail { font-size: 10px; line-height: 1.2; color: var(--muted); overflow-wrap: anywhere; }
 .material-list-empty { margin: 16px 6px; color: var(--muted); font-size: 12px; }
+.object-library-row {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) max-content; align-items: center;
+  gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line);
+}
+.object-library-row button { padding: 5px 8px; font-size: 11px; }
+.object-library-row .material-thumbnail { background: #263244; }
 .material-editor { width: min(570px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: hidden; }
 .material-editor[open] { display: flex; flex-direction: column; }
 .material-editor .modal-header { flex: none; }

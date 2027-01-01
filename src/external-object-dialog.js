@@ -5,11 +5,15 @@ import { convertLength, fixedLength } from './length-units.mjs';
 import { externalObjectError, identityRotation, minExternalObjectSize, scenePositionLimit } from './scene-object-data.mjs';
 import { externalMesh, parseExternalObject } from './external-object.js';
 import { fitCamera, resizeProjection } from './view-cameras.mjs';
+import { objectCategories } from './object-library-data.mjs';
 
 export function setupExternalObjectDialog(dialog) {
   const form = dialog.querySelector('form');
   const unit = form.elements.namedItem('unit'), scale = form.elements.namedItem('scale');
   const submit = form.querySelector('[type=submit]');
+  const libraryFields = form.querySelector('[data-object-library-fields]');
+  const { libraryName, libraryCategory } = form.elements;
+  for (const [id, label] of Object.entries(objectCategories)) libraryCategory.add(new Option(label, id));
   const canvas = dialog.querySelector('canvas'), preview = canvas.parentElement;
   const name = dialog.querySelector('[data-model-name]'), dimensions = dialog.querySelector('[data-model-size]');
   const controlsPanel = dialog.querySelector('[data-model-controls]');
@@ -21,7 +25,7 @@ export function setupExternalObjectDialog(dialog) {
   key.position.set(1, 3, 2);
   scene.add(key);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.001, 50);
-  let renderer, controls, mesh, model, sourceName, save;
+  let renderer, controls, mesh, model, sourceName, save, toLibrary, submitting = false;
 
   function report(error = '') {
     message.textContent = error;
@@ -73,7 +77,7 @@ export function setupExternalObjectDialog(dialog) {
     const size = readSize();
     const valid = size >= minExternalObjectSize && size <= scenePositionLimit;
     dimensions.textContent = valid ? formatSize(model.ratio.toArray().map(value => value * size)) : '—';
-    submit.disabled = !valid;
+    submit.disabled = !valid || submitting;
     report(valid ? '' : 'Ustaw skalę tak, aby największy wymiar był pomiędzy '
       + formatLength(minExternalObjectSize) + ' a ' + formatLength(scenePositionLimit) + '.');
   }
@@ -90,27 +94,47 @@ export function setupExternalObjectDialog(dialog) {
   }
 
   form.addEventListener('input', () => { if (model) update(); });
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!dialog.open || dialog.inert || !model || submit.disabled) return;
     const data = {
-      type: 'externalObject', name: sourceName, assetId: crypto.randomUUID().replaceAll('-', ''),
+      type: 'externalObject', name: toLibrary ? libraryName.value.trim() : sourceName, assetId: crypto.randomUUID().replaceAll('-', ''),
       size: readSize(), position: { x: 0, y: 0, z: 0 }, rotation: identityRotation(), hiddenParts: []
     };
-    const error = externalObjectError(data) || save(data, model.bytes, model.ratio);
-    if (error) report(error);
-    else dialog.close();
+    const invalid = externalObjectError(data);
+    if (invalid) {
+      report(invalid);
+      return;
+    }
+    submitting = true;
+    submit.disabled = true;
+    try {
+      const error = await save(data, model.bytes, model.ratio, toLibrary ? libraryCategory.value : undefined);
+      if (error) report(error);
+      else dialog.close();
+    } catch (error) {
+      report(error.message || 'Nie udało się zapisać modelu.');
+    } finally {
+      submitting = false;
+      if (dialog.open) submit.disabled = false;
+    }
   });
-  for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => dialog.close();
+  for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => { if (!submitting) dialog.close(); };
+  dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
   dialog.addEventListener('close', () => {
     if (!dialog.open) clear();
   });
 
-  return (source, onSave) => {
+  return (source, onSave, options = {}) => {
     clear();
     sourceName = source.name.replace(/[\x00-\x1f\x7f]/g, '').trim() || 'Obiekt';
     name.textContent = sourceName + ' · ' + source.format.toUpperCase();
     save = onSave;
+    toLibrary = options.library === true;
+    libraryFields.hidden = libraryName.disabled = libraryCategory.disabled = !toLibrary;
+    libraryName.value = sourceName.slice(0, 255);
+    if (toLibrary) libraryCategory.value = options.category ?? 'sinks';
+    dialog.querySelector('h2').textContent = submit.textContent = toLibrary ? 'Dodaj do biblioteki' : 'Wstaw obiekt';
     controlsPanel.hidden = true;
     submit.disabled = true;
     report();

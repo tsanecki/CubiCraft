@@ -100,7 +100,8 @@ function createWindow() {
   });
   mainWindow.webContents.on('did-finish-load', () => {
     const menu = Menu.getApplicationMenu();
-    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray'], ['front-openings', 'menu:front-openings']]) {
+    for (const [id, channel] of [['show-unbanded', 'menu:unbanded'], ['walls-xray', 'menu:walls-xray'], ['front-openings', 'menu:front-openings'],
+      ['show-material-library', 'menu:material-library'], ['show-object-library', 'menu:object-library']]) {
       const item = menu?.getMenuItemById(id);
       if (item) mainWindow.webContents.send(channel, item.checked);
     }
@@ -172,6 +173,13 @@ const materialRoot = () => path.join(app.getPath('userData'), 'material-library'
 handleProjectCommand('materials:list', () => materialStore.listMaterials(materialRoot()));
 handleProjectCommand('materials:save', (_window, _session, record) => materialStore.saveMaterial(materialRoot(), record));
 handleProjectCommand('materials:catalog-image', (_window, _session, id) => materialStore.catalogImage(materialRoot(), id));
+const objectStore = require('./object-library-store.cjs');
+const objectRoot = () => path.join(app.getPath('userData'), 'object-library');
+handleProjectCommand('library-objects:list', () => objectStore.listObjects(objectRoot()));
+handleProjectCommand('library-objects:read', (_window, _session, id) => objectStore.readObject(objectRoot(), id));
+handleProjectCommand('library-objects:save', (_window, _session, metadata, bytes) => objectStore.saveObject(objectRoot(), metadata, bytes));
+handleProjectCommand('library-objects:thumbnail', (_window, _session, id) => objectStore.readThumbnail(objectRoot(), id));
+handleProjectCommand('library-objects:save-thumbnail', (_window, _session, id, image) => objectStore.saveThumbnail(objectRoot(), id, image));
 
 async function showFileError(window, message, error) {
   if (window.isDestroyed()) return;
@@ -420,6 +428,13 @@ function buildMenu() {
       { label: 'Wsadź obiekt', click: () => sendToRenderer('menu:fit-object') }
     ] },
     { label: 'Widok', submenu: [
+      { label: 'Biblioteka materiałów', type: 'checkbox', id: 'show-material-library',
+        checked: previous?.getMenuItemById('show-material-library')?.checked ?? true,
+        click: item => sendToRenderer('menu:material-library', item.checked) },
+      { label: 'Biblioteka obiektów', type: 'checkbox', id: 'show-object-library',
+        checked: previous?.getMenuItemById('show-object-library')?.checked ?? true,
+        click: item => sendToRenderer('menu:object-library', item.checked) },
+      { type: 'separator' },
       { label: 'Pokaż nieoklejone brzegi', type: 'checkbox', id: 'show-unbanded', checked: previous?.getMenuItemById('show-unbanded')?.checked ?? false,
         click: item => {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:unbanded', item.checked);
