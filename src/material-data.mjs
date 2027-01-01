@@ -10,6 +10,13 @@ export const maxMaterialRecords = 500;
 export const maxLibraryBytes = 128 * 1024 * 1024;
 export const maxRecordBytes = Math.ceil(maxImageBytes * 4 / 3) + 8192;
 export const materialIdPattern = /^[a-z0-9][a-z0-9-]{0,79}$/;
+export const materialOptics = Object.freeze({
+  roughness: [0, 1],
+  metalness: [0, 1],
+  specularIntensity: [0, 1],
+  transmission: [0, 1],
+  ior: [1, 2.3]
+});
 const hex = /^#[0-9a-f]{6}$/i;
 const asset = (code, imagePath, color, file = 'original.png') => Object.freeze({
   url: `https://cdn.egger.com/img/pim/${imagePath}/${file}`,
@@ -231,12 +238,15 @@ export function defaultMaterials() {
     ].map(([id,name,color]) => solid(`solid-${id}`,name,color)),
     ...Object.entries(ralColors).map(([code, color]) => solid('ral-' + code, 'RAL ' + code, color, 0, 'ral')),
     ...Object.entries(ncsColors).map(([code, color]) => solid('ncs-s-' + code.toLowerCase(), 'NCS S ' + code, color, 0, 'ncs')),
-    solid('other-steel','Metal – stal','#a5abb2',0,'other'),
-    solid('other-aluminium','Metal – aluminium','#c6cbd0',0,'other'),
-    solid('other-brass','Metal – mosiądz','#c3a267',0,'other'),
-    solid('other-glass','Szkło bezbarwne','#e2f5f7',85,'other'),
-    solid('other-smoked-glass','Szkło dymione','#565c65',55,'other'),
-    solid('other-mirror','Lustro (podgląd koloru)','#c7d0d9',0,'other')
+    { ...solid('other-steel','Metal – stal','#b6bac0',0,'other'), roughness: 0.3, metalness: 1 },
+    { ...solid('other-aluminium','Metal – aluminium','#dfe1e3',0,'other'), roughness: 0.25, metalness: 1 },
+    { ...solid('other-brass','Metal – mosiądz','#d4b273',0,'other'), roughness: 0.22, metalness: 1 },
+    { ...solid('other-chrome','Metal – chrom','#d8dce2',0,'other'), roughness: 0.06, metalness: 1 },
+    { ...solid('other-glass','Szkło bezbarwne','#f5faf8',85,'other'),
+      roughness: 0.02, metalness: 0, specularIntensity: 1, transmission: 1, ior: 1.5 },
+    { ...solid('other-smoked-glass','Szkło dymione','#ada9a4',55,'other'),
+      roughness: 0.04, metalness: 0, specularIntensity: 1, transmission: 1, ior: 1.5 },
+    { ...solid('other-mirror','Lustro','#f8f9fa',0,'other'), roughness: 0.01, metalness: 1 }
   ];
 }
 export function newMaterial(id) { return solid(id, 'Nowy materiał', '#ffffff'); }
@@ -275,9 +285,11 @@ const exact = (obj,keys) => obj && typeof obj === 'object' && !Array.isArray(obj
   && Object.keys(obj).length === keys.length && keys.every(k=>Object.hasOwn(obj,k));
 export function validMaterial(record) {
   const fields = ['id','name','category','color','transparency','texture'];
-  if (record && Object.hasOwn(record, 'roughness')) {
-    if (!Number.isFinite(record.roughness) || record.roughness < 0 || record.roughness > 1) return false;
-    fields.push('roughness');
+  for (const [name, [min, max]] of Object.entries(materialOptics)) {
+    if (!record || !Object.hasOwn(record, name)) continue;
+    const value = record[name];
+    if (!Number.isFinite(value) || value < min || value > max) return false;
+    fields.push(name);
   }
   if (!exact(record, fields)
     || typeof record.id !== 'string' || !materialIdPattern.test(record.id)

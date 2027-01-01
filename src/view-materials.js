@@ -92,24 +92,46 @@ function texturedGeometry(mesh, surface) {
   return geometryFor(mesh.geometry, 'uv', () => mappedGeometry(mesh.geometry, mesh.userData.sceneNode?.wallAlong));
 }
 
-function finish(mesh, textured, surface, opaque, wallsXray) {
+function finish(mesh, textured, surface, opaque, wallsXray, photo = false) {
   const wall = Boolean(mesh.userData.sceneNode?.wallId);
   const xray = wall && wallsXray;
-  const material = materialFor(mesh.material, mesh.id + ':' + textured + ':' + opaque + ':' + xray, () => mesh.material.clone());
+  const source = mesh.material;
+  const optics = photo ? surface : null;
+  const physical = source.isMeshStandardMaterial && (optics?.specularIntensity !== undefined
+    || optics?.ior !== undefined || optics?.transmission !== undefined);
+  const key = [mesh.id, textured, opaque, xray, photo, physical].join(':');
+  const material = materialFor(source, key, () => {
+    if (!physical || source.isMeshPhysicalMaterial) return source.clone();
+    const upgraded = new THREE.MeshPhysicalMaterial();
+    const defines = upgraded.defines;
+    THREE.MeshStandardMaterial.prototype.copy.call(upgraded, source);
+    upgraded.defines = defines;
+    return upgraded;
+  });
   const map = surface?.map ?? null;
   if (material.map !== map) {
     material.map = map;
     material.needsUpdate = true;
   }
-  const vertexColors = !surface && mesh.material.vertexColors;
+  const vertexColors = !surface && source.vertexColors;
   if (material.vertexColors !== vertexColors) {
     material.vertexColors = vertexColors;
     material.needsUpdate = true;
   }
-  material.color.copy(surface?.color ?? mesh.material.color);
-  if (material.isMeshStandardMaterial) material.roughness = surface?.roughness ?? mesh.material.roughness;
-  material.opacity = surface?.opacity ?? (wall || (opaque && !mesh.userData.glazing && !mesh.userData.customFrontGlass) ? 1 : mesh.material.opacity);
-  if (xray) material.opacity = Math.min(material.opacity, mesh.material.opacity);
+  material.color.copy(surface?.color ?? source.color);
+  if (material.isMeshStandardMaterial) {
+    material.roughness = surface?.roughness ?? source.roughness;
+    material.metalness = optics?.metalness ?? source.metalness;
+  }
+  if (material.isMeshPhysicalMaterial) {
+    material.specularIntensity = optics?.specularIntensity ?? source.specularIntensity ?? 1;
+    material.transmission = optics?.transmission ?? source.transmission ?? 0;
+    material.ior = optics?.ior ?? source.ior ?? 1.5;
+  }
+  material.opacity = surface?.opacity ?? (wall || (opaque && !mesh.userData.glazing && !mesh.userData.customFrontGlass) ? 1 : source.opacity);
+  // Transmission carries light through the entire surface, without alpha gaps.
+  if (optics?.transmission > 0) material.opacity = 1;
+  if (xray) material.opacity = Math.min(material.opacity, source.opacity);
   material.transparent = material.opacity < 1;
   material.depthWrite = !material.transparent;
   return material;
@@ -175,7 +197,7 @@ export function displayScene(source, view, room, lookup = viewFinish) {
     const showTexture = textured || Boolean(wall && id);
     const surface = id || slot ? lookup(slot, id, showTexture) : null;
     const geometry = texturedGeometry(object, surface);
-    const material = wire ? depth : finish(object, showTexture, surface, plan || photo, view.wallsXray ?? true);
+    const material = wire ? depth : finish(object, showTexture, surface, plan || photo, view.wallsXray ?? true, photo);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(object.matrixWorld);

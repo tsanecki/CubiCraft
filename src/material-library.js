@@ -1,7 +1,7 @@
 import { displayLength, formatLength, formatSize, readLength, syncLengthFields } from './display-units.js';
 import { beginMaterialDrag, endMaterialDrag } from './material-drop.mjs';
 import { setupViewLibrary } from './view-library.js';
-import { materialGroups, catalogAssets, builtinTextures, woodTextures, defaultTextureScale, filterMaterials, imageDataInfo,
+import { materialGroups, materialOptics, catalogAssets, builtinTextures, woodTextures, defaultTextureScale, filterMaterials, imageDataInfo,
   maxImageBytes, newMaterial, validMaterial, validPixelSize } from './material-data.mjs';
 import { paintMaterial } from './material-preview.js';
 
@@ -77,6 +77,18 @@ function initializeMaterialLibrary(workspace,api) {
     </div>
     <p class="modal-intro material-note">0% = nieprzezroczysty, 100% = całkowicie przezroczysty. Przy teksturze kolor jest jej barwą mnożącą; biały nie zmienia skanu.</p>
     <fieldset class="material-texture-fields">
+      <legend>Właściwości powierzchni</legend>
+      <div class="cabinet-fields material-fields">
+        <label>Szorstkość (%)<input name="roughness" type="number" min="0" max="100" step="any"></label>
+        <label>Metaliczność (%)<input name="metalness" type="number" min="0" max="100" step="any"></label>
+        <label>Siła odbić na niemetalach (%)<input name="specularIntensity" type="number" min="0" max="100" step="any"></label>
+        <label>Przepuszczanie światła (%)<input name="transmission" type="number" min="0" max="100" step="any"></label>
+        <label>Współczynnik załamania (IOR)<input name="ior" type="number" min="1" max="2.3" step="any"></label>
+      </div>
+      <p class="modal-intro material-note">Szorstkość 0% daje ostre odbicia, a 100% odpowiada matowej powierzchni.
+        Puste pola używają ustawień powierzchni obiektu. W fotorealistyce przepuszczanie światła zastępuje zwykłą przezroczystość.</p>
+    </fieldset>
+    <fieldset class="material-texture-fields">
       <legend>Tekstura</legend>
       <label>Wgraj grafikę (PNG, JPEG, WebP)<input name="image" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></label>
       <div class="material-texture-actions">
@@ -105,6 +117,7 @@ function initializeMaterialLibrary(workspace,api) {
   document.body.append(editor);
   syncLengthFields(editor);
   const form=editor.querySelector('form'), field=name=>form.elements.namedItem(name);
+  const opticsFields = Object.keys(materialOptics).map(name => [name, field(name), name === 'ior' ? 1 : 100]);
   for(const [id,label] of Object.entries(materialGroups)) field('category').add(new Option(label,id));
   const toggle=panel.querySelector('.material-library-toggle'), heading=panel.querySelector('h2');
   const vertical=panel.querySelector('.material-library-vertical'), content=panel.querySelector('.material-library-content');
@@ -117,6 +130,8 @@ function initializeMaterialLibrary(workspace,api) {
   const preview=editor.querySelector('canvas');
   let records=null, open=false, loading=null, observer=null, state=null;
   let listVersion=0;
+  const categoryExpansion = new Map(), searchExpansion = new Map();
+  const activeExpansion = () => search.value.trim() ? searchExpansion : categoryExpansion;
   const palettePages = new Map();
   const palettePageSize = 100;
   const catalogImages=new Map(), localImages=new WeakMap();
@@ -147,76 +162,73 @@ function initializeMaterialLibrary(workspace,api) {
   }
   const updateFinishes = setupViewLibrary(panel.querySelector('.view-finishes'), loadLibrary, imageFor);
   function stopThumbnails() { observer?.disconnect(); observer=null; listVersion++; }
+  function appendGroupItems(section, group, trackThumbnail, version) {
+    const paged = group.id === 'ral' || group.id === 'ncs';
+    const pageCount = paged ? Math.ceil(group.items.length / palettePageSize) : 1;
+    const page = Math.min(palettePages.get(group.id) ?? 0, pageCount - 1);
+    function pagination() {
+      const nav = element('div', 'material-pagination');
+      const stepButton = (label, step) => {
+        const button = element('button', 'outline-button', label);
+        button.type = 'button';
+        button.disabled = page + step < 0 || page + step >= pageCount;
+        button.onclick = () => {
+          palettePages.set(group.id, page + step);
+          renderList();
+          const current = list.querySelector(`[data-material-group="${group.id}"]`);
+          current?.scrollIntoView({ block: 'start' });
+          current?.querySelector('.material-pagination button:not(:disabled)')?.focus({ preventScroll: true });
+        };
+        return button;
+      };
+      nav.append(stepButton('Poprzednie', -1), element('span', '', `${page + 1} / ${pageCount}`),
+        stepButton('Następne', 1));
+      return nav;
+    }
+    if (pageCount > 1) section.append(pagination());
+    const shown = paged ? group.items.slice(page * palettePageSize, (page + 1) * palettePageSize) : group.items;
+    for(const record of shown) {
+      const row=element('div','material-row');
+      const thumbnail=element('canvas','material-thumbnail'); thumbnail.width=96; thumbnail.height=72;
+      thumbnail.setAttribute('aria-hidden','true'); paintMaterial(thumbnail,record,null);
+      const description=element('div','material-row-description');
+      const name=element('span','material-row-name',record.name);
+      const detail=element('span','material-row-detail',record.texture?.source==='egger'?'Skan EGGER · ładowanie':record.texture?textureLabel(record.texture):record.transparency?`Przezroczystość ${record.transparency}%`:'Kolor jednolity');
+      description.append(name,detail);
+      const edit=element('button','material-icon'); edit.type='button'; edit.innerHTML=pencil;
+      edit.title=`Edytuj: ${record.name}`;
+      edit.setAttribute('aria-label',`Edytuj: ${record.name}`); edit.dataset.materialId=record.id;
+      edit.addEventListener('click',()=>openEditor(record));
+      row.draggable = true;
+      row.title = 'Przeciągnij na element w widoku lub na obiekt w inspektorze';
+      row.addEventListener('dragstart', event => {
+        beginMaterialDrag(event, record.id);
+      });
+      row.addEventListener('dragend', endMaterialDrag);
+      row.append(thumbnail,description,edit); section.append(row);
+      if(record.texture) trackThumbnail(row,async()=>{
+        try {
+          const image=await imageFor(record.texture);
+          if(version!==listVersion||!row.isConnected) return;
+          paintMaterial(thumbnail,record,image);
+          detail.textContent=record.texture.source==='egger'?'Skan EGGER':`${textureLabel(record.texture)}${record.transparency?` · ${record.transparency}% przezr.`:''}`;
+        } catch {
+          if(version!==listVersion||!row.isConnected) return;
+          detail.textContent=record.texture.source==='egger'?'Skan niedostępny · kolor poglądowy':'Nie można odczytać tekstury';
+        }
+      });
+    }
+    if (pageCount > 1) section.append(pagination());
+  }
   function renderList() {
     stopThumbnails();
     if(!records||!open) return;
     const version=listVersion, jobs=new Map(), groups=filterMaterials(records,search.value);
+    const expansion = activeExpansion(), searching = expansion === searchExpansion;
     list.replaceChildren();
     status.textContent=`${groups.reduce((sum,g)=>sum+g.items.length,0)} / ${records.length} materiałów`;
     if(!groups.length) list.append(element('p','material-list-empty','Nie znaleziono materiałów.'));
-    for(const group of groups) {
-      const section=element('section','material-group');
-      const paged = group.id === 'ral' || group.id === 'ncs';
-      const pageCount = paged ? Math.ceil(group.items.length / palettePageSize) : 1;
-      const page = Math.min(palettePages.get(group.id) ?? 0, pageCount - 1);
-      const title=element('h3','material-group-title',paged ? `${group.label} (${group.items.length})` : group.label);
-      section.dataset.materialGroup = group.id;
-      section.append(title);
-      function pagination() {
-        const nav = element('div', 'material-pagination');
-        const stepButton = (label, step) => {
-          const button = element('button', 'outline-button', label);
-          button.type = 'button';
-          button.disabled = page + step < 0 || page + step >= pageCount;
-          button.onclick = () => {
-            palettePages.set(group.id, page + step);
-            renderList();
-            const current = list.querySelector(`[data-material-group="${group.id}"]`);
-            current?.scrollIntoView({ block: 'start' });
-            current?.querySelector('.material-pagination button:not(:disabled)')?.focus({ preventScroll: true });
-          };
-          return button;
-        };
-        nav.append(stepButton('Poprzednie', -1), element('span', '', `${page + 1} / ${pageCount}`),
-          stepButton('Następne', 1));
-        return nav;
-      }
-      if (pageCount > 1) section.append(pagination());
-      const shown = paged ? group.items.slice(page * palettePageSize, (page + 1) * palettePageSize) : group.items;
-      for(const record of shown) {
-        const row=element('div','material-row');
-        const thumbnail=element('canvas','material-thumbnail'); thumbnail.width=96; thumbnail.height=72;
-        thumbnail.setAttribute('aria-hidden','true'); paintMaterial(thumbnail,record,null);
-        const description=element('div','material-row-description');
-        const name=element('span','material-row-name',record.name);
-        const detail=element('span','material-row-detail',record.texture?.source==='egger'?'Skan EGGER · ładowanie':record.texture?textureLabel(record.texture):record.transparency?`Przezroczystość ${record.transparency}%`:'Kolor jednolity');
-        description.append(name,detail);
-        const edit=element('button','material-icon'); edit.type='button'; edit.innerHTML=pencil;
-        edit.title=`Edytuj: ${record.name}`;
-        edit.setAttribute('aria-label',`Edytuj: ${record.name}`); edit.dataset.materialId=record.id;
-        edit.addEventListener('click',()=>openEditor(record));
-        row.draggable = true;
-        row.title = 'Przeciągnij na element w widoku lub na obiekt w inspektorze';
-        row.addEventListener('dragstart', event => {
-          beginMaterialDrag(event, record.id);
-        });
-        row.addEventListener('dragend', endMaterialDrag);
-        row.append(thumbnail,description,edit); section.append(row);
-        if(record.texture) jobs.set(row,async()=>{
-          try {
-            const image=await imageFor(record.texture);
-            if(version!==listVersion||!row.isConnected) return;
-            paintMaterial(thumbnail,record,image);
-            detail.textContent=record.texture.source==='egger'?'Skan EGGER':`${textureLabel(record.texture)}${record.transparency?` · ${record.transparency}% przezr.`:''}`;
-          } catch {
-            if(version!==listVersion||!row.isConnected) return;
-            detail.textContent=record.texture.source==='egger'?'Skan niedostępny · kolor poglądowy':'Nie można odczytać tekstury';
-          }
-        });
-      }
-      if (pageCount > 1) section.append(pagination());
-      list.append(section);
-    }
+
     // Download and decode only rows in/near the scrolling viewport.
     if(typeof IntersectionObserver==='function') {
       observer=new IntersectionObserver(entries=>{
@@ -225,8 +237,35 @@ function initializeMaterialLibrary(workspace,api) {
           const job=jobs.get(entry.target); jobs.delete(entry.target); observer?.unobserve(entry.target); job();
         }
       },{root:list,rootMargin:'100px'});
-      for(const row of jobs.keys()) observer.observe(row);
-    } else for(const job of jobs.values()) job();
+    }
+    function trackThumbnail(row, job) {
+      if (!observer) {
+        job();
+        return;
+      }
+      jobs.set(row, job);
+      observer.observe(row);
+    }
+    for (const group of groups) {
+      const section = element('details', 'material-group');
+      const paged = group.id === 'ral' || group.id === 'ncs';
+      section.dataset.materialGroup = group.id;
+      section.open = expansion.get(group.id) ?? searching;
+      section.append(element('summary', 'material-group-title', paged ? `${group.label} (${group.items.length})` : group.label));
+      list.append(section);
+      let populated = false;
+      function populate() {
+        if (populated || !section.open) return;
+        populated = true;
+        appendGroupItems(section, group, trackThumbnail, version);
+      }
+      section.addEventListener('toggle', () => {
+        if (version !== listVersion) return;
+        expansion.set(group.id, section.open);
+        populate();
+      });
+      populate();
+    }
   }
   async function loadLibrary() {
     if(records||loading) return loading;
@@ -254,16 +293,17 @@ function initializeMaterialLibrary(workspace,api) {
   }
   toggle.addEventListener('click',()=>setOpen(!open));
   retryLibrary.addEventListener('click',loadLibrary);
-  search.addEventListener('input', () => { palettePages.clear(); renderList(); });
+  search.addEventListener('input', () => { searchExpansion.clear(); palettePages.clear(); renderList(); });
   add.addEventListener('click',()=>openEditor(null));
 
   function showError(message) { error.textContent=message||''; error.hidden=!message; }
   const numberOrNull=name=>field(name).value===''?null:readLength(field(name), 'mm');
   function draft() {
     const texture=state.texture?{...state.texture,widthMm:numberOrNull('widthMm'),heightMm:numberOrNull('heightMm')}:null;
+    const optics = Object.fromEntries(opticsFields.filter(([, input]) => input.value !== '')
+      .map(([name, input, scale]) => [name, input.valueAsNumber / scale]));
     return { id:state.id,name:field('name').value.trim(),category:field('category').value,
-      color:field('color').value.toLowerCase(),transparency:field('transparency').valueAsNumber,texture,
-      ...(state.roughness !== undefined && { roughness: state.roughness }) };
+      color:field('color').value.toLowerCase(),transparency:field('transparency').valueAsNumber,texture,...optics };
   }
   function setScale(scale) {
     field('widthMm').value=displayLength(scale?.widthMm??'', 'mm');
@@ -279,6 +319,7 @@ function initializeMaterialLibrary(workspace,api) {
     retryTexture.hidden=t?.source!=='egger'; retryTexture.disabled=state.imageLoading||state.uploading||state.saving;
     submit.disabled=state.uploading||state.saving;
     for(const name of ['name','category','color','transparency']) field(name).disabled=state.saving;
+    for (const [, input] of opticsFields) input.disabled = state.saving;
     for(const button of editor.querySelectorAll('[data-cancel]')) button.disabled=state.saving;
     field('image').disabled=state.uploading||state.saving;
     const label=t?.source==='egger'?'Skan EGGER':t?.fileName ?? textureLabel(t);
@@ -306,7 +347,7 @@ function initializeMaterialLibrary(workspace,api) {
     if(!records||editor.open||document.querySelector('dialog[open]')) return;
     const newId=()=> 'custom-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     const initial=record??newMaterial(newId());
-    state={id:initial.id,texture:initial.texture,roughness:initial.roughness,image:null,imageLoading:false,imageError:'',uploading:false,saving:false,request:0};
+    state={id:initial.id,texture:initial.texture,image:null,imageLoading:false,imageError:'',uploading:false,saving:false,request:0};
     form.reset(); showError('');
     const previewLabel = 'Podgląd ' + formatSize([600, 400], 'mm');
     preview.setAttribute('aria-label', previewLabel);
@@ -316,6 +357,9 @@ function initializeMaterialLibrary(workspace,api) {
     editor.querySelector('h2').textContent=record?'Edytuj materiał':'Nowy materiał';
     field('name').value=initial.name; field('category').value=initial.category;
     field('color').value=initial.color; field('transparency').value=initial.transparency;
+    for (const [name, input, scale] of opticsFields) {
+      input.value = initial[name] === undefined ? '' : Number((initial[name] * scale).toPrecision(15));
+    }
     setScale(initial.texture);
     editor.showModal(); refreshEditor();
     if(state.texture) loadEditorImage(state);
@@ -364,6 +408,7 @@ function initializeMaterialLibrary(workspace,api) {
       if(index===-1) records.push(record); else records[index]=record;
       if(record.texture?.source==='file'&&current.image) localImages.set(record.texture,Promise.resolve(current.image));
       updateFinishes(records);
+      activeExpansion().set(record.category, true);
       current.saving=false; editor.close(); renderList();
       [...list.querySelectorAll('[data-material-id]')].find(button=>button.dataset.materialId===record.id)?.focus();
     } catch(err) {

@@ -70,6 +70,33 @@ test('zapis odrzuca zafalszowana grafike i nieprawidlowy identyfikator',()=>with
   await assert.rejects(store.saveMaterial(root,{...record,id:'../bad'}));
   assert.equal((await store.listMaterials(root)).length, defaultCount);
 }));
+test('parametry powierzchni są opcjonalne, walidowane i zapisywane', () => withStore(async root => {
+  const legacy = newMaterial('custom-legacy');
+  const record = { ...newMaterial('custom-optics'), roughness: 0, metalness: 0.2,
+    specularIntensity: 0, transmission: 1, ior: 1.52 };
+  await store.saveMaterial(root, legacy);
+  await store.saveMaterial(root, record);
+  const library = new Map((await store.listMaterials(root)).map(item => [item.id, item]));
+  assert.deepEqual(library.get(legacy.id), legacy);
+  assert.deepEqual(library.get(record.id), record);
+  assert.equal(validMaterial({ ...record, metalness: -0.1 }), false);
+  assert.equal(validMaterial({ ...record, specularIntensity: '0' }), false);
+  assert.equal(validMaterial({ ...record, transmission: 1.1 }), false);
+  assert.equal(validMaterial({ ...record, ior: 0.9 }), false);
+  assert.equal(validMaterial({ ...record, ior: 2.4 }), false);
+
+  const mirror = library.get('other-mirror'), chrome = library.get('other-chrome');
+  assert.equal(mirror.metalness, 1);
+  assert.ok(mirror.roughness < chrome.roughness && chrome.roughness < library.get('other-brass').roughness);
+  for (const id of ['other-chrome', 'other-brass', 'other-steel', 'other-aluminium']) {
+    assert.equal(library.get(id).metalness, 1);
+  }
+  for (const id of ['other-glass', 'other-smoked-glass']) {
+    assert.equal(library.get(id).transmission, 1);
+    assert.equal(library.get(id).metalness, 0);
+    assert.equal(library.get(id).ior, 1.5);
+  }
+}));
 test('pobieranie z katalogu ograniczone do znanych adresow, cache dziala offline',()=>withStore(async root=>{
   let requests=0;
   const fetch=async(url,options)=>{requests++; assert.equal(url,catalogAssets.h1180.url); assert.equal(options.redirect,'error');

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { materialOpacity, resolvedTextureScale, textureFallback, wallMaterial } from './material-data.mjs';
+import { materialOpacity, materialOptics, resolvedTextureScale, textureFallback, wallMaterial } from './material-data.mjs';
 
 const slots = {
   body: ['Korpusy', 'boards-h1180'], front: ['Fronty', 'boards-u702'],
@@ -40,12 +40,13 @@ export function viewFinish(slot, assigned, textured = true) {
 export function previewFinish(record, image) {
   const color = new THREE.Color(record.color);
   const opacity = materialOpacity(record.transparency);
-  const roughness = record.roughness === undefined ? {} : { roughness: record.roughness };
+  const optics = Object.fromEntries(Object.keys(materialOptics)
+    .filter(name => record[name] !== undefined).map(name => [name, record[name]]));
   const spec = record.texture;
   if (!image || !spec) {
     const fallback = textureFallback(spec);
     if (fallback) color.multiply(new THREE.Color(fallback));
-    return { color, opacity, map: null, ...roughness };
+    return { color, opacity, map: null, ...optics };
   }
   const scale = resolvedTextureScale(spec, image.naturalWidth, image.naturalHeight);
   const ratio = 2048 / Math.max(image.naturalWidth, image.naturalHeight);
@@ -62,7 +63,7 @@ export function previewFinish(record, image) {
   // Geometry UVs are in centimetres, library periods are in millimetres.
   map.repeat.set(10 / scale.widthMm, 10 / scale.heightMm);
   map.needsUpdate = true;
-  return { color, opacity, map, ...roughness };
+  return { color, opacity, map, ...optics };
 }
 
 export function setupViewLibrary(container, loadLibrary, imageFor) {

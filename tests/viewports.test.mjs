@@ -210,3 +210,46 @@ test('REHAU board finish changes render roughness without modifying the source m
     disposeCabinet(cabinet);
   }
 });
+
+test('photo finish passes metallic reflection and glass transmission to the renderer', () => {
+  const scene = new THREE.Scene();
+  const stock = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.15, side: THREE.DoubleSide });
+  const object = new THREE.Mesh(new THREE.BoxGeometry(), stock);
+  object.userData.materialId = 'assigned';
+  scene.add(object);
+  const materials = defaultMaterials();
+  const finish = id => previewFinish(materials.find(record => record.id === id), null);
+  const display = (surface, detail = 'photo') =>
+    displayScene(scene, { type: 'orbit', detail }, null, () => surface).objects[0].mesh.material;
+  const glass = finish('other-smoked-glass');
+  try {
+    const reflected = display(finish('other-mirror'));
+    assert.equal(reflected.metalness, 1);
+    assert.equal(reflected.roughness, 0.01);
+    assert.equal(reflected.opacity, 1);
+
+    const clear = display({ ...glass, specularIntensity: 0.45, ior: 1.6 });
+    assert.ok(clear.isMeshPhysicalMaterial);
+    assert.equal(clear.side, stock.side);
+    assert.equal(clear.transmission, 1);
+    assert.equal(clear.specularIntensity, 0.45);
+    assert.equal(clear.ior, 1.6);
+    assert.equal(clear.metalness, 0);
+    assert.equal(clear.opacity, 1);
+    assert.equal(clear.transparent, false);
+
+    const raster = display(glass, 'texture');
+    assert.equal(raster.opacity, glass.opacity);
+    assert.equal(raster.transparent, true);
+    assert.equal(raster.metalness, stock.metalness);
+    assert.equal(display({ ...glass, transmission: 0 }).opacity, glass.opacity);
+    const legacy = display({ color: new THREE.Color('white'), opacity: 1 });
+    assert.equal(legacy.roughness, stock.roughness);
+    assert.equal(legacy.metalness, stock.metalness);
+    assert.equal(stock.metalness, 0.15);
+    assert.equal(stock.opacity, 1);
+  } finally {
+    object.geometry.dispose();
+    stock.dispose();
+  }
+});
