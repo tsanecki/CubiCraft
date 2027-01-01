@@ -38,9 +38,21 @@
     </header>
     <main class="workspace">
       <nav class="tool-palette" aria-label="Narzędzia sceny">
-        <button id="selectTool" type="button" class="scene-tool" aria-pressed="true" aria-label="Zaznacz" title="Zaznacz (V)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l15 11-7 1-3 6-5-18Z"/></svg>
-        </button>
+        <div class="select-tool-group">
+          <button id="selectTool" type="button" class="scene-tool" aria-pressed="true" aria-label="Wybór obiektów" title="Wybór obiektów (V)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l15 11-7 1-3 6-5-18Z"/></svg>
+          </button>
+          <button id="selectToolVariants" type="button" class="scene-tool select-tool-variants" aria-expanded="false"
+            aria-controls="selectToolOptions" aria-label="Warianty wyboru" title="Warianty wyboru">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
+          </button>
+          <div id="selectToolOptions" class="select-tool-options" role="group" aria-label="Warianty wyboru" hidden>
+            <button id="selectPartTool" type="button" class="scene-tool" aria-pressed="false"
+              aria-label="Wybór indywidualny" title="Wybór indywidualny (I)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13V4h9v9H4Zm10-2 7 6-4 1-2 3-1-10Z"/></svg>
+            </button>
+          </div>
+        </div>
         <button id="moveTool" type="button" class="scene-tool" aria-pressed="false" aria-label="Przesuwaj" title="Przesuwaj (G)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
         </button>
@@ -75,6 +87,7 @@
           <span id="dimensionHint" class="hidden" role="status"></span>
           <span id="plinthPickHint" class="hidden" role="status"></span>
           <span id="fitObjectHint" class="hidden" role="status"></span>
+          <span id="selectPartHint" class="hidden">Kliknij podświetlony element, aby wskazać go w inspektorze.</span>
           <span id="moveHint" class="hidden">Przesuwanie: przeciągnij narożnik. Alt · bez przyciągania.</span>
           <span id="rotateHint" class="hidden">Obrót: wybierz obiekt, przeciągnij pierścień X / Y / Z. Shift · skok co 45°.</span>
         </div>
@@ -642,8 +655,12 @@
         <label><input type="checkbox" name="rotateGrain"> Obróć usłojenie o 90°</label>
         <fieldset class="board-machining">
           <legend>Obróbka</legend>
+          <div class="board-machining-tools" role="group" aria-label="Rodzaj obróbki">
+            <button type="button" class="outline-button" data-machining-manual aria-pressed="true">Manualne</button>
+            <button type="button" class="outline-button" data-machining-auto aria-pressed="false">Automatyczne</button>
+          </div>
           <div class="board-machining-tools">
-            <label>Strona płyty<select data-machining-face><option value="A">A · góra</option><option value="B">B · spód</option></select></label>
+            <label>Strona płyty<select data-machining-face><option value="A">A · góra</option><option value="B">B · spód</option><option value="X0">Czoło X = 0</option><option value="X1">Czoło X = L</option><option value="Z0">Czoło Z = 0</option><option value="Z1">Czoło Z = W</option></select></label>
             <button type="button" class="outline-button" data-add-cut>+ Wycięcie</button>
             <button type="button" class="outline-button" data-add-groove>+ Rowek</button>
           </div>
@@ -657,8 +674,15 @@
             <g data-machining-targets clip-path="url(#boardMachiningStock)"></g>
             <g data-machining-draft></g>
             <circle data-machining-origin r="4" fill="#70f5d0" pointer-events="none"/>
+            <g data-machining-dimensions aria-hidden="true"></g>
           </svg>
-          <p class="panel-note" data-machining-hint></p>
+          <div class="machining-navigation" role="group" aria-label="Nawigacja po podglądzie płyty">
+            <button type="button" class="outline-button" data-machining-zoom-out aria-label="Pomniejsz" title="Pomniejsz">−</button>
+            <button type="button" class="outline-button" data-machining-zoom-in aria-label="Powiększ" title="Powiększ">+</button>
+            <button type="button" class="outline-button" data-machining-fit>Cała płyta</button>
+            <span class="panel-note">Kółko · zoom. Przeciągnij · przesuń.</span>
+          </div>
+          <p class="panel-note" data-machining-hint role="status"></p>
           <ul class="board-machining-list" data-machining-list aria-label="Obróbki na wybranej stronie"></ul>
           <fieldset data-machining-edit hidden>
             <legend data-machining-title>Wycięcie</legend>

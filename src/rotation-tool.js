@@ -39,6 +39,7 @@ const visible = item => {
 };
 
 export function setupRotationTool({ scene, camera, canvas, controls, selectButton, moveButton, rotateButton,
+  selectVariants, selectOptions, selectPartButton, selectPartHint,
   dimensionButton, freeDimensionButton, angleDimensionButton, seriesDimensionButton, dimensionOptions, dimensions,
   hint, moveHint, panel, layer, snapButtons, getItems, getRoom, canSwitch, onChange, onRedraw }) {
   const transform = new TransformControls(camera, canvas);
@@ -65,6 +66,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   const subtools = [[freeDimensionButton, 'dimension-free'], [angleDimensionButton, 'dimension-angle'],
     [seriesDimensionButton, 'dimension-series']];
   const measuring = () => Boolean(dimensionModes[mode]);
+  const selecting = () => mode === 'select' || mode === 'select-part';
   const raycaster = new THREE.Raycaster();
   const snap = held => transform.setRotationSnap(held ? Math.PI/4 : null);
   const pointer = event => {
@@ -103,8 +105,11 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (transform.object !== selected.group) transform.attach(selected.group);
       transform.enabled = true;
     } else { transform.detach(); transform.enabled = false; }
-    for (const [button,value] of [[selectButton,'select'],[moveButton,'move'],[rotateButton,'rotate'],...subtools])
+    for (const [button,value] of [[selectPartButton,'select-part'],[moveButton,'move'],[rotateButton,'rotate'],...subtools])
       button.setAttribute('aria-pressed',String(mode===value));
+    selectButton.setAttribute('aria-pressed', String(mode === 'select'));
+    selectVariants.toggleAttribute('data-individual', mode === 'select-part');
+    selectPartHint.classList.toggle('hidden', mode !== 'select-part');
     dimensionButton.setAttribute('aria-pressed', String(measuring()));
     dimensionButton.dataset.variant = dimensionModes[mode] ?? 'axis';
     const subtool = subtools.find(([, tool]) => tool === mode)?.[0].title;
@@ -113,7 +118,7 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
     dimensionButton.setAttribute('aria-label', subtool ? subtool + ' · Przełącz na wymiar osiowy' : 'Wymiar osiowy');
     hint.classList.toggle('hidden',mode!=='rotate');
     moveHint.classList.toggle('hidden',mode!=='move');
-    panel.classList.toggle('hidden',mode==='select'||measuring()||!available);
+    panel.classList.toggle('hidden',selecting()||measuring()||!available);
     rotationLabel.textContent = selected?.members ? 'Obrót względem wyboru XYZ (°)' : 'Obrót XYZ (°)';
     if (available) refreshFields();
     update();
@@ -125,19 +130,36 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   }
   function openDimensionOptions() {
     if (gesture || !canSwitch()) return false;
+    showSelectOptions(false);
     dimensionOptions.hidden = false;
     dimensionButton.setAttribute('aria-expanded', 'true');
     return true;
   }
+  function showSelectOptions(open) {
+    selectOptions.hidden = !open;
+    selectVariants.setAttribute('aria-expanded', String(open));
+  }
   function switchTool(next) {
     if (gesture || !canSwitch()) return;
     closeDimensionOptions();
+    showSelectOptions(false);
     mode = next;
     dimensions.setMode(dimensionModes[mode] ?? null);
     sync();
     onRedraw();
   }
   selectButton.addEventListener('click',()=>switchTool('select'));
+  selectVariants.addEventListener('click', () => {
+    if (gesture || !canSwitch()) return;
+    closeDimensionOptions();
+    const opening = selectOptions.hidden;
+    showSelectOptions(opening);
+    if (opening) selectPartButton.focus();
+  });
+  selectPartButton.addEventListener('click', () => {
+    switchTool('select-part');
+    selectVariants.focus();
+  });
   moveButton.addEventListener('click',()=>switchTool('move'));
   const snapping = Object.fromEntries(Object.entries(snapButtons).map(([kind, button]) =>
     [kind, button.getAttribute('aria-pressed') === 'true']));
@@ -179,12 +201,19 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
   }
   document.addEventListener('pointerdown', event => {
     if (!dimensionButton.contains(event.target) && !dimensionOptions.contains(event.target)) closeDimensionOptions();
+    if (!selectVariants.contains(event.target) && !selectOptions.contains(event.target)) showSelectOptions(false);
   });
   rotateButton.addEventListener('click',()=>switchTool('rotate'));
   window.addEventListener('keydown',event=>{
     snap(event.shiftKey);
     if (event.key === 'Alt' && gesture?.lastPointer) move(gesture.lastPointer, true);
     if (event.key==='Escape' && gesture) { finish(true); return; }
+    if (event.key === 'Escape' && !selectOptions.hidden) {
+      event.preventDefault();
+      showSelectOptions(false);
+      selectVariants.focus();
+      return;
+    }
     if (event.key === 'Escape' && !dimensionOptions.hidden) {
       event.preventDefault();
       closeDimensionOptions();
@@ -197,14 +226,14 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       if (!dimensions.cancel()) switchTool('select');
       return;
     }
-    const next={v:'select',g:'move',r:'rotate',d:'dimension'}[event.key.toLowerCase()];
+    const next={v:'select',i:'select-part',g:'move',r:'rotate',d:'dimension'}[event.key.toLowerCase()];
     if(next) switchTool(next);
   });
   window.addEventListener('keyup',event=>{
     snap(event.shiftKey);
     if (event.key === 'Alt' && gesture?.lastPointer) move(gesture.lastPointer, false);
   });
-  window.addEventListener('blur',()=>{closeDimensionOptions();snap(false);finish();});
+  window.addEventListener('blur',()=>{closeDimensionOptions();showSelectOptions(false);snap(false);finish();});
   function saveTransform() {
     if (selected.members) {
       const position = selected.group.position.clone();
@@ -375,7 +404,8 @@ export function setupRotationTool({ scene, camera, canvas, controls, selectButto
       canvas.parentElement.append(layer);
       update();
     },
-    get active(){return mode!=='select';}, get dragging(){return Boolean(gesture);},
+    get active(){return !selecting();}, get dragging(){return Boolean(gesture);},
+    get individualSelection(){return mode==='select-part';},
     select(item) {
       if (gesture) return;
       if (selected !== item) {

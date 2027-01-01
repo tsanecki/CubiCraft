@@ -1,7 +1,8 @@
 import { displayLength, formatLength, modelLength, readLength } from './display-units.js';
-import { boardMachining, machiningNames, operationOutlines, operationError, rectanglePoints } from './board-machining.mjs';
+import { boardMachining, machiningNames, operationOutlines, operationError, rectanglePoints, isEdgeFace, faceDimensions } from './board-machining.mjs';
 
 import { mergeRunnerOperations } from './runner-machining.mjs';
+import { setupBoardPreviewNavigation } from './board-preview-navigation.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const pathData = (ring, project, close = true) => 'M' + ring.map(vertex => project(vertex).join(' ')).join(' L') + (close ? ' Z' : '');
@@ -12,13 +13,43 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
   const face = find('machining-face'), shape = find('machining-type'), mode = find('machining-mode');
   const edit = find('machining-edit'), points = find('machining-points'), list = find('machining-list');
   const error = find('machining-error'), svg = panel.querySelector('svg');
+  const resetPreview = setupBoardPreviewNavigation(svg, find('machining-zoom-in'), find('machining-zoom-out'), find('machining-fit'));
   const surface = find('machining-surface'), targets = find('machining-targets'), draftPreview = find('machining-draft');
+  const dimensionsPreview = find('machining-dimensions'), hint = find('machining-hint');
   const outline = find('boolean-outline'), booleanClip = find('boolean-clip');
   const values = Object.fromEntries([...edit.querySelectorAll('[data-machining-value]')]
     .map(input => [input.dataset.machiningValue, input]));
   const groups = [...edit.querySelectorAll('[data-machining-group]')];
   // Only manual operations are editable and returned by values().
-  let operations = [], active, previousFace = 'A', renderedSurface, readOnly = false;
+  let operations = [], active, previousFace = 'A', renderedSurface, readOnly = false, autoTab = false;
+  let selectedAutomatic = null;
+  const manualTab = find('machining-manual'), automaticTab = find('machining-auto');
+  const booleanPanel = dialog.querySelector('[data-boolean-editor]');
+  let booleanAvailable = false;
+  function updateTabs() {
+    manualTab.setAttribute('aria-pressed', String(!autoTab));
+    automaticTab.setAttribute('aria-pressed', String(autoTab));
+    find('add-cut').hidden = readOnly || autoTab;
+    find('add-cut').textContent = isEdgeFace(face.value) ? '+ Otwór czołowy' : '+ Wycięcie';
+    find('add-groove').hidden = readOnly || autoTab || isEdgeFace(face.value);
+    booleanPanel.hidden = autoTab || !booleanAvailable;
+  }
+  function switchTab(next) {
+    if (!commit()) return;
+    if (next !== autoTab) selectedAutomatic = null;
+    autoTab = next;
+    if (next) {
+      const automatic = readAutomatic();
+      const nextFace = automatic.some(op => op.face === face.value) ? face.value : automatic[0]?.face ?? 'A';
+      if (nextFace !== face.value) {
+        face.value = previousFace = nextFace;
+        resetPreview();
+      }
+    }
+    refresh();
+  }
+  manualTab.onclick = () => switchTab(false);
+  automaticTab.onclick = () => switchTab(true);
 
   function report(message = '') {
     error.textContent = message;
@@ -37,7 +68,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
 
   function readOperation() {
     const number = name => readLength(values[name]);
-    const type = active.type;
+    const type = isEdgeFace(face.value) ? 'circle' : active.type;
     const base = { type, face: face.value, depth: mode.value === 'through' ? null : number('depth') };
     const position = [number('x'), number('z')];
     if (type === 'circle') return { ...base, center: position, diameter: number('diameter') };
@@ -49,6 +80,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
   }
 
   function previewTransform(dimensions) {
+    dimensions = faceDimensions(dimensions, face.value);
     const length = dimensions.length > 0 ? dimensions.length : 60;
     const width = dimensions.width > 0 ? dimensions.width : 60;
     const scale = Math.min(570 / length, 210 / width);
@@ -72,21 +104,20 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
   }
 
   function renderSurface(dimensions, transform, automatic) {
-    const key = [dimensions.length, dimensions.width, dimensions.thickness, face.value, active?.index].join('/');
+    const key = [dimensions.length, dimensions.width, dimensions.thickness, face.value, active?.index, autoTab].join('/');
     if (renderedSurface?.key === key && renderedSurface.operations === operations
       && renderedSurface.automatic === automatic) return;
     renderedSurface = { key, operations, automatic };
-    const { length, width, thickness } = dimensions;
+    const edge = isEdgeFace(face.value);
+    const { length, width, thickness } = faceDimensions(dimensions, face.value);
     const { left, top, length: screenLength, width: screenWidth, project } = transform;
     const stock = find('stock-clip');
     for (const [key, value] of Object.entries({ x: left, y: top, width: screenLength, height: screenWidth })) {
       stock.setAttribute(key, value);
     }
     let layers;
-    const saved = mergeRunnerOperations({
-      machining: operations.filter((_, index) => index !== active?.index)
-    }, automatic).machining;
-    if (saved.length && [length, width, thickness].every(value => value > 0)) {
+    const saved = autoTab ? automatic : operations.filter((_, index) => index !== active?.index);
+    if (!edge && saved.length && [length, width, thickness].every(value => value > 0)) {
       try { ({ layers } = boardMachining(dimensions, saved)); }
       catch { /* Keep the editable outlines if the current dimensions cannot be rendered. */ }
     }
@@ -107,7 +138,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
       drawPath(surface, pathData(rectanglePoints(0, 0, length > 0 ? length : 60, width > 0 ? width : 60), project),
         { fill: '#3c3028', stroke: '#ddba91', 'stroke-width': 1.5 });
     }
-    operations.forEach((op, index) => {
+    if (!autoTab) operations.forEach((op, index) => {
       if (op.face !== face.value || index === active?.index) return;
       for (const ring of operationOutlines(op)) {
         drawPath(targets, pathData(ring, project), {
@@ -115,7 +146,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
         });
       }
     });
-    automatic.filter(op => op.face === face.value).forEach((op, index) => {
+    if (autoTab) automatic.filter(op => op.face === face.value).forEach((op, index) => {
       for (const ring of operationOutlines(op)) {
         drawPath(targets, pathData(ring, project), {
           fill: '#316985', stroke: '#70f5d0', 'stroke-width': 1, 'pointer-events': 'none'
@@ -143,8 +174,9 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
     const transform = previewTransform(dimensions);
     const { project } = transform;
     renderSurface(dimensions, transform, automatic);
-    refreshList(automatic, dimensions);
-    const rings = booleanOutline(dimensions, operations);
+    refreshList(automatic, dimensions, transform);
+    updateTabs();
+    const rings = isEdgeFace(face.value) || autoTab ? [] : booleanOutline(dimensions, operations);
     const path = rings?.map(ring => pathData(ring, project)).join('') ?? '';
     outline.setAttribute('d', path);
     booleanClip.setAttribute('d', path);
@@ -178,12 +210,62 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
       }
     }
 
-    const hint = !active ? 'Zielona kropka oznacza X = 0, Z = 0 na obu stronach.'
-      + (automatic.length ? ' Turkusowe krzyżyki: środki automatycznych nawiertów GTV. X od tyłu płyty, Z od dołu.' : '')
+    if (autoTab) return;
+    hint.textContent = !active ? (isEdgeFace(face.value) ? 'X: od początku krawędzi, Z: od powierzchni B.' : 'Zielona kropka oznacza X = 0, Z = 0 na obu stronach.')
       : active.type === 'groove' ? (active.next === 'start' ? 'Wskaż początek rowka.' : 'Wskaż koniec rowka.')
       : active.type === 'polygon' ? (active.closed ? 'Obrys jest zamknięty.' : 'Wskaż kolejne punkty obrysu.')
       : active.type === 'circle' ? 'Wskaż środek otworu.' : 'Wskaż narożnik wycięcia.';
-    find('machining-hint').textContent = hint;
+  }
+
+  function renderAutomaticDimensions(operation, dimensions, transform) {
+    dimensionsPreview.replaceChildren();
+    if (!autoTab) return;
+    if (!operation) {
+      hint.textContent = 'Wybierz otwór z listy, aby zobaczyć jego odległości od krawędzi.';
+      return;
+    }
+
+    const { length, width } = faceDimensions(dimensions, operation.face);
+    const [centerX, centerZ] = operation.center;
+    const { left, top, length: screenLength, width: screenWidth, project } = transform;
+    const [x, y] = project(operation.center);
+    const right = left + screenLength, bottom = top + screenWidth;
+    const reverse = operation.face === 'B';
+    const distances = [reverse ? length - centerX : centerX, reverse ? centerX : length - centerX,
+      centerZ, width - centerZ].map(value => formatLength(value));
+
+    drawPath(dimensionsPreview, `M${left} ${y} H${right} M${x} ${top} V${bottom}`, {
+      fill: 'none', stroke: 'currentColor', 'stroke-width': 1, 'stroke-dasharray': '4 2'
+    });
+    const marker = document.createElementNS(svgNs, 'circle');
+    marker.setAttribute('cx', x);
+    marker.setAttribute('cy', y);
+    marker.setAttribute('r', 5);
+    marker.setAttribute('fill', '#111827');
+    marker.setAttribute('stroke', 'currentColor');
+    marker.setAttribute('stroke-width', 2);
+    dimensionsPreview.append(marker);
+
+    const horizontalY = screenWidth < 18 ? (top + bottom) / 2 + 4
+      : Math.max(top + 12, Math.min(bottom - 4, y - 6));
+    const verticalX = Math.max(48, Math.min(592, x));
+    const labels = [
+      [Math.max(8, Math.min(left + 5, x - 68)), horizontalY, 'start'],
+      [Math.min(632, Math.max(right - 5, x + 68)), horizontalY, 'end'],
+      [verticalX, top - 7, 'middle'],
+      [verticalX, bottom + 15, 'middle']
+    ];
+    labels.forEach(([labelX, labelY, anchor], index) => {
+      const label = document.createElementNS(svgNs, 'text');
+      label.setAttribute('x', labelX);
+      label.setAttribute('y', labelY);
+      label.setAttribute('text-anchor', anchor);
+      label.textContent = distances[index];
+      dimensionsPreview.append(label);
+    });
+
+    hint.textContent = 'Odległości do środka od krawędzi w podglądzie · lewa ' + distances[0]
+      + ' · prawa ' + distances[1] + ' · górna ' + distances[2] + ' · dolna ' + distances[3] + '.';
   }
 
   function showFields(container, visible) {
@@ -197,7 +279,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
     const { type, index } = active;
     const count = values.count.valueAsNumber;
     find('machining-title').textContent = machiningNames[type];
-    showFields(find('machining-shapes'), type !== 'groove');
+    showFields(find('machining-shapes'), type !== 'groove' && !isEdgeFace(face.value));
     showFields(find('machining-depth-field'), mode.value === 'blind');
     for (const group of groups) {
       const kind = group.dataset.machiningGroup;
@@ -210,14 +292,14 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
     find('machining-z').textContent = location + ' Z';
   }
 
-  function refreshList(automatic, dimensions) {
+  function refreshList(automatic, dimensions, transform) {
     list.replaceChildren();
     for (const option of face.options) {
       const count = automatic.filter(op => op.face === option.value).length;
-      option.textContent = automatic.length ? option.value + ' · GTV: ' + count
-        : option.value === 'A' ? 'A · góra' : 'B · spód';
+      const label = { A: 'A · góra', B: 'B · spód', X0: 'Czoło X = 0', X1: 'Czoło X = L', Z0: 'Czoło Z = 0', Z1: 'Czoło Z = W' }[option.value];
+      option.textContent = autoTab ? label + ' (' + count + ')' : label;
     }
-    operations.forEach((operation, index) => {
+    if (!autoTab) operations.forEach((operation, index) => {
       if (operation.face !== face.value) return;
       const row = document.createElement('li');
       const button = document.createElement('button');
@@ -231,13 +313,26 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
       row.append(button);
       list.append(row);
     });
-    automatic.filter(op => op.face === face.value).forEach((op, index) => {
+    const visibleAutomatic = autoTab ? automatic.filter(op => op.face === face.value) : [];
+    if (!visibleAutomatic[selectedAutomatic]) selectedAutomatic = null;
+    renderAutomaticDimensions(visibleAutomatic[selectedAutomatic], dimensions, transform);
+    visibleAutomatic.forEach((op, index) => {
       const row = document.createElement('li');
-      row.className = 'runner-machining-row';
-      row.textContent = 'GTV ' + (index + 1) + ' · Ø' + formatLength(op.diameter)
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'outline-button runner-machining-row';
+      button.textContent = (op.diameter === 0.3 ? 'GTV ' : 'Mimośród / trzpień ') + (index + 1) + ' · Ø' + formatLength(op.diameter)
         + ' · X: ' + formatLength(op.center[0]) + ' · Z: ' + formatLength(op.center[1])
-        + ' · od przodu: ' + formatLength(dimensions.length - op.center[0])
-        + ' · gł.: ' + formatLength(op.depth) + ' · automatyczna';
+        + (isEdgeFace(op.face) ? '' : ' · od końca X: ' + formatLength(dimensions.length - op.center[0]))
+        + ' · ' + (op.depth === null ? 'na wylot' : 'gł. ' + formatLength(op.depth));
+      button.setAttribute('aria-pressed', String(selectedAutomatic === index));
+      button.onclick = () => {
+        list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+        selectedAutomatic = index;
+        button.setAttribute('aria-pressed', 'true');
+        renderAutomaticDimensions(op, dimensions, transform);
+      };
+      row.append(button);
       list.append(row);
     });
   }
@@ -268,20 +363,20 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
   }
 
   function open(index, newType) {
-    if (readOnly || (active?.index === index && !newType)) return;
+    if (readOnly || autoTab || (active?.index === index && !newType)) return;
     if (!commit()) return;
     if (newType) index = operations.length;
     const operation = operations[index];
     const type = operation?.type ?? newType;
-    const { length, width, thickness } = readDimensions();
+    const { length, width, thickness } = faceDimensions(readDimensions(), face.value);
     active = { index, type, closed: Boolean(operation?.points), next: 'start' };
     shape.value = type === 'groove' ? 'circle' : type;
-    mode.value = (operation ? operation.depth === null : type !== 'groove') ? 'through' : 'blind';
+    mode.value = (operation ? operation.depth === null : type !== 'groove' && !isEdgeFace(face.value)) ? 'through' : 'blind';
     const start = operation?.center ?? operation?.corner ?? operation?.start ?? [length / 4, width / 2];
     const end = operation?.end ?? [length * 3 / 4, width / 2];
     const initial = {
       x: start[0], z: start[1], endX: end[0], endZ: end[1],
-      diameter: Math.min(3.5, length / 2, width / 2),
+      diameter: Math.min(isEdgeFace(face.value) ? 0.8 : 3.5, length / 2, width / 2),
       width: Math.min(5, length / 2), height: Math.min(5, width / 2),
       grooveWidth: Math.min(0.6, width / 2),
       depth: operation?.depth ?? thickness / 3, spacing: 2
@@ -306,6 +401,10 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
     const selected = face.value;
     face.value = previousFace;
     if (!commit()) return;
+    if (selected !== previousFace) {
+      selectedAutomatic = null;
+      resetPreview();
+    }
     face.value = previousFace = selected;
     refresh();
   };
@@ -371,9 +470,12 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
     load(saved, viewOnly = false) {
       operations = saved?.slice() ?? [];
       active = null;
+      selectedAutomatic = null;
+      resetPreview();
       readOnly = viewOnly;
-      find('add-cut').hidden = find('add-groove').hidden = readOnly;
-      face.value = previousFace = readAutomatic()[0]?.face ?? 'A';
+      booleanAvailable = !booleanPanel.hidden;
+      autoTab = readOnly || readAutomatic().length > 0;
+      face.value = previousFace = autoTab ? readAutomatic()[0]?.face ?? 'A' : 'A';
       report();
       refresh();
     },

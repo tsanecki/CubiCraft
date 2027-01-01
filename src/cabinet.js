@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations } from './runner-machining.mjs';
+import { drawerCamOperations, frontCamOperations } from './cam-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
@@ -101,6 +102,7 @@ export function createCabinet(data) {
       } else {
         const key = 'fronts/' + cell.id;
         const part = frontParts.get(key);
+        part.runnerMachining = frontCamOperations(cabinetBoardStock(part), runnerDrawers);
         const mesh = addCabinetBoard(part, parent, key, front);
         const opening = data.frontBoards?.[key]?.opening;
         if (opening) {
@@ -173,7 +175,9 @@ export function createCabinet(data) {
     const mesh = addMesh(parent, key, name, board, geometry, ...part.center, true, descriptor);
     mesh.userData.board.stockSize = { x: thickness, y: width, z: length };
     mesh.userData.board.runnerMachining = operations;
-    mesh.userData.board.runnerCenters = operations.map(op => [
+    mesh.userData.board.runnerCenters = operations.map(op => op.face === 'X1' ? [
+      op.center[1] - thickness / 2, op.center[0] - width / 2, length / 2
+    ] : [
       op.face === 'A' ? thickness / 2 : -thickness / 2,
       op.center[1] - width / 2, op.center[0] - length / 2
     ]);
@@ -212,7 +216,8 @@ export function createCabinet(data) {
           addMesh(drawer, key + '/' + part.key, part.name, materials.steel, geometry, ...part.center);
         } else if (!isTandem && part.material === 'board' && part.key.startsWith('side/')) {
           const face = part.key.endsWith('/left') ? 'B' : 'A';
-          const operations = runnerBoardOperations(runnerPoints(bounds, item, 'drawer'), sideStock(part), face);
+          const operations = [...runnerBoardOperations(runnerPoints(bounds, item, 'drawer'), sideStock(part), face),
+            ...drawerCamOperations(part, parts)];
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
           else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {

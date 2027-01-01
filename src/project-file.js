@@ -67,7 +67,7 @@ async function readProject(filePath) {
   if (!json) throw new Error('Brak pliku project.json w archiwum CUBI.');
   entries.delete(projectEntry);
   const project = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
+  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
   const { validateProject } = await projectData;
   const objects = validateProject(project);
   const loaded = new Map();
@@ -100,7 +100,8 @@ async function readProject(filePath) {
 }
 
 async function checkMachining(objects) {
-  const boards = objects.filter(item => item.type === 'basicBoard' && item.booleanMachining?.length);
+  const { hasEdgeMachining } = await import('./board-machining.mjs');
+  const boards = objects.filter(item => item.type === 'basicBoard' && (item.booleanMachining?.length || hasEdgeMachining(item)));
   const cabinets = objects.filter(item => item.type === 'cabinet' && (item.bodyBoards || item.frontBoards));
   if (!boards.length && !cabinets.length) return;
   const { booleanBoardError, validateCabinetBoardMachining } = await import('./solid-machining.mjs');
@@ -173,7 +174,8 @@ async function writeProject(filePath, objects, unit) {
   const adjustableDrawerFront = records.some(object => object?.type === 'cabinet'
     && hasInteriorEquipment(object.interior?.items, item => item.type === 'ballBearing' && Object.hasOwn(item, 'frontWall')));
   const openingDirections = records.some(object => object?.type === 'cabinet' && hasFrontOpeningDirections(object.frontBoards));
-  const version = openingDirections ? 51 : adjustableDrawerFront ? 50 : ballBearingDrawers ? 49 : dividedPanels ? 48 : interiorPanels ? 47 : wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
+  const { hasEdgeMachining } = await import('./board-machining.mjs');
+  const version = records.some(hasEdgeMachining) ? 52 : openingDirections ? 51 : adjustableDrawerFront ? 50 : ballBearingDrawers ? 49 : dividedPanels ? 48 : interiorPanels ? 47 : wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
     : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
   const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
   const normalized = validateProject(project);

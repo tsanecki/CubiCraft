@@ -94,7 +94,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .snap-tools { display: grid; grid-template-columns: repeat(2, 19px); gap: 3px; }
 .snap-tools .scene-tool { width: 19px; height: 19px; padding: 0; border-radius: 3px; }
 .snap-tools .scene-tool svg { width: 11px; height: 11px; }
-.dimension-tool-group { position: relative; }
+.dimension-tool-group, .select-tool-group { position: relative; }
+.select-tool-group .select-tool-variants {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: var(--panel);
+}
+.select-tool-variants svg { width: 17px; height: 17px; }
+.select-tool-group .select-tool-variants:is(:hover, [aria-expanded="true"], [data-individual]) { background: #203653; color: #b8dbff; }
 #dimensionTool { position: relative; touch-action: manipulation; }
 #dimensionTool::after {
   content: '';
@@ -109,7 +120,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #dimensionTool:not([data-variant]) .dimension-axis-icon, #dimensionTool[data-variant="axis"] .dimension-axis-icon,
 #dimensionTool[data-variant="free"] .dimension-free-icon, #dimensionTool[data-variant="angle"] .dimension-angle-icon,
 #dimensionTool[data-variant="series"] .dimension-series-icon { display: block; }
-.dimension-tool-options {
+.dimension-tool-options, .select-tool-options {
   position: absolute;
   display: flex;
   z-index: 5;
@@ -121,8 +132,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   border-radius: 6px;
   box-shadow: 0 3px 12px #080f1b99;
 }
-.dimension-tool-options[hidden] { display: none; }
-#rotateHint, #moveHint { color: #b8dbff; }
+.dimension-tool-options[hidden], .select-tool-options[hidden] { display: none; }
+#rotateHint, #moveHint, #selectPartHint { color: #b8dbff; }
 .edge-banding-panel { margin-top: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #1c2940; }
 .edge-banding-panel > label { display: grid; gap: 5px; margin-top: 12px; font-size: 12px; }
 .edge-banding-panel select { width: 100%; min-width: 0; padding: 7px; color: inherit; background: #111827; border: 1px solid #3a4b64; border-radius: 5px; }
@@ -358,7 +369,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .board-machining legend, .board-boolean legend { padding: 0 5px; font-size: 12px; font-weight: 650; color: #cfdaea; }
 .board-machining [hidden] { display: none; }
 .board-machining-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.board-machining-preview { display: block; width: 100%; max-height: 260px; margin-top: 10px; background: #111827; border-radius: 6px; cursor: crosshair; }
+.board-machining-preview { display: block; width: 100%; max-height: 260px; margin-top: 10px; background: #111827; border-radius: 6px; cursor: crosshair; touch-action: none; user-select: none; }
+.board-machining-preview.is-panning, .board-machining-preview.is-panning [data-operation-index] { cursor: grabbing; }
+.machining-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.machining-navigation button { padding: 3px 8px; }
+.machining-navigation button:disabled { opacity: 0.5; cursor: default; }
 .machining-draft { stroke: #ffd283; stroke-width: 2; stroke-linejoin: round; }
 .machining-boolean-outline { stroke: #70f5d0; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .board-boolean-list { padding-inline-start: 24px; margin-bottom: 0; }
@@ -366,6 +381,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .board-boolean-list button { margin-inline-start: 8px; }
 .board-machining-preview [data-operation-index] { cursor: pointer; }
 .board-machining-preview [data-machining-draft] { pointer-events: none; }
+.board-machining-preview [data-machining-dimensions] { color: #ffd283; pointer-events: none; }
+.board-machining-preview [data-machining-dimensions] text {
+  fill: currentColor; stroke: #111827; stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; font-size: 13px;
+}
 .board-machining-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 6px 0; }
 .board-machining-list [aria-pressed="true"] { border-color: #ffd283; }
 .runner-machining-row { color: #70f5d0; border: 1px solid #316985; border-radius: 4px; padding: 5px 8px; }
@@ -646,3 +665,6 @@ button:disabled { opacity: .6; cursor: default; }
 #copyModal .full, #openingPanel .full + .full { margin-top: 8px; }
 #openingPanel .dimension-card { grid-template-columns: repeat(2, 1fr); }
 #openingPanel .dimension-card div:first-child { grid-column: 1 / -1; }
+
+.board-machining-tools [data-machining-manual][aria-pressed="true"],
+.board-machining-tools [data-machining-auto][aria-pressed="true"] { border-color: #70f5d0; color: #70f5d0; }

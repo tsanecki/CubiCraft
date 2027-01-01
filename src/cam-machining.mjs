@@ -1,0 +1,47 @@
+import { ballBearingParts } from './ball-bearing-drawer.mjs';
+
+// Nominal dimensions in cm. Verify against the actual hardware before drilling.
+export const camSpec = Object.freeze({ diameter: 1.5, setback: 3.4,
+  edgeDiameter: 0.8, pilotDiameter: 0.5, pilotDepth: 1.1 });
+
+export function drawerCamOperations(part, parts) {
+  const side = part.key.split('/')[1];
+  const [thickness, height, length] = part.size;
+  if (thickness < 1.5 || thickness > 1.9 || length < camSpec.setback + camSpec.diameter / 2) return [];
+  const depth = thickness < 1.8 ? 1.2 : 1.3;
+  const bottom = part.center[1] - height / 2;
+  return parts.filter(cam => cam.key.startsWith('cam/' + side + '/')).flatMap(cam => {
+    const y = cam.center[1] - bottom;
+    if (y < camSpec.diameter / 2 || y > height - camSpec.diameter / 2) return [];
+    return [
+      { type: 'circle', face: side === 'left' ? 'A' : 'B', depth,
+        center: [length - camSpec.setback, y], diameter: camSpec.diameter },
+      { type: 'circle', face: 'X1', depth: camSpec.setback,
+        center: [y, thickness / 2], diameter: camSpec.edgeDiameter }
+    ];
+  });
+}
+
+// Front stock has basis (+X,+Z,-Y); B is the rear face. Match only a
+// front that contains all mounting points of the drawer, not an adjacent front.
+export function frontCamOperations(stock, drawers) {
+  const { dimensions: { length, width, thickness }, frame } = stock;
+  const [x, y, z] = frame.elements.slice(12, 15);
+  if (thickness <= camSpec.pilotDepth) return [];
+  const result = [];
+  for (const { bounds, item } of drawers) {
+    if (item.frontWall !== false || Math.abs(z - bounds.front) > 0.5) continue;
+    const parts = ballBearingParts(bounds, item);
+    if (!parts) continue;
+    const points = parts.filter(p => p.key.startsWith('side/')).flatMap(side =>
+      drawerCamOperations(side, parts).filter(op => op.face === 'X1').map(op => [
+        side.center[0] - x + length / 2,
+        y - (side.center[1] - side.size[1] / 2 + op.center[0]) + width / 2
+      ]));
+    const r = camSpec.pilotDiameter / 2;
+    if (points.length !== 4 || !points.every(([u,v]) => u >= r && u <= length-r && v >= r && v <= width-r)) continue;
+    result.push(...points.map(center => ({ type: 'circle', face: 'B', depth: camSpec.pilotDepth,
+      center, diameter: camSpec.pilotDiameter })));
+  }
+  return result;
+}

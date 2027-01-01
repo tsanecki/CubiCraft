@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import ManifoldModule from 'manifold-3d';
-import { boardMachining } from './board-machining.mjs';
+import { boardMachining, isEdgeFace, faceDimensions } from './board-machining.mjs';
 import { boardOperationsError } from './scene-object-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { countertopProfile } from './countertop-profile.mjs';
@@ -69,7 +69,28 @@ function stockSolid({ dimensions, machining }, keep) {
     const oriented = keep(extruded.rotate([-90, 0, 0]));
     return keep(oriented.translate([0, from, 0]));
   });
-  return slices.length === 1 ? slices[0] : keep(Manifold.union(slices));
+  let solid = slices.length === 1 ? slices[0] : keep(Manifold.union(slices));
+  const edgeCuts = machining.filter(op => isEdgeFace(op.face));
+  if (edgeCuts.length) {
+    const cutters = edgeCuts.map(op => {
+      const [u, v] = op.center;
+      const depth = op.depth ?? faceDimensions(dimensions, op.face).thickness;
+      const margin = 0.001;
+      const r = op.diameter / 2;
+      const cylinder = keep(Manifold.cylinder(depth + margin + (op.depth === null ? margin : 0), r, r, segments));
+      const [rotation, origin] = {
+        X0: [[0, 90, 0], [-length / 2 - margin, v, u - width / 2]],
+        X1: [[0, -90, 0], [length / 2 + margin, v, u - width / 2]],
+        Z0: [[0, 0, 0], [u - length / 2, v, -width / 2 - margin]],
+        Z1: [[0, 180, 0], [u - length / 2, v, width / 2 + margin]]
+      }[op.face];
+      return keep(keep(cylinder.rotate(rotation)).translate(origin));
+    });
+    solid = keep(solid.subtract(keep(Manifold.union(cutters))));
+    if (solid.status() !== 'NoError' || solid.volume() <= 0) throw new Error('Błąd wiercenia czołowego.');
+    checkOnePiece(solid, keep);
+  }
+  return solid;
 }
 
 function pose({ position, rotation }) {
@@ -122,7 +143,7 @@ function checkOnePiece(board, keep) {
 }
 
 export function booleanBoardError(data) {
-  if (!data.booleanMachining?.length) return '';
+  if (!data.booleanMachining?.length && !data.machining?.some(op => isEdgeFace(op.face))) return '';
   try {
     withSolids(keep => boardSolid(data, keep));
     return '';

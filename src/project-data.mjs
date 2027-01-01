@@ -1,4 +1,4 @@
-import { operationError } from './board-machining.mjs';
+import { operationError, hasEdgeMachining } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
 import { validGrainRotation } from './board-grain.mjs';
@@ -43,7 +43,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -140,6 +140,7 @@ function validateGeometry(project, archiveVersion = 0) {
   const externalIds = new Set();
   let hasRoom = false;
   for (const object of project.objects) {
+    if (archiveVersion < 52 && hasEdgeMachining(object)) throw new Error('Wiercenia czołowe wymagają formatu CUBI 52.');
     if (archiveVersion < 45 && object && Object.hasOwn(object, 'rotatedGrain')) {
       throw new Error('Obrót usłojenia wymaga formatu CUBI 45.');
     }

@@ -30,6 +30,7 @@ import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabi
 import { cabinetBoardMachiningError, cabinetBoardOutline } from './solid-machining.mjs';
 import { setupCabinetDialog } from './cabinet-dialog.js';
 import { bodyBoardThickness, cabinetIssue, cabinetMeasures, cabinetPositionLimit, divisionParts, equipmentAt, interiorBounds, withEquipment } from './project-data.mjs';
+import { frontCamOperations } from './cam-machining.mjs';
 import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations } from './runner-machining.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
 import { assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
@@ -90,6 +91,16 @@ function initialize() {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const selectionBoxes = [];
+  const hoverMeshes = new THREE.Group();
+  const hoverMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffc46d, transparent: true, opacity: 0.32, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+  });
+  const hoverOpening = new THREE.Box3Helper(new THREE.Box3(), 0xffc46d);
+  hoverOpening.material.depthTest = false;
+  hoverOpening.visible = false;
+  gizmos.add(hoverMeshes, hoverOpening);
+  let hoveredPart = null, pendingPartHover = null;
   const dialog = byId('roomModal');
   const openRoomDialog = setupRoomDialog(dialog, saveRoom);
   const openingDialog = byId('openingModal');
@@ -1399,9 +1410,9 @@ function initialize() {
       const geometry = cabinetBoardStock(part);
       const matrix = world.clone().multiply(geometry.frame);
       draft.part = part;
-      draft.automaticMachining = !isFront && part.axis === 'x'
-        ? supportRunnerStockOperations(geometry,
-          collectRunnerDrawers(updated.interior.items, interiorBounds(updated), divisionParts)) : [];
+      const drawers = collectRunnerDrawers(updated.interior.items, interiorBounds(updated), divisionParts);
+      draft.automaticMachining = isFront ? frontCamOperations(geometry, drawers)
+        : part.axis === 'x' ? supportRunnerStockOperations(geometry, drawers) : [];
       Object.assign(draft, geometry, {
         pose: {
           position: new THREE.Vector3().setFromMatrixPosition(matrix),
@@ -2078,7 +2089,7 @@ function initialize() {
     raycaster.setFromCamera(pointer, view.camera);
   }
 
-  function pickSceneItem(event, view, items = sceneItems()) {
+  function pickSceneHit(event, view, items = sceneItems()) {
     pointRayAt(event, view);
     const meshes = [];
     for (const { group } of items) {
@@ -2087,7 +2098,77 @@ function initialize() {
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return null;
     const root = sceneRoot(hit.object);
-    return items.find(({ group }) => root === group);
+    const item = items.find(({ group }) => root === group);
+    return item ? { item, mesh: hit.object } : null;
+  }
+
+  function pickedScenePart({ mesh, item }) {
+    // Some boards are rendered by child meshes that share one row in the inspector.
+    while (mesh !== item.group && !mesh.userData.sceneNode) mesh = mesh.parent;
+    return mesh;
+  }
+
+  function inspectIndividualPart(object) {
+    inspectObject(object);
+    if (!object) return;
+    if (byId('inspectorContent').hidden) byId('inspectorToggle').click();
+    objectTree.reveal(object);
+  }
+
+  function setPartHover(part, view) {
+    if (part === hoveredPart) return;
+    hoveredPart = part;
+    hoverMeshes.clear();
+    hoverOpening.visible = false;
+    if (part) {
+      hoverMaterial.depthTest = view.detail !== 'photo';
+      part.updateWorldMatrix(true, true);
+      part.traverseVisible(object => {
+        if (!object.isMesh) return;
+        const overlay = new THREE.Mesh(object.geometry, hoverMaterial);
+        overlay.matrixAutoUpdate = false;
+        overlay.matrix.copy(object.matrixWorld);
+        hoverMeshes.add(overlay);
+      });
+      if (!hoverMeshes.children.length) {
+        const opening = room?.wallOpenings.find(entry => entry.id === part.userData.sceneNode?.wallOpeningId);
+        if (opening) {
+          hoverOpening.box.copy(openingBox(opening, room.dimensions.wallThickness)).applyMatrix4(part.matrixWorld);
+          hoverOpening.visible = true;
+        }
+      }
+    }
+    views?.redraw();
+  }
+
+  function clearPartHover() {
+    pendingPartHover = null;
+    setPartHover(null);
+  }
+
+  function canHoverPart() {
+    return rotationTool.individualSelection && !fileActionPending && !editorsOpen()
+      && !isPickingPlinth() && !pickingFitObject;
+  }
+
+  function updatePartHover() {
+    if (!pendingPartHover && !hoveredPart) return;
+    if (!canHoverPart()) {
+      clearPartHover();
+      return;
+    }
+    if (!pendingPartHover) {
+      if (!containsObject(scene, hoveredPart) || !visibleInScene(hoveredPart)) clearPartHover();
+      return;
+    }
+    const { event, view } = pendingPartHover;
+    pendingPartHover = null;
+    if (!view.active || dimensions.pickSaved(view, event)) {
+      setPartHover(null);
+      return;
+    }
+    const hit = pickSceneHit(event, view);
+    setPartHover(hit ? pickedScenePart(hit) : pickRoomPart(raycaster, room, view.shows), view);
   }
 
   function bindCanvas(view) {
@@ -2105,6 +2186,8 @@ function initialize() {
         angleDimensionButton: byId('angleDimensionTool'),
         seriesDimensionButton: byId('seriesDimensionTool'),
         selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
+        selectVariants: byId('selectToolVariants'), selectOptions: byId('selectToolOptions'),
+        selectPartButton: byId('selectPartTool'), selectPartHint: byId('selectPartHint'),
         snapButtons: { corners: byId('snapCorners'), edges: byId('snapEdges'), surfaces: byId('snapSurfaces') },
         hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),
         layer: byId('cornerLayer'), getItems: sceneItems,
@@ -2121,15 +2204,16 @@ function initialize() {
     }
     dimensions.bind(view);
     canvas.addEventListener('pointerdown', (event) => {
+      clearPartHover();
       if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
       if (pickingFitObject) {
-        const item = pickSceneItem(event, view);
+        const item = pickSceneHit(event, view)?.item;
         if (canFitObject(item)) showFitDialog(item);
         event.stopImmediatePropagation();
         return;
       }
       if (isPickingPlinth()) {
-        const cabinet = pickSceneItem(event, view, cabinets);
+        const cabinet = pickSceneHit(event, view, cabinets)?.item;
         if (cabinet?.data.legHeight > 0) promptForPlinth(cabinet);
         event.stopImmediatePropagation();
         return;
@@ -2147,14 +2231,17 @@ function initialize() {
         event.stopImmediatePropagation();
         return;
       }
-      const hit = pickSceneItem(event, view);
+      const hit = pickSceneHit(event, view);
       if (hit) {
         canvas.focus({ preventScroll: true });
-        let object = hit.group;
-        // A selected member can be edited directly in the tree. The viewport picks the top-level group.
-        while (isObjectGroup(object.parent)) object = object.parent;
-        if (event.shiftKey) selectWithModifier(object);
-        else inspectObject(object);
+        if (rotationTool.individualSelection && !event.shiftKey) {
+          inspectIndividualPart(pickedScenePart(hit));
+        } else {
+          let object = hit.item.group;
+          while (isObjectGroup(object.parent)) object = object.parent;
+          if (event.shiftKey) selectWithModifier(object);
+          else inspectObject(object);
+        }
         event.stopImmediatePropagation();
       } else {
         press = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -2169,16 +2256,25 @@ function initialize() {
         return;
       }
       if (rotationTool.active) return;
-      const hit = pickSceneItem(event, view);
-      if (hit) editSceneObject(hit.group);
+      const hit = pickSceneHit(event, view);
+      if (hit) editSceneObject(rotationTool.individualSelection ? pickedScenePart(hit) : hit.item.group);
       else {
         const part = pickRoomPart(raycaster, room, view.shows);
         if (part?.userData.sceneNode?.wallOpeningId) editSceneObject(part);
       }
     });
 
+    function queuePartHover(event) {
+      if (event.isPrimary && event.pointerType !== 'touch' && !event.buttons && !event.shiftKey && canHoverPart()) {
+        pendingPartHover = { event, view };
+      } else {
+        clearPartHover();
+      }
+    }
+    canvas.addEventListener('pointerenter', queuePartHover);
     canvas.addEventListener('pointermove', (event) => {
       if (rotationTool.move(event)) return;
+      queuePartHover(event);
       if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
         press = null;
       }
@@ -2190,10 +2286,15 @@ function initialize() {
       press = null;
       if (event.shiftKey) return;
       pointRayAt(event, view);
-      inspectObject(pickRoomPart(raycaster, room, view.shows));
+      const part = pickRoomPart(raycaster, room, view.shows);
+      if (rotationTool.individualSelection) inspectIndividualPart(part);
+      else inspectObject(part);
     });
+    canvas.addEventListener('pointerleave', clearPartHover);
+    canvas.addEventListener('wheel', clearPartHover, { passive: true });
     for (const type of ['pointercancel', 'lostpointercapture']) {
       canvas.addEventListener(type, (event) => {
+        clearPartHover();
         rotationTool.finishPointer(event);
         if (press?.id === event.pointerId) press = null;
       });
@@ -2205,12 +2306,17 @@ function initialize() {
   views = setupViews(scene, () => room, sceneBounds, bindCanvas, {
     annotations, gizmos, dimensions, preview,
     dragging: () => Boolean(rotationTool?.dragging),
-    activate: view => rotationTool.useView(view),
+    activate(view) {
+      clearPartHover();
+      rotationTool.useView(view);
+    },
     update() {
       rotationTool.update();
+      updatePartHover();
       if (edgeBanding.update()) views.redraw();
     }
   });
+  window.addEventListener('blur', clearPartHover);
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (isPickingPlinth() || pickingFitObject)) {
       setPlinthPickHint();

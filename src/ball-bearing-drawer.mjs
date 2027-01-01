@@ -64,10 +64,10 @@ export function ballBearingParts(bounds, item) {
     box('runner/' + side, 'Prowadnica GTV ' + cut.runner.name + ' · ' + label, 'steel',
       item.slideThickness, runnerHeight, length, sign * (outerWidth + item.slideThickness) / 2, runnerHeight / 2, length / 2);
     if (!frontWall) {
-      const diameter = Math.min(15, wallHeight / 4, length / 4);
+      const diameter = 15;
       const cap = Math.min(0.6, innerWidth / 4);
       const camX = sign * (innerWidth - cap) / 2;
-      const camZ = Math.min(25, length / 4);
+      const camZ = 34;
       for (const [index, fraction] of [0.25, 0.75].entries()) {
         box(`cam/${side}/${index}`, 'Mimośród frontu · bok ' + label, 'steel',
           cap, diameter, diameter, camX, thickness + wallHeight * fraction, camZ, 'cam');

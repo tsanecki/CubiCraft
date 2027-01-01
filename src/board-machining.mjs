@@ -3,6 +3,29 @@ import { validRoomOutline } from './room-outline.mjs';
 
 const EPS = 1e-8;
 export const machiningNames = { circle: 'Otwór okrągły', rectangle: 'Wycięcie prostokątne', polygon: 'Obrys dowolny', groove: 'Rowek' };
+export const edgeFaces = ['X0', 'X1', 'Z0', 'Z1'];
+export const isEdgeFace = face => edgeFaces.includes(face);
+export function faceDimensions(dimensions, face) {
+  if (!isEdgeFace(face)) return dimensions;
+  const { length, width, thickness } = dimensions;
+  return face.startsWith('X') ? { length: width, width: thickness, thickness: length }
+    : { length, width: thickness, thickness: width };
+}
+export function edgeHoleError(op, dimensions) {
+  const face = faceDimensions(dimensions, op.face);
+  const r = op.diameter / 2;
+  const [u, v] = op.center;
+  if (u - r < -EPS || u + r > face.length + EPS || v - r < -EPS || v + r > face.width + EPS
+    || (op.depth !== null && op.depth > face.thickness + EPS)) return 'Otwor czołowy musi mieścić się w płycie.';
+  return '';
+}
+export function hasEdgeMachining(record) {
+  if (!record || typeof record !== 'object') return false;
+  return Boolean(record.machining?.some?.(op => isEdgeFace(op?.face))
+    || record.booleanMachining?.some?.(op => hasEdgeMachining(op?.tool))
+    || Object.values(record.bodyBoards ?? {}).some(hasEdgeMachining)
+    || Object.values(record.frontBoards ?? {}).some(hasEdgeMachining));
+}
 export const maxGrooves = 100;
 const scalar = value => Number.isFinite(value) && Math.abs(value) <= 10000;
 const positive = value => scalar(value) && value >= 0.01;
@@ -50,6 +73,11 @@ export function operationOutlines(operation) {
 
 export function operationError(operation, thickness) {
   const shape = operation?.type;
+  if (isEdgeFace(operation?.face)) {
+    return shape === 'circle' && hasFields(operation, ['type', 'face', 'depth', 'center', 'diameter'])
+      && point(operation.center) && positive(operation.diameter)
+      && (operation.depth === null || positive(operation.depth)) ? '' : 'Nieprawidłowy otwór czołowy.';
+  }
   if (!Object.hasOwn(machiningNames, shape) || !['A', 'B'].includes(operation.face)) {
     return 'Sprawdź rodzaj obróbki i stronę płyty.';
   }
@@ -100,12 +128,20 @@ export function boardMachining(dimensions, operations) {
   }
   const { length, width, thickness } = dimensions;
   const stock = [rectanglePoints(0, 0, length, width)];
+  // Match closed rings returned by polygon-clipping even in uncut layers.
+  stock[0].push(stock[0][0]);
   const levels = new Set([0, thickness]);
   const cuts = [];
   let count = 0;
   for (const [index, operation] of operations.entries()) {
     const error = operationError(operation, thickness);
     if (error) return { error: 'Obróbka ' + (index + 1) + '. ' + error };
+    if (isEdgeFace(operation.face)) {
+      const message = edgeHoleError(operation, dimensions);
+      if (message) return { error: message };
+      count++;
+      continue; // Cylindrical edge cuts are applied by the 3D solid engine.
+    }
     const pieces = operationOutlines(operation).map(ring => [ring]);
     count += pieces.length;
     if (count > 500) return { error: 'Zmniejsz liczbę powtórzeń. Płytę można obrabiać w maksymalnie 500 miejscach.' };

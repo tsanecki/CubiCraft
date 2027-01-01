@@ -258,6 +258,16 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
     return entry;
   }
 
+  function reveal(object) {
+    for (const { object: entry, name } of rows.values()) {
+      if (entry !== object) continue;
+      for (let node = name.parentElement; node && node !== container; node = node.parentElement) {
+        if (node.hidden && node.tagName === 'UL') node.previousElementSibling.querySelector('.object-tree-disclosure').click();
+      }
+      return name;
+    }
+  }
+
   return {
     rebuild(roots, reset = false) {
       closeMenu();
@@ -279,15 +289,14 @@ export function setupObjectTree(container, { select, edit, toggle, assign, canEd
       refreshVisibility();
       refreshMaterials();
     },
+    reveal(object) {
+      reveal(object)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    },
     focus(object) {
-      for (const row of rows.values()) {
-        if (row.object !== object) continue;
-        for (let node = row.name.parentElement; node && node !== container; node = node.parentElement) {
-          if (node.hidden && node.tagName === 'UL') node.previousElementSibling.querySelector('.object-tree-disclosure').click();
-        }
-        anchor = row.name;
-        row.name.focus();
-      }
+      const name = reveal(object);
+      if (!name) return;
+      anchor = name;
+      name.focus();
     }
   };
 }
