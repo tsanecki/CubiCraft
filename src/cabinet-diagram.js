@@ -1,4 +1,5 @@
 import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
+import { customFrontProfile } from './custom-fronts.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
@@ -159,6 +160,12 @@ function drawFronts(svg, cabinet) {
       class: 'diagram-front diagram-front-leaf', x: x(panel.x - panel.width / 2),
       y: y(panel.y + panel.height / 2), width: panel.width * scale, height: panel.height * scale
     }));
+    if (panel.type === 'customFront') {
+      const edge = customFrontProfile(panel.profile).face;
+      svg.append(element('rect', { x: x(panel.x-panel.width/2+edge), y: y(panel.y+panel.height/2-edge),
+        width: (panel.width-2*edge)*scale, height: (panel.height-2*edge)*scale,
+        fill: '#b4d3de', 'fill-opacity': '0.65', stroke: '#626970' }));
+    }
   }
 }
 

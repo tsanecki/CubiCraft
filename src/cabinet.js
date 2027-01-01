@@ -9,6 +9,7 @@ import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabi
 import { cabinetBoardGeometry, runnerBoardGeometry } from './solid-machining.mjs';
 import { frontOpeningMark } from './front-opening-marks.js';
 import { sceneNode } from './scene-nodes.js';
+import { customFrontProfile } from './custom-fronts.mjs';
 
 export function createCabinet(data) {
   const { legHeight, position } = data;
@@ -92,6 +93,34 @@ export function createCabinet(data) {
     }
   }
 
+  function addCustomFront(parent, cell) {
+    const profile = customFrontProfile(cell.profile);
+    const key = 'fronts/' + cell.id;
+    const properties = { section: 'front', frontId: cell.id };
+    const assembly = addGroup(parent, key, 'Front ALU – ' + profile.name, properties);
+    const frame = addGroup(assembly, key + '/frame', 'Ramka ALU', properties);
+    const alu = new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xa5c9d6, transparent: true,
+      opacity: 0.38, depthWrite: false, roughness: 0.12 });
+    const { width: w, height: h, x, y } = cell;
+    const z = data.front.inset ? measures.frontZ : data.dimensions.depth / 2;
+    // Two rectangular rings approximate the front lip and rear supporting profile.
+    function ring(edge, depth, centerZ) {
+      const pieces = [[w, edge, x, y+h/2-edge/2], [w, edge, x, y-h/2+edge/2],
+        [edge, h-2*edge, x-w/2+edge/2, y], [edge, h-2*edge, x+w/2-edge/2, y]];
+      for (const [a,b,c,d] of pieces) addBox(frame, null, 'Profil', alu, a,b,depth,c,d,centerZ);
+    }
+    const glassDepth = 0.4;
+    const lip = 0.15;
+    ring(profile.face, lip, z-lip/2);
+    ring(profile.rear, profile.depth-lip-glassDepth, z-(profile.depth+lip+glassDepth)/2);
+    // Glass extends behind the lip but stops before the rear support.
+    const pane = addBox(assembly, key + '/glass', 'Szyba', glass,
+      w-2*profile.face, h-2*profile.face, glassDepth, x,y,z-lip-glassDepth/2);
+    Object.assign(pane.userData.sceneNode, properties);
+    pane.userData.customFrontGlass = true;
+  }
+
   const frontParts = new Map(cabinetFrontBoards(data, layout, measures).map(part => [part.key, part]));
   function addFronts(parent, division) {
     for (const cell of division.cells) {
@@ -99,6 +128,8 @@ export function createCabinet(data) {
       if (cell.type === 'frontDivision') {
         const child = addGroup(parent, 'fronts/division/' + cell.id, 'Podział Frontu', { section: 'front', frontId: cell.id });
         addFronts(child, cell);
+      } else if (cell.type === 'customFront') {
+        addCustomFront(parent, cell);
       } else {
         const key = 'fronts/' + cell.id;
         const part = frontParts.get(key);

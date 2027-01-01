@@ -601,6 +601,29 @@ function initialize() {
     renderInspector();
   }
 
+  // Only inspector roots/parts are affected; leave scene helpers alone.
+  function setInspectorVisibility(target = null) {
+    if (fileActionPending || editorsOpen()) return;
+    const roots = [...sceneItems().map(item => item.group), ...scene.children.filter(isObjectGroup)]
+      .filter(object => object.parent === scene);
+    if (room) roots.unshift(room.group);
+    const ancestors = new Set();
+    if (target) {
+      for (let node = target.parent; node && node !== scene; node = node.parent) ancestors.add(node);
+    }
+    function visit(node, inside = false) {
+      const keep = inside || node === target;
+      node.visible = !target || keep || ancestors.has(node);
+      for (const child of node.children) {
+        if (child.userData.sceneNode || isObjectGroup(child)) visit(child, keep);
+      }
+    }
+    for (const root of roots) visit(root);
+    refreshSelectionBoxes();
+    views.refresh();
+    renderInspector();
+  }
+
   function setObjectMaterial(object, id) {
     if (fileActionPending || editorsOpen()) return;
     assignMaterial(object, id);
@@ -647,6 +670,8 @@ function initialize() {
       () => setObjectsVisible(selected, false));
     add(!dimension && selected.some(unit => !unit.visible), multiple ? 'Pokaż zaznaczenie' : 'Pokaż',
       () => setObjectsVisible(selected, true));
+    add(true, 'Pokaż wszystkie obiekty', () => setInspectorVisibility());
+    add(!dimension && !multiple, 'Pokaż solo', () => setInspectorVisibility(object));
     add(multiple, 'Grupuj', groupSelection, 'Ctrl+G');
     add(selectedUnits.some(isObjectGroup), 'Rozgrupuj', ungroupSelection, 'Ctrl+Shift+G');
     add(room?.walls.length && (collective || movableRoot), 'Wstaw na ścianę…', showWallPlacement);
@@ -2186,7 +2211,7 @@ function initialize() {
         angleDimensionButton: byId('angleDimensionTool'),
         seriesDimensionButton: byId('seriesDimensionTool'),
         selectButton: byId('selectTool'), moveButton: byId('moveTool'), rotateButton: byId('rotateTool'),
-        selectVariants: byId('selectToolVariants'), selectOptions: byId('selectToolOptions'),
+        selectOptions: byId('selectToolOptions'),
         selectPartButton: byId('selectPartTool'), selectPartHint: byId('selectPartHint'),
         snapButtons: { corners: byId('snapCorners'), edges: byId('snapEdges'), surfaces: byId('snapSurfaces') },
         hint: byId('rotateHint'), moveHint: byId('moveHint'), panel: byId('transformPanel'),

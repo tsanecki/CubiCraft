@@ -108,7 +108,7 @@ function finish(mesh, textured, surface, opaque, wallsXray) {
   }
   material.color.copy(surface?.color ?? mesh.material.color);
   if (material.isMeshStandardMaterial) material.roughness = surface?.roughness ?? mesh.material.roughness;
-  material.opacity = surface?.opacity ?? (wall || (opaque && !mesh.userData.glazing) ? 1 : mesh.material.opacity);
+  material.opacity = surface?.opacity ?? (wall || (opaque && !mesh.userData.glazing && !mesh.userData.customFrontGlass) ? 1 : mesh.material.opacity);
   if (xray) material.opacity = Math.min(material.opacity, mesh.material.opacity);
   material.transparent = material.opacity < 1;
   material.depthWrite = !material.transparent;

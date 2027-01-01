@@ -95,19 +95,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .snap-tools .scene-tool { width: 19px; height: 19px; padding: 0; border-radius: 3px; }
 .snap-tools .scene-tool svg { width: 11px; height: 11px; }
 .dimension-tool-group, .select-tool-group { position: relative; }
-.select-tool-group .select-tool-variants {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  background: var(--panel);
-}
-.select-tool-variants svg { width: 17px; height: 17px; }
-.select-tool-group .select-tool-variants:is(:hover, [aria-expanded="true"], [data-individual]) { background: #203653; color: #b8dbff; }
-#dimensionTool { position: relative; touch-action: manipulation; }
-#dimensionTool::after {
+#selectTool, #dimensionTool { position: relative; touch-action: manipulation; }
+#selectTool svg { display: none; }
+#selectTool:not([data-individual]) .select-root-icon,
+#selectTool[data-individual] .select-part-icon { display: block; }
+#selectTool::after, #dimensionTool::after {
   content: '';
   position: absolute;
   right: 3px;

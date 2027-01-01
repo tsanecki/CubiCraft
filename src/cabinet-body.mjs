@@ -84,6 +84,8 @@ export function cabinetFrontBoards(data, layout = frontLayout(data), measures = 
         collect(cell);
         continue;
       }
+      // Purchased fronts are assemblies, not board stock for machining or cutting.
+      if (cell.type === 'customFront') continue;
       const key = 'fronts/' + cell.id;
       const thickness = data.frontBoards?.[key]?.thickness ?? data.front.thickness;
       const start = data.front.inset ? measures.frontZ - thickness : measures.frontInnerZ;

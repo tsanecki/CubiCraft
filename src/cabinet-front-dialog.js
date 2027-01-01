@@ -1,8 +1,44 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
 import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
+import { customFrontCatalog, customFrontProfile } from './custom-fronts.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
-const types = { front: 'Front', frontDivision: 'Podział Frontu' };
+const types = { front: 'Front', frontDivision: 'Podział Frontu', customFront: 'Front niestandardowy' };
+
+// Local SVG thumbnails: no network access required in the Electron renderer.
+function catalogPicker(selected, onPick) {
+  const list = document.createElement('div');
+  list.className = 'custom-front-catalog';
+  for (const profile of customFrontCatalog) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'outline-button';
+    button.setAttribute('aria-pressed', String(profile.id === selected));
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 120');
+    svg.setAttribute('aria-hidden', 'true');
+    const rect = (x, y, w, h, fill) => {
+      const r = document.createElementNS(ns, 'rect');
+      for (const [k,v] of Object.entries({ x, y, width: w, height: h, fill })) r.setAttribute(k, v);
+      svg.append(r);
+    };
+    const edge = Math.max(0.7, profile.face * 3);
+    rect(15, 5, 70, 110, '#626970');
+    rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
+    const title = document.createElement('strong');
+    title.textContent = profile.name;
+    const detail = document.createElement('small');
+    detail.textContent = 'ALU · ' + profile.depth * 10 + ' mm';
+    button.append(svg, title, detail);
+    button.onclick = () => {
+      for (const sibling of list.children) sibling.setAttribute('aria-pressed', String(sibling === button));
+      onPick(profile.id);
+    };
+    list.append(button);
+  }
+  return list;
+}
 
 function newDivision(firstCell) {
   return {
@@ -33,6 +69,7 @@ export function setupCabinetFront(dialog) {
     const previousBoards = { ...boards };
     let committed = false;
     let front = item.type === 'front' ? item : null;
+    let custom = item.type === 'customFront' ? { ...item } : null;
     opening.value = boards['fronts/' + item.id]?.opening ?? '';
     let division = item.type === 'frontDivision' ? createDivision(item) : null;
 
@@ -43,9 +80,11 @@ export function setupCabinetFront(dialog) {
 
     function render() {
       if (type.value === 'front') front ??= { type: 'front', id: newId() };
-      if (type.value === 'frontDivision') division ??= createDivision(newDivision(front));
+      if (type.value === 'customFront') custom ??= { type: 'customFront', id: newId(), profile: customFrontCatalog[0].id };
+      if (type.value === 'frontDivision') division ??= createDivision(newDivision(front ?? custom));
       frontHint.hidden = opening.disabled = opening.closest('label').hidden = type.value !== 'front';
-      content.replaceChildren(...(type.value === 'frontDivision' ? [division.element] : []));
+      content.replaceChildren(...(type.value === 'frontDivision' ? [division.element]
+        : type.value === 'customFront' ? [catalogPicker(custom.profile, id => { custom.profile = id; })] : []));
     }
 
     function saveOpening() {
@@ -71,7 +110,8 @@ export function setupCabinetFront(dialog) {
     form.onsubmit = event => {
       event.preventDefault();
       if (!editor.open || editor.inert) return;
-      const current = type.value === 'frontDivision' ? division.read() : type.value === 'front' ? front : null;
+      const current = type.value === 'frontDivision' ? division.read() : type.value === 'front' ? front
+        : type.value === 'customFront' ? custom : null;
       saveOpening();
       committed = true;
       editor.close();
@@ -92,14 +132,16 @@ export function setupCabinetFront(dialog) {
     const edit = document.createElement('button');
     const fieldName = 'Pole ' + (index + 1);
     select.setAttribute('aria-label', 'Wstaw obiekt · ' + fieldName);
-    select.append(new Option('Puste', ''), new Option(types.front, 'front'), new Option(types.frontDivision, 'frontDivision'));
+    select.append(new Option('Puste', ''), new Option(types.front, 'front'), new Option(types.frontDivision, 'frontDivision'),
+      new Option(types.customFront, 'customFront'));
     edit.type = 'button';
     edit.className = 'outline-button';
     edit.textContent = 'Edytuj';
     row.append(name, select, edit);
 
     function render() {
-      name.textContent = current ? fieldName + ' · ' + types[current.type] : fieldName;
+      name.textContent = current ? fieldName + ' · ' + types[current.type]
+        + (current.type === 'customFront' ? ' · ' + customFrontProfile(current.profile).name : '') : fieldName;
       select.hidden = Boolean(current);
       select.value = '';
       edit.hidden = !current;
@@ -118,6 +160,16 @@ export function setupCabinetFront(dialog) {
 
     function add() {
       if (current || !select.value) return;
+      if (select.value === 'customFront') {
+        select.value = '';
+        editCell({ type: 'customFront', id: newId(), profile: customFrontCatalog[0].id }, updated => {
+          current = updated;
+          render();
+          (current ? edit : select).focus();
+          row.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        return;
+      }
       current = select.value === 'front' ? { type: 'front', id: newId() } : newDivision(null);
       render();
       edit.focus();

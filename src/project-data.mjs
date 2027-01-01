@@ -13,6 +13,7 @@ import { outlineWallId, validRoomOutline } from './room-outline.mjs';
 import { isLengthUnit } from './length-units.mjs';
 import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
+import { customFrontProfile, hasCustomFront, customFrontDepth } from './custom-fronts.mjs';
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
@@ -43,7 +44,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -259,6 +260,9 @@ function validateGeometry(project, archiveVersion = 0) {
         item => item.type === 'ballBearing' && Object.hasOwn(item, 'frontWall'))) {
         throw new Error('Opcja przedniej ścianki szuflady kulkowej wymaga formatu CUBI 50.');
       }
+      if (archiveVersion < 53 && hasCustomFront(cabinet.front?.division)) {
+        throw new Error('Front niestandardowy wymaga formatu CUBI 53.');
+      }
       if (archiveVersion < 51 && hasFrontOpeningDirections(cabinet.frontBoards)) {
         throw new Error('Kierunek otwierania frontu wymaga formatu CUBI 51.');
       }
@@ -438,7 +442,7 @@ export function cabinetMeasures(cabinet) {
   const backFrontZ = back.type === 'inset' || back.type === 'grooved' ? backRearZ + backThickness : rear;
   const outerFrontZ = dimensions.depth / 2;
   const frontInnerZ = outerFrontZ - front.thickness;
-  const setbackZ = outerFrontZ - insetFrontThickness(cabinet) - front.bodyGap;
+  const setbackZ = outerFrontZ - Math.max(insetFrontThickness(cabinet), customFrontDepth(front.division)) - front.bodyGap;
   const frontZ = front.inset ? outerFrontZ : setbackZ;
   return {
     bodyDepth: frontZ - rear,
@@ -458,7 +462,8 @@ function insetFrontThickness(cabinet) {
   function thickness(cell) {
     if (!cell) return front.thickness;
     if (cell.type === 'front') return frontBoards['fronts/' + cell.id]?.thickness ?? front.thickness;
-    return cell.cells.reduce((max, child) => Math.max(max, thickness(child)), front.thickness);
+    if (cell.type === 'customFront') return customFrontProfile(cell.profile)?.depth ?? front.thickness;
+    return cell?.cells?.reduce((max, child) => Math.max(max, thickness(child)), front.thickness) ?? front.thickness;
   }
   return thickness(frontLayout(cabinet));
 }
@@ -653,8 +658,13 @@ export function frontLayout(cabinet) {
       offset += (horizontal ? 1 : -1) * (span + division.gap);
       if (cell === null) {
         cells.push(null);
-      } else if (hasFields(cell, ['type', 'id']) && cell.type === 'front') {
+      } else if ((hasFields(cell, ['type', 'id']) && cell.type === 'front')
+        || (hasFields(cell, ['type', 'id', 'profile']) && cell.type === 'customFront')) {
         if (!claim(cell.id)) return null;
+        if (cell.type === 'customFront') {
+          const profile = customFrontProfile(cell.profile);
+          if (!profile || Math.min(space.right - space.left, space.top - space.bottom) <= 2 * profile.rear) return null;
+        }
         const tolerance = 1e-8;
         if (front.inset && (space.left < opening.left - tolerance || space.right > opening.right + tolerance
           || space.top > opening.top + tolerance || space.bottom < opening.bottom - tolerance)) return null;
