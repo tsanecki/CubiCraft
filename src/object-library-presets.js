@@ -1,3 +1,7 @@
+import { coffeeMachineModels, buildCoffeeMachine } from './coffee-machine-models.mjs';
+import { catalogFridgeModels, buildCatalogFridge } from './catalog-fridge-models.mjs';
+import { inductionHobModels, buildInductionHob } from './induction-hob-models.mjs';
+import { liebherrModels, buildLiebherr } from './liebherr-fridge-models.mjs';
 import { applianceModels, buildAppliance } from './built-in-appliance-models.mjs';
 import * as THREE from 'three';
 import { buildFrankeSink } from './franke-sink-models.mjs';
@@ -135,6 +139,10 @@ function groheAngleValve(group) {
 }
 
 const builders = {
+  ...Object.fromEntries(Object.entries(coffeeMachineModels).map(([id, model]) => [id, group => buildCoffeeMachine(THREE, group, model)])),
+  ...Object.fromEntries(Object.entries(catalogFridgeModels).map(([id, model]) => [id, group => buildCatalogFridge(THREE, group, model)])),
+  ...Object.fromEntries(Object.entries(inductionHobModels).map(([id, model]) => [id, group => buildInductionHob(THREE, group, model)])),
+  ...Object.fromEntries(Object.entries(liebherrModels).map(([id, model]) => [id, group => buildLiebherr(THREE, group, model)])),
   ...Object.fromEntries(Object.entries(applianceModels).map(([id, model]) => [id, group => buildAppliance(THREE, group, model)])),
   sink: group => bowl(group, 56, 48, 19, 0xb6c1c7),
   'franke-bfg-611-62': group => buildFrankeSink(group, 'franke-bfg-611-62'),
@@ -209,7 +217,11 @@ export function defaultLibraryObjects() {
       const size = fixedLength(span);
       return { id, ...defaultObjectMetadata(id, name), category, size, bytes, dimensions: ratio.toArray().map(value => value * size),
         ...(materialId && { materialId }),
-        ...(applianceModels[id] && { mountingDimensions: applianceModels[id].mountingDimensions.slice() }) };
+        ...(applianceModels[id] && { mountingDimensions: applianceModels[id].mountingDimensions.slice() }),
+        ...(catalogFridgeModels[id] && { dimensions: ratio.toArray().map(value => fixedLength(value * size)) }),
+        ...(catalogFridgeModels[id]?.builtIn && { mountingDimensions: catalogFridgeModels[id].dimensions.slice() }),
+        ...(liebherrModels[id] && { dimensions: ratio.toArray().map(value => fixedLength(value * size)) }),
+        ...(liebherrModels[id]?.builtIn && { mountingDimensions: liebherrModels[id].dimensions.slice() }) };
     } finally { disposeSceneObject({ group }); }
   });
   return models;

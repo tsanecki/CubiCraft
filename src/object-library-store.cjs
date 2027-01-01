@@ -162,7 +162,7 @@ async function listMetadata(root) {
         const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(4097) });
         if (bytesRead > 4096) continue;
         const value = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
-        if (validObjectMetadata(value)) result.push({ id, name: value.name, manufacturer: value.manufacturer, builtIn: value.builtIn });
+        if (validObjectMetadata(value)) result.push({ id, name: value.name, manufacturer: value.manufacturer, builtIn: value.builtIn, ...(value.subcategory && { subcategory: value.subcategory }) });
       } finally { await file.close(); }
     } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
   }
@@ -173,7 +173,7 @@ async function saveMetadata(root, id, value) {
   const { validObjectMetadata } = await objectData;
   if (!validObjectMetadata(value)) throw new Error('Nieprawidłowe dane obiektu.');
   const path = await metadataPath(root, id);
-  const record = { name: value.name.trim(), manufacturer: value.manufacturer.trim(), builtIn: value.builtIn };
+  const record = { name: value.name.trim(), manufacturer: value.manufacturer.trim(), builtIn: value.builtIn, ...(value.subcategory && { subcategory: value.subcategory }) };
   await mkdir(join(root, 'metadata-v1'), { recursive: true });
   const temporary = path + '.' + randomUUID() + '.tmp';
   try {

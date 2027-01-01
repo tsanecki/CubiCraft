@@ -1,5 +1,6 @@
 import { formatSize } from './display-units.js';
-import { objectCategories, validLibraryEntry, validObjectMetadata, defaultObjectMetadata } from './object-library-data.mjs';
+import { validLibraryEntry, validObjectMetadata, defaultObjectMetadata } from './object-library-data.mjs';
+import { groupObjectLibrary, objectSubcategory, objectPath, populateObjectSubcategories } from './object-library-tree.mjs';
 import { defaultLibraryObjects } from './object-library-presets.js';
 import { setupObjectThumbnails } from './object-thumbnail.js';
 
@@ -38,6 +39,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     <form>
       <label>Nazwa obiektu<input name="name" required maxlength="255"></label>
       <label>Producent<input name="manufacturer" maxlength="255"></label>
+      <label>Kategoria / podkategoria<select name="subcategory" required></select></label>
       <label><input type="checkbox" name="builtIn"> Obiekt do zabudowy</label>
       <p data-error role="alert" hidden></p>
       <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
@@ -45,6 +47,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     </form>`;
   document.body.append(editor);
   const form = editor.querySelector('form'), field = name => form.elements.namedItem(name);
+  populateObjectSubcategories(field('subcategory'));
   const submit = form.querySelector('[type=submit]'), cancel = form.querySelector('[data-cancel]');
   const editError = form.querySelector('[data-error]');
   let editing = null, saving = false;
@@ -54,6 +57,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     field('name').value = entry.name;
     field('manufacturer').value = entry.manufacturer;
     field('builtIn').checked = entry.builtIn;
+    field('subcategory').value = objectSubcategory(entry);
     editError.hidden = true;
     editor.showModal();
   }
@@ -62,7 +66,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (!editor.open || editor.inert || saving || !editing) return;
-    const value = { name: field('name').value.trim(), manufacturer: field('manufacturer').value.trim(), builtIn: field('builtIn').checked };
+    const value = { name: field('name').value.trim(), manufacturer: field('manufacturer').value.trim(), builtIn: field('builtIn').checked, subcategory: field('subcategory').value };
     if (!validObjectMetadata(value)) {
       editError.textContent = 'Nieprawidłowa nazwa lub producent.'; editError.hidden = false; return;
     }
@@ -71,7 +75,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
       const saved = await api.saveObjectMetadata(editing, value);
       if (!saved || saved.id !== editing || !validObjectMetadata(saved)) throw new Error('Nie zapisano danych obiektu.');
       overrides.set(editing, saved);
-      editor.close(); render();
+      editor.close(); revealEntry({ ...local.get(editing), ...saved, id: editing, category: saved.subcategory }); render();
     } catch (error) { editError.textContent = error.message; editError.hidden = false; }
     finally { saving = submit.disabled = cancel.disabled = false; }
   };
@@ -80,7 +84,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
   const observer = new IntersectionObserver(entries => {
     if (!open || panel.hidden) return;
     for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting || !target.isConnected || !target.closest('details')?.open) continue;
+      if (!isIntersecting || !target.isConnected || target.closest('details:not([open])')) continue;
       observer.unobserve(target);
       thumbnail(thumbnailEntries.get(target)).then(image => {
         if (target.isConnected) target.src = image;
@@ -88,37 +92,38 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     }
   }, { root: list, rootMargin: '100px' });
   let open = false, loaded = false, loading = false, busy = false;
-  const normalize = value => value.toLocaleLowerCase('pl').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l');
+  function revealEntry(entry) {
+    const { category, sub, brandKey } = objectPath(entry);
+    for (const path of [[category], [category, sub], [category, sub, brandKey]]) expanded.add(JSON.stringify(path));
+  }
 
   function render() {
     observer.disconnect();
     if (!open || panel.hidden) return;
-    const query = normalize(search.value.trim());
+    const query = search.value.trim();
     const records = [...defaultLibraryObjects(), ...local.values()].map(entry => ({
       ...entry, ...(entry.manufacturer === undefined ? defaultObjectMetadata(entry.id, entry.name) : {}),
       ...overrides.get(entry.id)
     }));
     list.replaceChildren();
-    let matches = 0;
-    for (const [category, label] of Object.entries(objectCategories)) {
-      const entries = records.filter(record => record.category === category
-        && normalize(record.name + ' ' + record.manufacturer + ' ' + label + (record.builtIn ? ' do zabudowy' : '')).includes(query));
-      if (query && !entries.length) continue;
-      matches += entries.length;
+    const groups = groupObjectLibrary(records, query);
+    function appendGroup(node, parent, level) {
       const group = document.createElement('details');
-      group.className = 'material-group';
-      group.open = query ? !collapsedResults.has(category) : expanded.has(category);
+      group.className = 'material-group object-tree-level-' + level;
+      group.open = query ? !collapsedResults.has(node.key) : expanded.has(node.key);
       group.addEventListener('toggle', () => {
         if (!group.isConnected) return;
         const state = query ? collapsedResults : expanded;
-        if (query ? !group.open : group.open) state.add(category);
-        else state.delete(category);
+        if (query ? !group.open : group.open) state.add(node.key);
+        else state.delete(node.key);
       });
       const summary = document.createElement('summary');
       summary.className = 'material-group-title';
-      summary.textContent = label;
+      summary.textContent = node.label;
       group.append(summary);
-      for (const entry of entries) {
+      parent.append(group);
+      for (const child of node.children ?? []) appendGroup(child, group, level + 1);
+      for (const entry of node.entries ?? []) {
         const row = document.createElement('div');
         row.className = 'object-library-row';
         const preview = document.createElement('img');
@@ -165,9 +170,9 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         group.append(row);
         observer.observe(preview);
       }
-      list.append(group);
     }
-    if (!matches) {
+    for (const group of groups) appendGroup(group, list, 0);
+    if (!groups.length) {
       const empty = document.createElement('p');
       empty.className = 'material-list-empty';
       empty.textContent = 'Nie znaleziono obiektów.';
@@ -214,7 +219,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     local.set(entry.id, entry);
     search.value = '';
     collapsedResults.clear();
-    expanded.add(entry.category);
+    revealEntry({ ...entry, ...defaultObjectMetadata(entry.id, entry.name) });
     render();
   };
 }

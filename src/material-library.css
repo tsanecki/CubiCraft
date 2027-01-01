@@ -93,3 +93,10 @@
 .built-in-fit[data-fits="true"] { color: #a4e0b0; }
 .built-in-object-editor .modal-actions { margin-top: 0; }
 .built-in-object-editor .form-error { margin: 0; overflow-wrap: anywhere; }
+
+/* Three-level object catalogue; keep indentation shallow in the narrow dock. */
+.object-library .material-group { padding-bottom: 3px; }
+.object-library .material-group-title { position: static; padding: 7px 4px; overflow-wrap: anywhere; }
+.object-library .object-tree-level-1 > summary { padding-left: 13px; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.object-library .object-tree-level-2 > summary { padding-left: 22px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.object-library .object-tree-level-0 > summary { border-bottom: 1px solid var(--line); }

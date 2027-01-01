@@ -1,3 +1,8 @@
+import { coffeeMachineModels } from './coffee-machine-models.mjs';
+import { catalogFridgeModels } from './catalog-fridge-models.mjs';
+import { validObjectSubcategory } from './object-library-tree.mjs';
+import { inductionHobModels } from './induction-hob-models.mjs';
+import { liebherrModels } from './liebherr-fridge-models.mjs';
 import { applianceModels } from './built-in-appliance-models.mjs';
 import { externalAssetId, externalMeshFloats, meshChannels, validateExternalMesh } from './external-mesh-data.mjs';
 import { fixedLength } from './length-units.mjs';
@@ -6,10 +11,14 @@ import { minExternalObjectSize, scenePositionLimit, validObjectDisplayName } fro
 export const objectCategories = Object.freeze({
   sinks: 'Zlewy', basins: 'Umywalki', largeAppliances: 'Duże AGD',
   smallAppliances: 'Małe AGD', plumbing: 'Hydraulika',
-  toilets: 'Toalety WC'
+  toilets: 'Toalety WC', inductionHobs: 'Płyty indukcyjne'
 });
 
 export const objectLibraryPresets = Object.freeze({
+  ...Object.fromEntries(Object.entries(coffeeMachineModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'smallAppliances']])),
+  ...Object.fromEntries(Object.entries(catalogFridgeModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'largeAppliances']])),
+  ...Object.fromEntries(Object.entries(inductionHobModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'inductionHobs']])),
+  ...Object.fromEntries(Object.entries(liebherrModels).map(([id, model]) => [id, ['Liebherr ' + model.name, 'largeAppliances']])),
   ...Object.fromEntries(Object.entries(applianceModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, model.kind === 'oven' ? 'largeAppliances' : 'smallAppliances']])),
   sink: ['Zlew jednokomorowy', 'sinks'],
   'franke-bfg-611-62': ['Franke Basis BFG 611-62', 'sinks'],
@@ -79,22 +88,31 @@ const builtInPresets = new Set(['oven', 'samsung-brb38g705dww',
   'samsung-brb80f30adf0', 'samsung-brb80f26acs0']);
 
 export function defaultObjectMetadata(id, name) {
-  const manufacturer = ['Franke', 'Roca', 'Samsung', 'GROHE', 'SAPHO', 'Kerra', 'Whirlpool', 'Bosch', 'Electrolux']
+  if (Object.hasOwn(coffeeMachineModels, id)) {
+    const { name, manufacturer } = coffeeMachineModels[id];
+    return { name, manufacturer, builtIn: false };
+  }
+  if (Object.hasOwn(catalogFridgeModels, id)) {
+    const { name, manufacturer, builtIn } = catalogFridgeModels[id];
+    return { name, manufacturer, builtIn };
+  }
+  const manufacturer = ['Franke', 'Roca', 'Samsung', 'GROHE', 'SAPHO', 'Kerra', 'Whirlpool', 'Bosch', 'Electrolux', 'Liebherr', 'Amica']
     .find(brand => name.toLowerCase().includes(brand.toLowerCase())) ?? '';
   return { name: manufacturer && name.startsWith(manufacturer + ' ')
     ? name.slice(manufacturer.length + 1) : name,
-    manufacturer, builtIn: builtInPresets.has(id) || Object.hasOwn(applianceModels, id) };
+    manufacturer, builtIn: builtInPresets.has(id) || Object.hasOwn(applianceModels, id) || liebherrModels[id]?.builtIn === true };
 }
 
 export function validObjectMetadata(value) {
   return Boolean(value && validObjectDisplayName(value.name)
     && typeof value.manufacturer === 'string' && value.manufacturer.length <= 255
     && !/[\x00-\x1f\x7f]/.test(value.manufacturer)
-    && typeof value.builtIn === 'boolean');
+    && typeof value.builtIn === 'boolean'
+    && (!Object.hasOwn(value, 'subcategory') || validObjectSubcategory(value.subcategory)));
 }
 
 export function validLibraryObject({ name, category, size } = {}) {
-  return validObjectDisplayName(name) && typeof category === 'string' && Object.hasOwn(objectCategories, category)
+  return validObjectDisplayName(name) && typeof category === 'string' && (Object.hasOwn(objectCategories, category) || validObjectSubcategory(category))
     && Number.isFinite(size) && size >= minExternalObjectSize && size <= scenePositionLimit;
 }
 

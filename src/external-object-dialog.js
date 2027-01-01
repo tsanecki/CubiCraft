@@ -5,7 +5,7 @@ import { convertLength, fixedLength } from './length-units.mjs';
 import { externalObjectError, identityRotation, minExternalObjectSize, scenePositionLimit } from './scene-object-data.mjs';
 import { externalMesh, parseExternalObject } from './external-object.js';
 import { fitCamera, resizeProjection } from './view-cameras.mjs';
-import { objectCategories } from './object-library-data.mjs';
+import { populateObjectSubcategories } from './object-library-tree.mjs';
 
 export function setupExternalObjectDialog(dialog) {
   const form = dialog.querySelector('form');
@@ -13,7 +13,7 @@ export function setupExternalObjectDialog(dialog) {
   const submit = form.querySelector('[type=submit]');
   const libraryFields = form.querySelector('[data-object-library-fields]');
   const { libraryName, libraryCategory } = form.elements;
-  for (const [id, label] of Object.entries(objectCategories)) libraryCategory.add(new Option(label, id));
+  populateObjectSubcategories(libraryCategory);
   const canvas = dialog.querySelector('canvas'), preview = canvas.parentElement;
   const name = dialog.querySelector('[data-model-name]'), dimensions = dialog.querySelector('[data-model-size]');
   const controlsPanel = dialog.querySelector('[data-model-controls]');
