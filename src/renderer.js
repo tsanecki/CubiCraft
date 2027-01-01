@@ -1,3 +1,4 @@
+import { builtInObjects, mapBuiltInObjects } from './built-in-object.mjs';
 import { automaticMachiningLabel } from './automatic-machining-label.mjs';
 import { addLengths, fixedLength, fixedSegments } from './length-units.mjs';
 import { displayLength, formatLength, formatSize, lengthUnit, readLength, syncLengthFields } from './display-units.js';
@@ -1115,7 +1116,7 @@ function initialize() {
       ...(item.fittedCuts?.length && {
         fittedCuts: includeMeshes ? item.fittedCuts : item.fittedCuts.map(({ tool: { meshData, ...tool }, ...cut }) => ({ ...cut, tool }))
       })
-    }));
+    })).map(record => includeMeshes ? record : mapBuiltInObjects(record, ({ meshData, ...item }) => item));
     if (room) {
       historyNodes?.unshift(room);
       objects.unshift(roomData());
@@ -1142,6 +1143,7 @@ function initialize() {
     const identity = nodes.map(({ group, number, bytes, data, fittedCuts }) => {
       // Imported mesh bytes are immutable and can be shared across history steps.
       if (bytes) assets.set(data.assetId, bytes);
+      for (const item of builtInObjects(data)) assets.set(item.assetId, item.meshData);
       for (const { tool } of fittedCuts ?? []) {
         if (tool.meshData) assets.set(tool.assetId, tool.meshData);
       }
@@ -1267,8 +1269,26 @@ function initialize() {
     return item;
   }
 
+  function projectMeshBytes(excluded) {
+    const assets = new Map();
+    for (const item of sceneItems()) {
+      if (item === excluded) continue;
+      if (item.bytes) assets.set(item.data.assetId, item.bytes.byteLength);
+      for (const device of builtInObjects(item.data)) assets.set(device.assetId, device.meshData.byteLength);
+      for (const { tool } of item.fittedCuts ?? []) if (tool.meshData) assets.set(tool.assetId, tool.meshData.byteLength);
+    }
+    return [...assets.values()].reduce((sum, size) => sum + size, 0);
+  }
+
+  function checkCabinetMeshBudget(data, replaced) {
+    let used = projectMeshBytes(replaced);
+    for (const device of builtInObjects(data)) used += device.meshData?.byteLength ?? 0;
+    for (const { tool } of replaced?.fittedCuts ?? []) if (tool.meshData) used += tool.meshData.byteLength;
+    if (used > maxExternalProjectBytes) return 'Siatki w projekcie przekraczają limit 64 MiB.';
+  }
+
   function checkModelBudget(record, replaced) {
-    const used = externalObjects.reduce((sum,item) => sum + (item === replaced ? 0 : item.bytes.byteLength), 0);
+    const used = projectMeshBytes(replaced);
     if (used + record.bytes.byteLength > maxExternalProjectBytes) throw new Error('Siatki w projekcie przekraczają limit 64 MiB.');
   }
 
@@ -1528,6 +1548,10 @@ function initialize() {
   function replaceCabinet(cabinet, data, cuts = cabinet.fittedCuts) {
     const key = selectedObject?.userData.sceneNode?.key;
     let replacement;
+    const issue = cabinetIssue(data);
+    if (issue) return issue.message;
+    const budget = checkCabinetMeshBudget(data, cabinet);
+    if (budget) return budget;
     try { replacement = createCabinet(data); }
     catch (error) { return error.message; }
     restoreObjectIdentity(cabinet.group, replacement.group);
@@ -1785,6 +1809,8 @@ function initialize() {
   }
 
   function insertCabinet(data) {
+    const budget = checkCabinetMeshBudget(data);
+    if (budget) return budget;
     const { width, height, depth } = data.dimensions;
     const error = placeNewObject(data, width, height, depth);
     if (error) return error;
@@ -1825,7 +1851,7 @@ function initialize() {
   }
 
   function insertExternalObject(data, bytes, ratio, materialId) {
-    const usedBytes = externalObjects.reduce((total, item) => total + item.bytes.byteLength, 0);
+    const usedBytes = projectMeshBytes();
     if (usedBytes + bytes.byteLength > maxExternalProjectBytes) return 'Siatki w projekcie przekraczają limit 64 MiB.';
     const error = placeNewObject(data, data.size * ratio.x, data.size * ratio.y, data.size * ratio.z);
     if (error) return error;
@@ -1848,7 +1874,7 @@ function initialize() {
     try {
       for (const record of objects) {
         const { fittedCuts, materials, removedParts, displayName, ...data } = record;
-        if (!fittedCuts?.length && !data.bodyBoards && !data.frontBoards) continue;
+        if (!fittedCuts?.length && !data.bodyBoards && !data.frontBoards && builtInObjects(data).next().done) continue;
         const item = furnitureFactories[data.type](data);
         removeSceneParts(item.group, removedParts);
         restoreFittedCuts(item, fittedCuts);
@@ -1978,6 +2004,7 @@ function initialize() {
         const objects = JSON.parse(state.key);
         for (const object of objects) {
           if (object.type === 'externalObject') object.meshData = state.assets.get(object.assetId);
+          for (const item of builtInObjects(object)) item.meshData = state.assets.get(item.assetId);
           for (const { tool } of object.fittedCuts ?? []) {
             if (tool.type === 'externalObject') tool.meshData = state.assets.get(tool.assetId);
           }

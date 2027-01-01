@@ -1,3 +1,4 @@
+import { builtInError, withOpenRear, builtInObjects } from './built-in-object.mjs';
 import { operationError, hasEdgeMachining } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
@@ -45,7 +46,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -307,6 +308,11 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       const issue = cabinetIssue(cabinet);
       if (issue) throw new Error(issue.message);
+      for (const item of builtInObjects(cabinet)) {
+        if (archiveVersion < 56 || Object.hasOwn(item, 'meshData')) throw new Error('Obiekt do zabudowy wymaga formatu CUBI 56 i osobnej siatki.');
+        if (externalIds.has(item.assetId)) throw new Error('Projekt zawiera powtórzony identyfikator siatki.');
+        externalIds.add(item.assetId);
+      }
       objects.push(cabinet);
       continue;
     }
@@ -721,14 +727,14 @@ export function interiorBounds(cabinet) {
   const crownHeight = end => Math.max(0, ...cabinetCrownMembers(cabinet, end, measures)
     .filter((member) => member.rear < front && member.front > rear)
     .map((member) => member.height));
-  return {
+  return withOpenRear({
     top: dimensions.height - crownHeight('top') - margins.top,
     bottom: legHeight + crownHeight('bottom') + margins.bottom,
     left: measures.innerX - measures.innerWidth / 2 + margins.left,
     right: measures.innerX + measures.innerWidth / 2 - margins.right,
     rear,
     front
-  };
+  }, cabinet.back.type === 'none');
 }
 
 export function shelfPanels(bounds, item) {
@@ -840,7 +846,7 @@ export function divisionParts(bounds, item) {
     const next = index === spans.length - 1 ? space[end] : offset + span * sign;
     const part = { ...space, [start]: offset, [end]: next };
     offset = next;
-    return part;
+    return withOpenRear(part, bounds.openRear && (item.axis !== 'depth' || index === spans.length - 1));
   });
 }
 
@@ -882,6 +888,7 @@ export function interiorItemsError(items, space, divisionAxis) {
   if (!Array.isArray(items) || items.length > 1) return 'W każdej przestrzeni można dodać jeden element wyposażenia.';
   if (!items.length) return '';
   const [item] = items;
+  if (item?.type === 'libraryObject') return builtInError(item, space);
   if (item?.type === 'panel') {
     if (interiorPanel(space, item, divisionAxis)) return '';
     return divisionAxis ? 'Nieprawidłowa płyta w części podziału.' : 'Płyta musi mieścić się w dostępnej przestrzeni. Sprawdź położenie i grubość.';

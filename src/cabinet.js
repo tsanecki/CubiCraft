@@ -1,3 +1,5 @@
+import { builtInError, builtInPosition, checkBuiltInMesh } from './built-in-object.mjs';
+import { externalMesh } from './external-object.js';
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
@@ -227,7 +229,15 @@ export function createCabinet(data) {
   function addEquipment(parent, key, items, bounds, itemPath, divisionAxis) {
     const [item] = items;
     if (!item) return;
-    if (item.type === 'shelves') {
+    if (item.type === 'libraryObject') {
+      const error = builtInError(item, bounds);
+      if (error) throw new Error(error);
+      checkBuiltInMesh(item);
+      const mesh = externalMesh(item.meshData, item.size);
+      mesh.name = item.name;
+      mesh.position.set(...builtInPosition(item, bounds));
+      parent.add(sceneNode(mesh, key, { itemPath }));
+    } else if (item.type === 'shelves') {
       const shelves = addGroup(parent, key, 'Półki', { itemPath });
       for (const [index, panel] of shelfPanels(bounds, item).entries()) {
         addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
@@ -292,7 +302,8 @@ export function createCabinet(data) {
 
   if (data.interior.items.length) {
     const interior = addGroup(group, 'interior', 'Wnętrze', { section: 'interior' });
-    addEquipment(interior, 'interior/item', data.interior.items, interiorBounds(data), []);
+    try { addEquipment(interior, 'interior/item', data.interior.items, interiorBounds(data), []); }
+    catch (error) { disposeCabinet({ group }, [board, front, backMaterial, leg, edges]); throw error; }
   }
 
   if (legHeight > 0) {

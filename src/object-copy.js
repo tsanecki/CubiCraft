@@ -1,3 +1,4 @@
+import { builtInObjects } from './built-in-object.mjs';
 import * as THREE from 'three';
 import { addLengths, fixedLength } from './length-units.mjs';
 import { lowestMeshProjection } from './scene-height.mjs';
@@ -23,9 +24,11 @@ export function prepareCopies(records, existing, factories) {
   const copies = structuredClone(records);
   for (const record of copies) {
     if (record.type === 'externalObject') record.assetId = crypto.randomUUID().replaceAll('-', '');
+    for (const item of builtInObjects(record)) item.assetId = crypto.randomUUID().replaceAll('-', '');
   }
   for (const record of [...existing, ...copies]) {
     if (record.meshData) assets.set(record.assetId, record.meshData.byteLength);
+    for (const item of builtInObjects(record)) assets.set(item.assetId, item.meshData.byteLength);
     for (const { tool } of record.fittedCuts ?? []) {
       if (tool.meshData) assets.set(tool.assetId, tool.meshData.byteLength);
     }

@@ -8,6 +8,7 @@ import { ballBearingRunners } from './ball-bearing-drawer.mjs';
 import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
 export function describeItem(item) {
+    if (item.type === 'libraryObject') return [item.manufacturer, item.name].filter(Boolean).join(' ') + ' · ' + formatSize(item.dimensions);
     if (item.type === 'tandem') return `TANDEM · ${formatSize([item.height, item.nominalLength], 'mm')} · płyta ${formatLength(item.thickness, 'mm')}`;
     if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${formatSize([item.height, item.nominalLength], 'mm')}`;
     if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${formatLength(item.nominalLength, 'mm')}`;
