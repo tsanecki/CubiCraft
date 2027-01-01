@@ -1,0 +1,128 @@
+import { formatSize, formatLength } from './display-units.js';
+import { defaultLibraryObjects } from './object-library-presets.js';
+import { setupObjectThumbnails } from './object-thumbnail.js';
+import { builtInCatalog, catalogFitError, matchesBuiltIn, selectBuiltIn } from './built-in-catalog.mjs';
+
+export function setupBuiltInObjectDialog(api) {
+  const thumbnail = setupObjectThumbnails(api);
+  return function showBuiltInObjectDialog(current, bounds, onSave) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'modal material-editor built-in-object-editor';
+    dialog.dataset.builtInObjectEditor = '';
+    dialog.setAttribute('aria-labelledby', 'builtInObjectTitle');
+    dialog.innerHTML = `<div class="modal-header">
+      <h2 id="builtInObjectTitle"></h2>
+      <button type="button" class="close-button" data-cancel aria-label="Zamknij">×</button>
+    </div>
+    <p class="modal-intro" data-space></p>
+    <p class="material-note" data-current hidden></p>
+    <label>Szukaj obiektu<input type="search" placeholder="Nazwa, producent lub model…" autofocus></label>
+    <label class="built-in-filter"><input type="checkbox" data-only-fitting> Pokaż tylko pasujące obiekty</label>
+    <p class="material-library-status" role="status" data-status></p>
+    <div class="material-list built-in-list" aria-label="Obiekty do zabudowy"></div>
+    <p class="form-error" data-error role="alert" hidden></p>
+    <div class="modal-actions"><button type="button" class="outline-button" data-retry hidden>Odśwież</button>
+      <button type="button" class="outline-button" data-cancel>Anuluj</button></div>`;
+    const find = selector => dialog.querySelector(selector);
+    const search = find('input[type=search]'), only = find('[data-only-fitting]');
+    const list = find('.built-in-list'), status = find('[data-status]'), error = find('[data-error]');
+    const retry = find('[data-retry]');
+    let records = [], busy = false, loading = false, closed = false;
+    const previews = new WeakMap();
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !target.isConnected || closed) continue;
+        observer.unobserve(target);
+        thumbnail(previews.get(target)).then(image => {
+          if (target.isConnected && !closed) target.src = image;
+        }).catch(() => { if (target.isConnected) target.alt = 'Brak podglądu'; });
+      }
+    }, { root: list, rootMargin: '100px' });
+    function report(message = '') {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+    function setBusy(value) {
+      busy = value;
+      search.disabled = only.disabled = retry.disabled = value;
+      for (const button of dialog.querySelectorAll('[data-cancel]')) button.disabled = value;
+      for (const button of list.querySelectorAll('button')) button.disabled = value || button.dataset.fits !== 'true';
+    }
+    function render() {
+      observer.disconnect();
+      list.replaceChildren();
+      const matches = records.map(entry => ({ entry, issue: catalogFitError(entry, bounds) }))
+        .filter(({ entry, issue }) => matchesBuiltIn(entry, search.value) && (!only.checked || !issue));
+      status.textContent = `${matches.length} z ${records.length} obiektów do zabudowy`;
+      for (const { entry, issue } of matches) {
+        const row = document.createElement('div');
+        row.className = 'object-library-row built-in-row';
+        const image = document.createElement('img');
+        image.className = 'material-thumbnail'; image.alt = ''; image.decoding = 'async';
+        previews.set(image, entry);
+        const description = document.createElement('div'); description.className = 'material-row-description';
+        const name = document.createElement('span'); name.className = 'material-row-name';
+        name.textContent = [entry.manufacturer, entry.name].filter(Boolean).join(' ');
+        const dimensions = document.createElement('span'); dimensions.className = 'material-row-detail';
+        dimensions.textContent = formatSize(entry.dimensions);
+        const fit = document.createElement('span'); fit.className = 'built-in-fit';
+        const overhang = entry.dimensions[2] - (bounds.front - bounds.rear);
+        fit.dataset.fits = String(!issue);
+        fit.textContent = issue || (overhang > 1e-8 ? `Pasuje · wystaje z tyłu ${formatLength(overhang)}` : 'Pasuje');
+        description.append(name, dimensions, fit);
+        const button = document.createElement('button'); button.type = 'button';
+        button.className = 'outline-button'; button.textContent = current ? 'Wymień' : 'Wstaw';
+        button.dataset.fits = String(!issue); button.disabled = Boolean(issue) || busy;
+        button.setAttribute('aria-label', button.textContent + ' ' + name.textContent);
+        if (issue) button.title = issue;
+        button.onclick = async () => {
+          if (busy || closed || dialog.inert || issue) return;
+          report(); setBusy(true);
+          try {
+            const item = await selectBuiltIn(entry, bounds, id => api.readLibraryObject(id), crypto.randomUUID().replaceAll('-', ''));
+            if (closed || !dialog.open || dialog.inert) return;
+            const saveError = onSave(item);
+            if (saveError) throw new Error(saveError);
+            dialog.close();
+          } catch (err) { if (!closed) report(err.message || 'Nie udało się wstawić obiektu.'); }
+          finally { if (!closed) setBusy(false); }
+        };
+        row.append(image, description, button); list.append(row); observer.observe(image);
+      }
+      if (!matches.length) {
+        const empty = document.createElement('p'); empty.className = 'material-list-empty';
+        empty.textContent = records.length ? 'Brak obiektów spełniających kryteria.' : 'Brak obiektów oznaczonych jako do zabudowy. Zmień atrybut w bibliotece obiektów.';
+        list.append(empty);
+      }
+    }
+    async function load() {
+      if (loading || busy || closed) return;
+      loading = true; report(); retry.hidden = true;
+      search.disabled = only.disabled = true;
+      status.textContent = 'Wczytywanie biblioteki obiektów…';
+      try {
+        const [imported, metadata] = await Promise.all([api.listLibraryObjects(), api.listObjectMetadata()]);
+        if (closed) return;
+        records = builtInCatalog(defaultLibraryObjects(), imported, metadata);
+        render();
+      } catch (err) {
+        if (!closed) { status.textContent = ''; report(err.message || 'Nie udało się odczytać biblioteki.'); retry.hidden = false; }
+      } finally { loading = false; if (!closed) search.disabled = only.disabled = false; }
+    }
+    find('h2').textContent = current ? 'Wymień obiekt do zabudowy' : 'Wstaw obiekt do zabudowy';
+    find('[data-space]').textContent = 'Dostępna przestrzeń (szer. × wys. × gł.): '
+      + formatSize([bounds.right - bounds.left, bounds.top - bounds.bottom, bounds.front - bounds.rear])
+      + (bounds.openRear ? ' · Obiekt może wystawać z tyłu.' : ' · Głębokość ograniczona.');
+    if (current) {
+      const note = find('[data-current]'); note.hidden = false;
+      note.textContent = 'Obecny obiekt: ' + [current.manufacturer, current.name].filter(Boolean).join(' ') + ' · ' + formatSize(current.dimensions);
+    }
+    search.addEventListener('input', () => { report(); if (!loading) render(); });
+    only.addEventListener('change', () => { report(); if (!loading) render(); });
+    retry.onclick = load;
+    for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => { if (!busy) dialog.close(); };
+    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener('close', () => { closed = true; observer.disconnect(); dialog.remove(); }, { once: true });
+    document.body.append(dialog); dialog.showModal(); load();
+  };
+}

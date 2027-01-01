@@ -78,3 +78,18 @@
 .view-finishes select { min-width: 0; background: #111827; color: #e5e7eb; border: 1px solid #3a4b64; border-radius: 4px; padding: 4px; font-size: 11px; }
 .material-row[draggable] { cursor: grab; user-select: none; }
 .material-row[draggable]:active { cursor: grabbing; }
+
+/* Built-in equipment catalogue: reuse the library rows inside a modal. */
+.built-in-object-editor { width: min(660px, calc(100vw - 32px)); }
+.built-in-object-editor[open] { gap: 10px; }
+.built-in-object-editor .modal-intro { margin: 0; }
+.built-in-object-editor .material-note { margin: 0; }
+.built-in-object-editor .built-in-filter { display: flex; gap: 7px; align-items: center; }
+.built-in-object-editor .built-in-filter input { width: auto; margin: 0; accent-color: var(--blue); }
+.built-in-object-editor .built-in-list { max-height: min(52vh, 500px); min-height: 80px; padding: 0 3px; }
+.built-in-object-editor .built-in-row { grid-template-columns: 80px minmax(0, 1fr) max-content; }
+.built-in-object-editor .material-thumbnail { width: 80px; height: 60px; object-fit: contain; background: #263244; }
+.built-in-fit { font-size: 11px; color: #ffb9ad; overflow-wrap: anywhere; }
+.built-in-fit[data-fits="true"] { color: #a4e0b0; }
+.built-in-object-editor .modal-actions { margin-top: 0; }
+.built-in-object-editor .form-error { margin: 0; overflow-wrap: anywhere; }

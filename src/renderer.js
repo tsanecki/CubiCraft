@@ -137,8 +137,8 @@ function initialize() {
   const wallPlacementDialog = byId('wallPlacementModal');
   const plinthPickHint = byId('plinthPickHint');
   const ledPickHint = byId('ledPickHint');
-  const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor]')];
-  const editEquipment = setupEquipmentDialogs(shelfDialog, interiorPanelDialog);
+  const nestedCabinetDialogs = () => [...document.querySelectorAll('dialog[data-division-editor], dialog[data-front-cell-editor], dialog[data-built-in-object-editor]')];
+  const editEquipment = setupEquipmentDialogs(shelfDialog, interiorPanelDialog, window.cubicraft);
   const objectTree = setupObjectTree(byId('objectTree'), {
     assign: setObjectMaterial,
     select(object, { range, toggle, shift }) {
@@ -1785,7 +1785,7 @@ function initialize() {
     const data = sceneItemData(cabinet);
     const { item, bounds, divisionAxis } = equipmentAt(data, target.itemPath);
     editEquipment(item.type, item, bounds, data.boardThickness, (updated) => {
-      replaceCabinet(cabinet, withEquipment(data, target.itemPath, updated));
+      return replaceCabinet(cabinet, withEquipment(data, target.itemPath, updated));
     }, divisionAxis);
   }
 
@@ -2028,7 +2028,7 @@ function initialize() {
   function runFileAction(action, closing = false) {
     return async (...args) => {
       if (fileActionPending || (!closing && (copyDialog.open || settingsDialog.open || rotationTool.dragging
-        || document.querySelector('dialog[data-material-editor][open], dialog[data-object-metadata-editor][open]')))) return;
+        || document.querySelector('dialog[data-material-editor][open], dialog[data-object-metadata-editor][open], dialog[data-built-in-object-editor][open]')))) return;
       fileActionPending = true;
       workspace.inert = true;
       dialog.inert = true;

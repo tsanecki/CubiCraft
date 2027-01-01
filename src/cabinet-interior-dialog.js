@@ -1,3 +1,4 @@
+import { setupBuiltInObjectDialog } from './built-in-object-dialog.js';
 import { displayLength, formatLength, formatSize, readLength, readLengthList, writeLengthList } from './display-units.js';
 import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, interiorPanelAxes } from './project-data.mjs';
 import { showDivisionDialog } from './cabinet-division-dialog.js';
@@ -17,7 +18,8 @@ export function describeItem(item) {
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
   }
 
-export function setupEquipmentDialogs(shelfDialog, panelDialog) {
+export function setupEquipmentDialogs(shelfDialog, panelDialog, api) {
+  const showBuiltInObjectDialog = setupBuiltInObjectDialog(api);
   const shelfForm = shelfDialog.querySelector('form');
   const shelfError = shelfDialog.querySelector('#shelfError');
   const field = (name) => shelfForm.elements.namedItem(name);
@@ -143,6 +145,7 @@ export function setupEquipmentDialogs(shelfDialog, panelDialog) {
   }
 
   return function editEquipment(type, item, bounds, boardThickness, onSave, divisionAxis) {
+    if (type === 'libraryObject') showBuiltInObjectDialog(item, bounds, onSave);
     if (type === 'panel') editPanel(item, bounds, boardThickness, onSave, divisionAxis);
     if (type === 'tandem') showTandemDialog(item, bounds, describeSpace, onSave);
     if (type === 'ballBearing') showBallBearingDialog(item, bounds, boardThickness, describeSpace, onSave);
