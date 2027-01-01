@@ -1,6 +1,6 @@
 import { wallMaterial } from './material-data.mjs';
 
-export const materialType = 'application/x-cubicraft-material';
+export { materialType } from './material-drop.mjs';
 
 export function acceptsMaterial(object, record) {
   return object.userData.sceneNode?.wallId ? wallMaterial(record.category) : record.category !== 'walls';

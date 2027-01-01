@@ -35,7 +35,9 @@ import { bodyBoardThickness, cabinetIssue, cabinetMeasures, cabinetPositionLimit
 import { frontCamOperations } from './cam-machining.mjs';
 import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations, runnerBoardDimensions } from './runner-machining.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
-import { assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
+import { acceptsMaterial, assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
+import { bindMaterialDrop, endMaterialDrag } from './material-drop.mjs';
+import { libraryRecord } from './view-library.js';
 import { objectTreeKey, setupObjectTree } from './object-tree.js';
 import { applyHiddenSceneParts, disposeSceneObject, hiddenSceneParts, removeSceneParts, sceneNode, visibleInScene } from './scene-nodes.js';
 import { createRoom, disposeRoom, highlightWall } from './room.js';
@@ -102,7 +104,7 @@ function initialize() {
   hoverOpening.material.depthTest = false;
   hoverOpening.visible = false;
   gizmos.add(hoverMeshes, hoverOpening);
-  let hoveredPart = null, pendingPartHover = null;
+  let hoveredPart = null, pendingPartHover = null, materialHoverView = null;
   const dialog = byId('roomModal');
   const openRoomDialog = setupRoomDialog(dialog, saveRoom);
   const openingDialog = byId('openingModal');
@@ -2229,6 +2231,11 @@ function initialize() {
   }
 
   function updatePartHover() {
+    if (materialHoverView) {
+      if (!canDropMaterial(materialHoverView) || (hoveredPart &&
+        (!containsObject(scene, hoveredPart) || !visibleInScene(hoveredPart)))) clearMaterialHover();
+      return;
+    }
     if (!pendingPartHover && !hoveredPart) return;
     if (!canHoverPart()) {
       clearPartHover();
@@ -2246,6 +2253,42 @@ function initialize() {
     }
     const hit = pickSceneHit(event, view);
     setPartHover(hit ? pickedScenePart(hit) : pickRoomPart(raycaster, room, view.shows), view);
+  }
+
+  function canDropMaterial(view) {
+    return !view.panel.hidden && !fileActionPending && !editorsOpen()
+      && !rotationTool?.dragging && !isPickingPlinth() && !pickingFitObject;
+  }
+
+  function pickMaterialTarget(event, view, id) {
+    const record = libraryRecord(id);
+    if (!record || !canDropMaterial(view)) return null;
+    pointRayAt(event, view);
+    const meshes = [];
+    const add = root => {
+      if (!visibleInScene(root)) return;
+      root.updateWorldMatrix(true, true);
+      root.traverseVisible(mesh => { if (mesh.isMesh) meshes.push(mesh); });
+    };
+    for (const { group } of sceneItems()) add(group);
+    if (room) {
+      const floor = room.group.children.find(node => node.userData.sceneNode?.key === 'floor');
+      if (floor) add(floor);
+      for (const wall of room.walls) if (view.shows(wall)) add(wall.mesh);
+    }
+    // Include room and furniture in the same depth comparison; do not paint
+    // a hidden object behind a visible, incompatible surface.
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (!hit || hit.object.userData.glazing) return null;
+    let part = hit.object;
+    while (part && !part.userData.sceneNode) part = part.parent;
+    return part && acceptsMaterial(part, record) ? part : null;
+  }
+
+  function clearMaterialHover(view) {
+    if (view && materialHoverView !== view) return;
+    materialHoverView = null;
+    clearPartHover();
   }
 
   function bindCanvas(view) {
@@ -2293,6 +2336,19 @@ function initialize() {
       });
     }
     dimensions.bind(view);
+    bindMaterialDrop(canvas, {
+      pick: (event, id) => pickMaterialTarget(event, view, id),
+      preview(part) {
+        if (!canDropMaterial(view)) { clearMaterialHover(view); return; }
+        views.activate(view);
+        if (materialHoverView !== view) clearPartHover();
+        materialHoverView = view;
+        pendingPartHover = null;
+        setPartHover(part, view);
+      },
+      clear: () => clearMaterialHover(view),
+      assign: setObjectMaterial
+    });
     canvas.addEventListener('pointerdown', (event) => {
       clearPartHover();
       if (!event.isPrimary || event.button !== 0 || fileActionPending || editorsOpen()) return;
@@ -2407,7 +2463,7 @@ function initialize() {
     annotations, gizmos, dimensions, preview,
     dragging: () => Boolean(rotationTool?.dragging),
     activate(view) {
-      clearPartHover();
+      clearMaterialHover();
       rotationTool.useView(view);
     },
     update() {
@@ -2416,7 +2472,13 @@ function initialize() {
       if (edgeBanding.update()) views.redraw();
     }
   });
-  window.addEventListener('blur', clearPartHover);
+  function finishMaterialDrag() {
+    endMaterialDrag();
+    if (materialHoverView) clearMaterialHover();
+  }
+  window.addEventListener('dragend', finishMaterialDrag);
+  window.addEventListener('drop', finishMaterialDrag);
+  window.addEventListener('blur', () => { finishMaterialDrag(); clearPartHover(); });
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (isPickingPlinth() || pickingFitObject)) {
       setPlinthPickHint();

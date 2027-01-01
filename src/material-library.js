@@ -1,5 +1,5 @@
 import { displayLength, formatLength, formatSize, readLength, syncLengthFields } from './display-units.js';
-import { materialType } from './material-assignments.js';
+import { beginMaterialDrag, endMaterialDrag } from './material-drop.mjs';
 import { setupViewLibrary } from './view-library.js';
 import { materialGroups, catalogAssets, builtinTextures, woodTextures, defaultTextureScale, filterMaterials, imageDataInfo,
   maxImageBytes, newMaterial, validMaterial, validPixelSize } from './material-data.mjs';
@@ -196,11 +196,11 @@ function initializeMaterialLibrary(workspace,api) {
         edit.setAttribute('aria-label',`Edytuj: ${record.name}`); edit.dataset.materialId=record.id;
         edit.addEventListener('click',()=>openEditor(record));
         row.draggable = true;
-        row.title = 'Przeciągnij na obiekt lub grupę w inspektorze';
+        row.title = 'Przeciągnij na element w widoku lub na obiekt w inspektorze';
         row.addEventListener('dragstart', event => {
-          event.dataTransfer.effectAllowed = 'copy';
-          event.dataTransfer.setData(materialType, record.id);
+          beginMaterialDrag(event, record.id);
         });
+        row.addEventListener('dragend', endMaterialDrag);
         row.append(thumbnail,description,edit); section.append(row);
         if(record.texture) jobs.set(row,async()=>{
           try {

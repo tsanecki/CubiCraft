@@ -284,6 +284,7 @@ export function setupViews(scene, getRoom, bounds, bind, tools) {
   requestAnimationFrame(animate);
   return {
     get active() { return active; },
+    activate,
     setFrontOpenings(enabled) {
       frontOpenings = enabled;
       for (const pane of views) {
