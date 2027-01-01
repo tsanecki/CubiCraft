@@ -663,7 +663,8 @@ export function frontLayout(cabinet) {
         if (!claim(cell.id)) return null;
         if (cell.type === 'customFront') {
           const profile = customFrontProfile(cell.profile);
-          if (!profile || Math.min(space.right - space.left, space.top - space.bottom) <= 2 * profile.rear) return null;
+          const min = Math.min(space.right - space.left, space.top - space.bottom);
+          if (!profile || min <= 2 * (profile.kind === 'alu' ? profile.rear : profile.border)) return null;
         }
         const tolerance = 1e-8;
         if (front.inset && (space.left < opening.left - tolerance || space.right > opening.right + tolerance

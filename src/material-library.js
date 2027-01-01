@@ -117,6 +117,8 @@ function initializeMaterialLibrary(workspace,api) {
   const preview=editor.querySelector('canvas');
   let records=null, open=false, loading=null, observer=null, state=null;
   let listVersion=0;
+  const palettePages = new Map();
+  const palettePageSize = 100;
   const catalogImages=new Map(), localImages=new WeakMap();
   const builtInImages = new Map();
   const textureLabel = texture => texture?.source === 'builtin' ? 'Tekstura wbudowana' : 'Tekstura własna';
@@ -153,9 +155,34 @@ function initializeMaterialLibrary(workspace,api) {
     if(!groups.length) list.append(element('p','material-list-empty','Nie znaleziono materiałów.'));
     for(const group of groups) {
       const section=element('section','material-group');
-      const title=element('h3','material-group-title',group.label);
+      const paged = group.id === 'ral' || group.id === 'ncs';
+      const pageCount = paged ? Math.ceil(group.items.length / palettePageSize) : 1;
+      const page = Math.min(palettePages.get(group.id) ?? 0, pageCount - 1);
+      const title=element('h3','material-group-title',paged ? `${group.label} (${group.items.length})` : group.label);
+      section.dataset.materialGroup = group.id;
       section.append(title);
-      for(const record of group.items) {
+      function pagination() {
+        const nav = element('div', 'material-pagination');
+        const stepButton = (label, step) => {
+          const button = element('button', 'outline-button', label);
+          button.type = 'button';
+          button.disabled = page + step < 0 || page + step >= pageCount;
+          button.onclick = () => {
+            palettePages.set(group.id, page + step);
+            renderList();
+            const current = list.querySelector(`[data-material-group="${group.id}"]`);
+            current?.scrollIntoView({ block: 'start' });
+            current?.querySelector('.material-pagination button:not(:disabled)')?.focus({ preventScroll: true });
+          };
+          return button;
+        };
+        nav.append(stepButton('Poprzednie', -1), element('span', '', `${page + 1} / ${pageCount}`),
+          stepButton('Następne', 1));
+        return nav;
+      }
+      if (pageCount > 1) section.append(pagination());
+      const shown = paged ? group.items.slice(page * palettePageSize, (page + 1) * palettePageSize) : group.items;
+      for(const record of shown) {
         const row=element('div','material-row');
         const thumbnail=element('canvas','material-thumbnail'); thumbnail.width=96; thumbnail.height=72;
         thumbnail.setAttribute('aria-hidden','true'); paintMaterial(thumbnail,record,null);
@@ -186,6 +213,7 @@ function initializeMaterialLibrary(workspace,api) {
           }
         });
       }
+      if (pageCount > 1) section.append(pagination());
       list.append(section);
     }
     // Download and decode only rows in/near the scrolling viewport.
@@ -225,7 +253,7 @@ function initializeMaterialLibrary(workspace,api) {
   }
   toggle.addEventListener('click',()=>setOpen(!open));
   retryLibrary.addEventListener('click',loadLibrary);
-  search.addEventListener('input',renderList);
+  search.addEventListener('input', () => { palettePages.clear(); renderList(); });
   add.addEventListener('click',()=>openEditor(null));
 
   function showError(message) { error.textContent=message||''; error.hidden=!message; }

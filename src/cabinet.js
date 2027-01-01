@@ -10,6 +10,7 @@ import { cabinetBoardGeometry, runnerBoardGeometry } from './solid-machining.mjs
 import { frontOpeningMark } from './front-opening-marks.js';
 import { sceneNode } from './scene-nodes.js';
 import { customFrontProfile } from './custom-fronts.mjs';
+import { flutedFrontGeometry } from './fluted-front-geometry.js';
 
 export function createCabinet(data) {
   const { legHeight, position } = data;
@@ -97,6 +98,15 @@ export function createCabinet(data) {
     const profile = customFrontProfile(cell.profile);
     const key = 'fronts/' + cell.id;
     const properties = { section: 'front', frontId: cell.id };
+    if (profile.kind === 'fluted') {
+      const material = new THREE.MeshStandardMaterial({ color: 0xc5ad92, roughness: 0.7 });
+      const geometry = flutedFrontGeometry(profile, cell.width, cell.height);
+      const z = data.front.inset ? measures.frontZ : data.dimensions.depth / 2;
+      const mesh = addMesh(parent, key, 'Front MDF – ' + profile.name, material,
+        geometry, cell.x, cell.y, z, false);
+      Object.assign(mesh.userData.sceneNode, properties);
+      return;
+    }
     const assembly = addGroup(parent, key, 'Front ALU – ' + profile.name, properties);
     const frame = addGroup(assembly, key + '/frame', 'Ramka ALU', properties);
     const alu = new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 });

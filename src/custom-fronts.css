@@ -6,3 +6,5 @@
 .custom-front-catalog button { display: grid; gap: 4px; justify-items: center; padding: 8px; }
 .custom-front-catalog svg { width: 76px; height: 90px; }
 .custom-front-catalog button[aria-pressed="true"] { outline: 2px solid #6099cf; outline-offset: -2px; }
+.custom-front-navigation { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.custom-front-catalog { max-height: 45vh; overflow-y: auto; }

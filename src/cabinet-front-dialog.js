@@ -7,37 +7,76 @@ const types = { front: 'Front', frontDivision: 'Podział Frontu', customFront: '
 
 // Local SVG thumbnails: no network access required in the Electron renderer.
 function catalogPicker(selected, onPick) {
+  const picker = document.createElement('div');
+  const navigation = document.createElement('div');
+  navigation.className = 'custom-front-navigation';
   const list = document.createElement('div');
   list.className = 'custom-front-catalog';
-  for (const profile of customFrontCatalog) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'outline-button';
-    button.setAttribute('aria-pressed', String(profile.id === selected));
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 120');
-    svg.setAttribute('aria-hidden', 'true');
-    const rect = (x, y, w, h, fill) => {
-      const r = document.createElementNS(ns, 'rect');
-      for (const [k,v] of Object.entries({ x, y, width: w, height: h, fill })) r.setAttribute(k, v);
-      svg.append(r);
-    };
-    const edge = Math.max(0.7, profile.face * 3);
-    rect(15, 5, 70, 110, '#626970');
-    rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
-    const title = document.createElement('strong');
-    title.textContent = profile.name;
-    const detail = document.createElement('small');
-    detail.textContent = 'ALU · ' + profile.depth * 10 + ' mm';
-    button.append(svg, title, detail);
-    button.onclick = () => {
-      for (const sibling of list.children) sibling.setAttribute('aria-pressed', String(sibling === button));
-      onPick(profile.id);
-    };
-    list.append(button);
+  picker.append(navigation, list);
+  function folder(manufacturer) {
+    navigation.replaceChildren();
+    list.replaceChildren();
+    if (!manufacturer) {
+      for (const name of new Set(customFrontCatalog.map(p => p.manufacturer))) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'outline-button';
+        button.textContent = '📁 ' + name + ' (' + customFrontCatalog.filter(p => p.manufacturer === name).length + ')';
+        button.onclick = () => folder(name);
+        list.append(button);
+      }
+      return;
+    }
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'outline-button';
+    back.textContent = '← Producenci';
+    back.onclick = () => folder(null);
+    const heading = document.createElement('strong');
+    heading.textContent = manufacturer;
+    navigation.append(back, heading);
+    for (const profile of customFrontCatalog.filter(p => p.manufacturer === manufacturer)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'outline-button';
+      button.setAttribute('aria-pressed', String(profile.id === selected));
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 120');
+      svg.setAttribute('aria-hidden', 'true');
+      const rect = (x, y, w, h, fill) => {
+        const r = document.createElementNS(ns, 'rect');
+        for (const [k,v] of Object.entries({ x, y, width: w, height: h, fill })) r.setAttribute(k, v);
+        svg.append(r);
+      };
+      if (profile.kind === 'alu') {
+        const edge = Math.max(0.7, profile.face * 3);
+        rect(15, 5, 70, 110, '#626970');
+        rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
+      } else {
+        rect(15, 5, 70, 110, '#c5ad92');
+        const margin = profile.border * 70 / 60;
+        const step = profile.pitch * 70 / 60;
+        for (let x = 15 + margin + step/2; x < 85 - margin; x += step) {
+          rect(x-step*.18, 5+margin, step*.36, 110-2*margin, '#887361');
+          rect(x+step*.18, 5+margin, step*.12, 110-2*margin, '#e1cbb0');
+        }
+      }
+      const title = document.createElement('strong');
+      title.textContent = profile.name;
+      const detail = document.createElement('small');
+      detail.textContent = (profile.kind === 'alu' ? 'ALU · ' : 'MDF · ') + profile.depth * 10 + ' mm';
+      button.append(svg, title, detail);
+      button.onclick = () => {
+        for (const sibling of list.children) sibling.setAttribute('aria-pressed', String(sibling === button));
+        selected = profile.id;
+        onPick(profile.id);
+      };
+      list.append(button);
+    }
   }
-  return list;
+  folder(null);
+  return picker;
 }
 
 function newDivision(firstCell) {

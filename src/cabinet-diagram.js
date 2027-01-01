@@ -161,10 +161,22 @@ function drawFronts(svg, cabinet) {
       y: y(panel.y + panel.height / 2), width: panel.width * scale, height: panel.height * scale
     }));
     if (panel.type === 'customFront') {
-      const edge = customFrontProfile(panel.profile).face;
-      svg.append(element('rect', { x: x(panel.x-panel.width/2+edge), y: y(panel.y+panel.height/2-edge),
-        width: (panel.width-2*edge)*scale, height: (panel.height-2*edge)*scale,
-        fill: '#b4d3de', 'fill-opacity': '0.65', stroke: '#626970' }));
+      const profile = customFrontProfile(panel.profile);
+      if (profile.kind === 'alu') {
+        const edge = profile.face;
+        svg.append(element('rect', { x: x(panel.x-panel.width/2+edge), y: y(panel.y+panel.height/2-edge),
+          width: (panel.width-2*edge)*scale, height: (panel.height-2*edge)*scale,
+          fill: '#b4d3de', 'fill-opacity': '0.65', stroke: '#626970' }));
+      } else {
+        const span = panel.width - 2*profile.border;
+        const count = Math.max(1, Math.min(200, Math.round(span/profile.pitch)));
+        for (let i=0; i<count; i++) {
+          const px = x(panel.x-panel.width/2+profile.border+(i+.5)*span/count);
+          svg.append(element('line', { x1: px, x2: px,
+            y1: y(panel.y+panel.height/2-profile.border), y2: y(panel.y-panel.height/2+profile.border),
+            stroke: '#887361', 'stroke-width': '.6' }));
+        }
+      }
     }
   }
 }

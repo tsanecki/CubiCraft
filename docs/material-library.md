@@ -4,7 +4,7 @@ Biblioteka znajduje się na prawo od inspektora. Rozwija się strzałką i domy�
 
 ## Dane materiału
 
-- Nazwa i grupa materiału. Dostępne grupy to płyty laminowane, płyty akrylowe, materiały blatów, materiały ścian, kolory jednolite i inne.
+- Nazwa i grupa materiału. Dostępne grupy to płyty laminowane, płyty akrylowe, materiały blatów, materiały ścian, kolory jednolite, kolory RAL, kolory NCS i inne.
 - Kolor RGB. Bez grafiki jest kolorem powierzchni, przy grafice działa jako barwa mnożąca (biały pozostawia skan bez zmiany).
 - Przezroczystość 0–100%; 0 oznacza materiał nieprzezroczysty, 100 oznacza całkowicie przezroczysty.
 - Opcjonalna tekstura z pliku PNG, JPEG lub WebP, skan dekoru EGGER albo jedna z wbudowanych tekstur ściennych.
@@ -20,13 +20,15 @@ Wbudowane wpisy EGGER wskazują oficjalne adresy skanów katalogowych, zebrane w
 
 Grupa **Płyty akrylowe** zawiera dekory REHAU RAUVISIO brilliant noble matt i brilliant oraz akrylowe palety Hubertus Design Super Połysk i Super Mat. Wyszukiwanie obsługuje nazwy i kody producentów. Kolory RGB oraz wygląd matu i połysku są poglądowe i dostępne bez sieci. [Katalog REHAU](https://interior.rehau.com/downloads/1748646/powierzchnie-rauvisio.pdf) · [Hubertus Design Super Połysk](https://hubertus-design.pl/plyty-meblowe-super-polysk/) · [Hubertus Design Super Mat](https://hubertus-design.pl/plyty-meblowe-super-mat/)
 
+Grupy **Kolory RAL** i **Kolory NCS** zawierają odpowiednio 216 pozycji RAL CLASSIC oraz 2050 pozycji NCS Index. Wszystkie próbki są wbudowane, działają offline i nie mają tekstur. Kody można wyszukiwać np. jako `RAL 7016`, `RAL7016`, `NCS S 0502-Y` lub `S0502Y`. Duże grupy wyświetlają po 100 pasujących pozycji na stronie; wyszukiwanie obejmuje całą bibliotekę. Wartości RGB są nieoficjalnymi przybliżeniami ekranowymi, a odcienie NCS dodane w 2022 r. wyliczono przez interpolację sąsiednich próbek. Barwy metaliczne i fluorescencyjne RAL nie odwzorowują efektów optycznych oryginału. Szczegóły źródeł i licencji znajdują się w `src/standard-colors.NOTICE.txt`. Do zamawiania lakierów należy używać fizycznych wzorników RAL i NCS.
+
 ## Przypisywanie materiałów w inspektorze
 
 Przeciągnij próbkę lub nazwę materiału z biblioteki na wiersz w sekcji **Obiekty**. Upuszczenie na grupę zastępuje materiał całej gałęzi, również ukrytych części. Na przykład **Korpus** nie obejmuje frontów. Po rozwinięciu korpusu możesz nadać lewemu bokowi inny dekor. Symbol ↳ oznacza materiał odziedziczony. Przycisk × usuwa przypisanie w danym wierszu, zachowując osobne przypisania niżej.
 
 W trybie **Kolory** widać barwę materiału lub kolor zastępczy skanu. W trybach **Tekstury** i **Fotorealistyka** przypisania mają pierwszeństwo przed materiałami podglądu. Rzuty druciane pozostają bez wypełnienia.
 
-Na wiersz ściany przeciągnij materiał z grupy **Materiały ścian** lub **Kolory jednolite**. Tynk wapienny, beton architektoniczny, cegła licowa i białe płytki są dostępne bez połączenia z internetem. Przypisana tekstura ściany jest widoczna również w trybie **Kolory**.
+Na wiersz ściany przeciągnij materiał z grupy **Materiały ścian**, **Kolory jednolite**, **Kolory RAL** lub **Kolory NCS**. Tynk wapienny, beton architektoniczny, cegła licowa i białe płytki są dostępne bez połączenia z internetem. Przypisana tekstura ściany jest widoczna również w trybie **Kolory**.
 
 Projekt przechowuje identyfikatory materiałów według kluczy węzłów obiektu. Nie zawiera kopii grafik. Na innym komputerze potrzebna jest biblioteka z tymi samymi identyfikatorami. Brakujący wpis jest oznaczony w drzewie.
 

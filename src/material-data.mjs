@@ -1,6 +1,8 @@
+import { ralColors, ncsColors } from './standard-colors.mjs';
+
 // All physical texture sizes are in millimetres. Transparency is a percentage.
 export const materialGroups = Object.freeze({ laminated: 'Płyty laminowane', acrylic: 'Płyty akrylowe', worktops: 'Materiały blatów',
-  walls: 'Materiały ścian', solid: 'Kolory jednolite', other: 'Inne' });
+  walls: 'Materiały ścian', solid: 'Kolory jednolite', ral: 'Kolory RAL', ncs: 'Kolory NCS', other: 'Inne' });
 export const maxImageBytes = 8 * 1024 * 1024;
 export const maxImageDimension = 8192;
 export const maxImagePixels = 32 * 1024 * 1024;
@@ -67,7 +69,7 @@ export function textureFallback(texture) {
   if (texture?.source === 'builtin') return wallTextures[texture.textureId]?.fallback;
 }
 
-export const wallMaterial = category => category === 'walls' || category === 'solid';
+export const wallMaterial = category => ['walls', 'solid', 'ral', 'ncs'].includes(category);
 
 const catalog = (category, catalogId, name) => ({ id: `${category === 'laminated' ? 'boards' : category}-${catalogId}`, name: `EGGER ${name}`, category,
   color: '#ffffff', transparency: 0, texture: { source: 'egger', catalogId, widthMm: null, heightMm: null } });
@@ -222,6 +224,8 @@ export function defaultMaterials() {
       ['turquoise','Turkusowy','#278f97'], ['sky','Błękitny','#8bb7dc'], ['navy','Granatowy','#273e67'],
       ['purple','Fioletowy','#8063a1'], ['pink','Różowy','#e6a8bc']
     ].map(([id,name,color]) => solid(`solid-${id}`,name,color)),
+    ...Object.entries(ralColors).map(([code, color]) => solid('ral-' + code, 'RAL ' + code, color, 0, 'ral')),
+    ...Object.entries(ncsColors).map(([code, color]) => solid('ncs-s-' + code.toLowerCase(), 'NCS S ' + code, color, 0, 'ncs')),
     solid('other-steel','Metal – stal','#a5abb2',0,'other'),
     solid('other-aluminium','Metal – aluminium','#c6cbd0',0,'other'),
     solid('other-brass','Metal – mosiądz','#c3a267',0,'other'),
@@ -297,8 +301,12 @@ export function mergeMaterials(overrides = []) {
 const normalized = text => String(text).toLocaleLowerCase('pl').normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ł','l');
 export function filterMaterials(records, query) {
   const terms = normalized(query).trim().split(/\s+/).filter(Boolean);
+  const compactTerms = terms.map(term => term.replaceAll('-', ''));
   return Object.entries(materialGroups).map(([id,label])=>({ id,label, items: records.filter(record=>{
+    if (record.category !== id) return false;
     const hay = normalized(`${record.name} ${label} ${record.texture?.catalogId ?? ''}`);
-    return record.category===id && terms.every(term=>hay.includes(term));
+    const code = id === 'ral' || id === 'ncs' ? normalized(record.name).replace(/[\s-]/g, '') : '';
+    return terms.every((term, index) => hay.includes(term)
+      || Boolean(code && compactTerms[index] && code.includes(compactTerms[index])));
   }).sort((a,b)=>a.name.localeCompare(b.name,'pl',{numeric:true})) })).filter(group=>group.items.length);
 }

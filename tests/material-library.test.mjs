@@ -28,7 +28,7 @@ test('proporcje i wlasna skala zachowane',()=>{
 test('przezroczystosc przeliczana na opacity',()=>{
   assert.equal(materialOpacity(0),1); assert.equal(materialOpacity(100),0); assert.equal(materialOpacity(85),0.15000000000000002);
 });
-test('katalog ma unikalne, poprawne identyfikatory i sześć grup',()=>{
+test('katalog ma unikalne, poprawne identyfikatory i osiem grup',()=>{
   const all=defaultMaterials(); assert.equal(new Set(all.map(m=>m.id)).size,all.length);
   assert.ok(all.every(validMaterial)); assert.deepEqual(filterMaterials(all,'').map(g=>g.id),Object.keys(materialGroups));
   assert.equal(filterMaterials(all, 'plyty laminowane')[0].id, 'laminated');

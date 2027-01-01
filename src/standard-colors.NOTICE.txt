@@ -1,0 +1,37 @@
+Approximate RGB preview palettes for CubiCraft
+
+RAL data adapted from ieskudero/ral-colors, MIT:
+https://github.com/ieskudero/ral-colors/blob/55e9cfc3d0b333af74c56acad6bd1aeee840d83a/RAL/classic.js
+RAL 6039 preview: https://paletakolorow.pl/ral-classic/ral-6039-wloknista-zielen/
+
+NCS data adapted from avmaisak/Matrioshka.Colors, MIT:
+https://github.com/avmaisak/Matrioshka.Colors/blob/bece6d0d607b83343abfae7de1b8ad5d1dbede3f/dist/data/ncs.json
+Duplicate codes removed, nonstandard 4055-R95B omitted, 9000-N approximated.
+100 additional 2022 codes use interpolated RGB preview values:
+https://ncscolour.com/en-int/pages/100-new-standard-colours
+
+Neither palette is certified or endorsed by RAL or NCS. RGB values are
+approximate screen representations, not paint specifications. Metallic and
+fluorescent effects are not reproduced. Use physical reference samples.
+
+MIT License
+Copyright (c) 2022 Ibon Eskudero
+Copyright (c) 2018 Anton Maisak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
