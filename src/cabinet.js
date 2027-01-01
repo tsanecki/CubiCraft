@@ -236,12 +236,14 @@ export function createCabinet(data) {
       const mesh = externalMesh(item.meshData, item.size);
       mesh.name = item.name;
       mesh.position.set(...builtInPosition(item, bounds));
+      mesh.userData.interiorOutline = true;
       parent.add(sceneNode(mesh, key, { itemPath }));
     } else if (item.type === 'shelves') {
       const shelves = addGroup(parent, key, 'Półki', { itemPath });
       for (const [index, panel] of shelfPanels(bounds, item).entries()) {
-        addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
+        const mesh = addBox(shelves, key + '/shelf/' + index, 'Półka ' + (index + 1), board,
           panel.width, item.thickness, panel.depth, panel.x, panel.y, panel.z);
+        mesh.userData.interiorOutline = true;
       }
     } else if (item.type === 'panel') {
       const panel = interiorPanel(bounds, item, divisionAxis);
@@ -252,11 +254,13 @@ export function createCabinet(data) {
         : addBox(parent, key + '/panel', 'Płyta', board, ...panel.size, ...panel.center,
           { axis: panel.axis, grainRotated: item.grainRotated });
       Object.assign(mesh.userData.sceneNode, { itemPath, interiorPanel: true });
+      mesh.userData.interiorOutline = true;
     } else if (item.type === 'tandem' || item.type === 'ballBearing') {
       const isTandem = item.type === 'tandem';
       const parts = isTandem ? tandemParts(bounds, item) : ballBearingParts(bounds, item);
       if (!parts) return;
       const drawer = addGroup(parent, key, isTandem ? 'Blum TANDEM' : 'Szuflada kulkowa GTV', { itemPath });
+      drawer.userData.interiorOutline = true;
       const materials = { board, steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }) };
       if (isTandem) materials.orange = new THREE.MeshStandardMaterial({ color: 0xef7900, roughness: 0.6 });
       for (const part of parts) {
@@ -280,6 +284,7 @@ export function createCabinet(data) {
       const parts = antaroParts(bounds, item);
       if (!parts) return;
       const drawer = addGroup(parent, key, 'TANDEMBOX antaro ' + item.height, { itemPath });
+      drawer.userData.interiorOutline = true;
       const materials = { board, white: new THREE.MeshStandardMaterial({ color: 0xf0efea, roughness: 0.45 }),
         steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }),
         cap: new THREE.MeshStandardMaterial({ color: 0xb9b9b5, roughness: 0.6 }) };

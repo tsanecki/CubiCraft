@@ -34,6 +34,7 @@ import { setupRotationTool } from './rotation-tool.js';
 import { createSelectionTransform, writeItemPose } from './selection-transform.mjs';
 import { lowestSceneY } from './scene-height.mjs';
 import { createCabinet, disposeCabinet } from './cabinet.js';
+import { createInteriorSelectionOutlines } from './interior-selection-outline.js';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
 import { cabinetBoardMachiningError, cabinetBoardOutline } from './solid-machining.mjs';
 import { setupCabinetDialog } from './cabinet-dialog.js';
@@ -81,6 +82,7 @@ function initialize() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x111827);
   const annotations = new THREE.Scene();
+  const interiorSelectionOutlines = createInteriorSelectionOutlines(annotations);
   const gizmos = new THREE.Scene();
   const preview = new THREE.Scene();
   const copyDialog = byId('copyModal');
@@ -557,6 +559,10 @@ function initialize() {
       helper.visible = !helper.box.isEmpty();
     }
     for (const helper of selectionBoxes.slice(objects.length)) helper.visible = false;
+    const roots = selectedCabinet ? [selectedCabinet.group] : cabinets
+      .filter(({ group }) => selectedUnits.some(unit => containsObject(unit, group)))
+      .map(({ group }) => group);
+    interiorSelectionOutlines.setCabinets(roots);
   }
 
   function inspectObject(object, units = isObjectGroup(object) ? [object] : []) {
@@ -2696,6 +2702,7 @@ function initialize() {
     update() {
       rotationTool.update();
       updatePartHover();
+      if (interiorSelectionOutlines.sync()) views.redraw();
       if (edgeBanding.update()) views.redraw();
     }
   });
