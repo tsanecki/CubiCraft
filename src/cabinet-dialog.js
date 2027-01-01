@@ -1,5 +1,5 @@
 import { displayLength, lengthNumber, readLength } from './display-units.js';
-import { cabinetCrownMembers, cabinetIssue, cabinetLegLayout, cabinetMeasures, defaultCabinet, groovedBackLayout, jointTypes, marginEdges, railEnds } from './project-data.mjs';
+import { cabinetCrownMembers, cabinetIssue, cabinetLegLayout, cabinetMeasures, defaultCabinet, frontOpening, groovedBackLayout, jointTypes, marginEdges, railEnds } from './project-data.mjs';
 import { setupCabinetFront } from './cabinet-front-dialog.js';
 import { setupCabinetDiagrams } from './cabinet-diagram.js';
 import { setupCabinetInterior } from './cabinet-interior-dialog.js';
@@ -126,6 +126,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
         field('backRebate' + capital(edge)).placeholder = Number.isFinite(defaultDepth) ? lengthNumber(defaultDepth) : '';
       }
     }
+    frontEditor.setBounds(frontOpening(cabinet));
     redraw({
       cabinet, measures,
       joints: draftJoints,

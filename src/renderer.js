@@ -1,3 +1,4 @@
+import { automaticMachiningLabel } from './automatic-machining-label.mjs';
 import { addLengths, fixedLength, fixedSegments } from './length-units.mjs';
 import { displayLength, formatLength, formatSize, lengthUnit, readLength, syncLengthFields } from './display-units.js';
 import * as THREE from 'three';
@@ -665,7 +666,8 @@ function initialize() {
       add(true, 'Część wspólna', () => runObjectBoolean(operands, 'intersect'));
     }
     const runnerBoard = !multiple && interiorRunnerBoard(object);
-    add(runnerBoard, 'Obróbki stolarskie GTV…', () => editRunnerBoard(runnerBoard));
+    add(runnerBoard, runnerBoard?.userData.board.runnerMachining.some(op => automaticMachiningLabel(op) === 'Blum')
+      ? 'Obróbki stolarskie Blum…' : 'Obróbki stolarskie GTV…', () => editRunnerBoard(runnerBoard));
     add(runnerBoard && /\/side\/(left|right)$/.test(runnerBoard.userData.board.key), 'Edytuj usłojenie…', () => {
       const cabinet = cabinets.find(({ group }) => group === sceneRoot(runnerBoard));
       if (cabinet) editBoardGrain(cabinet, runnerBoard, runnerBoard.userData.board.key);

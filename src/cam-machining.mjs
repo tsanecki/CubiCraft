@@ -1,3 +1,4 @@
+import { markBlumOperations } from './automatic-machining-label.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
 import { tandemParts } from './tandem.mjs';
 import { antaroFrontOperations } from './blum-machining.mjs';
@@ -6,13 +7,13 @@ import { antaroFrontOperations } from './blum-machining.mjs';
 export const camSpec = Object.freeze({ diameter: 1.5, setback: 3.4,
   edgeDiameter: 0.8, pilotDiameter: 0.5, pilotDepth: 1.1 });
 
-export function drawerCamOperations(part, parts) {
+export function drawerCamOperations(part, parts, item) {
   const side = part.key.split('/')[1];
   const [thickness, height, length] = part.size;
   if (thickness < 1.5 || thickness > 1.9 || length < camSpec.setback + camSpec.diameter / 2) return [];
   const depth = thickness < 1.8 ? 1.2 : 1.3;
   const bottom = part.center[1] - height / 2;
-  return parts.filter(cam => cam.key.startsWith('cam/' + side + '/')).flatMap(cam => {
+  const operations = parts.filter(cam => cam.key.startsWith('cam/' + side + '/')).flatMap(cam => {
     const y = cam.center[1] - bottom;
     if (y < camSpec.diameter / 2 || y > height - camSpec.diameter / 2) return [];
     return [
@@ -22,6 +23,7 @@ export function drawerCamOperations(part, parts) {
         center: [y, thickness / 2], diameter: camSpec.edgeDiameter }
     ];
   });
+  return item?.type === 'tandem' ? markBlumOperations(operations) : operations;
 }
 
 // Front stock has basis (+X,+Z,-Y); B is the rear face. Match only a
@@ -43,8 +45,9 @@ export function frontCamOperations(stock, drawers) {
       ]));
     const r = camSpec.pilotDiameter / 2;
     if (points.length !== 4 || !points.every(([u,v]) => u >= r && u <= length-r && v >= r && v <= width-r)) continue;
-    result.push(...points.map(center => ({ type: 'circle', face: 'B', depth: camSpec.pilotDepth,
-      center, diameter: camSpec.pilotDiameter })));
+    const ops = points.map(center => ({ type: 'circle', face: 'B', depth: camSpec.pilotDepth,
+      center, diameter: camSpec.pilotDiameter }));
+    result.push(...(item.type === 'tandem' ? markBlumOperations(ops) : ops));
   }
   return result;
 }

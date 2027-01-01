@@ -257,7 +257,7 @@ export function createCabinet(data) {
         } else if (part.material === 'board' && part.key.startsWith('side/')) {
           const face = part.key.endsWith('/left') ? 'B' : 'A';
           const operations = [...runnerBoardOperations(runnerPoints(bounds, item, 'drawer'), sideStock(part), face),
-            ...drawerCamOperations(part, parts)];
+            ...drawerCamOperations(part, parts, item)];
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
           else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {

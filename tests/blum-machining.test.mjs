@@ -45,3 +45,19 @@ test('rear hook bores are located on bottom rear edge',()=>{
   assert.equal(runnerBoardOperationCenter(d,'y',ops[0])[2],-z/2);
   assert.deepEqual(tandemRearHookOperations({...bottom,size:[x,1.2,z]}),[]);
 });
+
+test('automatic labels follow hardware, not hole diameter, on mixed boards', async () => {
+  const { automaticMachiningLabel } = await import('../src/automatic-machining-label.mjs');
+  const gtv = {type:'ballBearing',mechanism:'standard',nominalLength:500};
+  const ops = supportRunnerOperations(stock,[{bounds,item:gtv},{bounds,item:tandem},{bounds,item:antaro}]);
+  assert.deepEqual(new Set(ops.map(automaticMachiningLabel)),new Set(['GTV','Blum']));
+  const item = {...tandem,frontWall:false};
+  const parts = tandemParts(bounds,item);
+  const blum = [...drawerCamOperations(parts.find(p=>p.key==='side/left'),parts,item),
+    ...frontCamOperations(front,[{bounds,item},{bounds,item:antaro}]),
+    ...tandemRearHookOperations(parts.find(p=>p.key==='bottom')),
+    ...antaroBackOperations(antaro,antaroParts(bounds,antaro).find(p=>p.key==='back'))];
+  assert.ok(blum.length > 0);
+  assert.ok(blum.every(op=>automaticMachiningLabel(op)==='Blum'));
+  assert.ok(blum.every(op=>Object.keys(op).length===5));
+});

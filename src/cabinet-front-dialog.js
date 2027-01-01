@@ -1,7 +1,8 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
-import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
+import { defaultFrontGap, frontDivision, frontDivisionParts, frontOpeningDirections, marginEdges } from './project-data.mjs';
 import { customFrontCatalog, customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
 import { milledRecesses } from './milled-fronts.mjs';
+import { createDivisionPreview } from './division-preview.js';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu', customFront: 'Front niestandardowy' };
@@ -131,7 +132,7 @@ export function setupCabinetFront(dialog) {
   const container = dialog.querySelector('[data-front-editor]');
   let root, boards;
 
-  function editCell(item, onSave, targetId) {
+  function editCell(item, onSave, targetId, bounds) {
     const editor = cellTemplate.content.firstElementChild.cloneNode(true);
     const form = editor.querySelector('form');
     const title = editor.querySelector('h2');
@@ -145,7 +146,7 @@ export function setupCabinetFront(dialog) {
     let front = item.type === 'front' ? item : null;
     let custom = item.type === 'customFront' ? { ...item } : null;
     opening.value = boards['fronts/' + item.id]?.opening ?? '';
-    let division = item.type === 'frontDivision' ? createDivision(item) : null;
+    let division = item.type === 'frontDivision' ? createDivision(item, bounds) : null;
 
     title.id = 'front-cell-title-' + newId();
     editor.setAttribute('aria-labelledby', title.id);
@@ -155,7 +156,7 @@ export function setupCabinetFront(dialog) {
     function render() {
       if (type.value === 'front') front ??= { type: 'front', id: newId() };
       if (type.value === 'customFront') custom ??= { type: 'customFront', id: newId(), profile: customFrontCatalog[0].id };
-      if (type.value === 'frontDivision') division ??= createDivision(newDivision(front ?? custom));
+      if (type.value === 'frontDivision') division ??= createDivision(newDivision(front ?? custom), bounds);
       frontHint.hidden = opening.disabled = opening.closest('label').hidden = type.value !== 'front';
       content.replaceChildren(...(type.value === 'frontDivision' ? [division.element]
         : type.value === 'customFront' ? [catalogPicker(custom.profile, id => { custom.profile = id; })] : []));
@@ -198,7 +199,7 @@ export function setupCabinetFront(dialog) {
     if (division) division.focus(targetId ?? item.id);
   }
 
-  function createCell(item, index) {
+  function createCell(item, index, getBounds) {
     let current = item;
     const row = document.createElement('li');
     const name = document.createElement('span');
@@ -229,7 +230,7 @@ export function setupCabinetFront(dialog) {
         render();
         (current ? edit : select).focus();
         row.dispatchEvent(new Event('input', { bubbles: true }));
-      }, targetId);
+      }, targetId, getBounds(index));
     }
 
     function add() {
@@ -241,12 +242,13 @@ export function setupCabinetFront(dialog) {
           render();
           (current ? edit : select).focus();
           row.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        }, undefined, getBounds(index));
         return;
       }
       current = select.value === 'front' ? { type: 'front', id: newId() } : newDivision(null);
       render();
       edit.focus();
+      row.dispatchEvent(new Event('input', { bubbles: true }));
     }
     select.addEventListener('input', add);
     select.addEventListener('change', add);
@@ -258,7 +260,7 @@ export function setupCabinetFront(dialog) {
     };
   }
 
-  function createDivision(data) {
+  function createDivision(data, bounds) {
     const element = template.content.firstElementChild.cloneNode(true);
     syncLengthFields(element);
     const field = name => element.querySelector('[data-' + name + ']');
@@ -268,7 +270,41 @@ export function setupCabinetFront(dialog) {
     const list = field('cells');
     const sizesLabel = field('sizes-label');
     const margins = Object.fromEntries(marginEdges.map(edge => [edge, element.querySelector('[data-margin="' + edge + '"]')]));
-    const cells = data.cells.map(createCell);
+    const picker = field('cell-picker');
+    let selected = 0;
+    const cells = data.cells.map((cell, index) => createCell(cell, index, getBounds));
+    const preview = createDivisionPreview(field('division-preview'), selectCell);
+
+    function getBounds(index) { return frontDivisionParts(bounds, read())?.[index]; }
+    function selectCell(index) {
+      selected = index;
+      picker.selectedIndex = index;
+      cells.forEach((cell, i) => { cell.row.hidden = i !== index; });
+      preview.select(index);
+    }
+    function nestedParts(item, space) {
+      if (item?.type !== 'frontDivision') return [];
+      const parts = frontDivisionParts(space, item) ?? [];
+      return parts.flatMap((part, i) => [part, ...nestedParts(item.cells[i], part)]);
+    }
+    function renderPreview() {
+      const division = read();
+      const parts = frontDivisionParts(bounds, division);
+      preview.render({ bounds, parts, axis: division.direction, selected,
+        labels: i => 'Pole ' + (i+1) + ' · ' + (types[cells[i]?.read()?.type] ?? 'Puste'),
+        occupied: i => Boolean(cells[i]?.read()),
+        shortLabel: i => types[cells[i]?.read()?.type] ?? 'Puste',
+        nested: i => nestedParts(cells[i]?.read(), parts?.[i]) });
+    }
+    function read() {
+      const spans = readLengthList(sizes.value);
+      return {
+        type: 'frontDivision', id: data.id, direction: direction.value, sizes: spans,
+        gap: readLength(gap),
+        margins: Object.fromEntries(marginEdges.map(edge => [edge, readLength(margins[edge])])),
+        cells: cells.slice(0, spans.length).map(cell => cell.read())
+      };
+    }
 
     direction.value = data.direction;
     sizes.value = writeLengthList(data.sizes);
@@ -285,33 +321,37 @@ export function setupCabinetFront(dialog) {
       const valid = spans.every(span => span === '*' || (Number.isFinite(span) && span >= 0.001));
       sizes.setCustomValidity(valid ? '' : 'Podaj dodatnie wymiary pól w ' + lengthUnit() + ' lub gwiazdki, oddzielone przecinkami.');
       if (!valid) return;
-      if (list.children.length === spans.length) return;
-      while (cells.length < spans.length) cells.push(createCell(null, cells.length));
-      list.replaceChildren(...cells.slice(0, spans.length).map(cell => cell.row));
+      if (list.children.length !== spans.length) {
+        while (cells.length < spans.length) cells.push(createCell(null, cells.length, getBounds));
+        list.replaceChildren(...cells.slice(0, spans.length).map(cell => cell.row));
+        picker.replaceChildren(...spans.map((_, i) => new Option('Pole ' + (i+1), String(i))));
+      }
+      selectCell(Math.min(selected, spans.length - 1));
     }
 
     direction.addEventListener('change', updateDirection);
     sizes.addEventListener('input', updateCells);
+    picker.addEventListener('change', () => selectCell(picker.selectedIndex));
+    element.addEventListener('input', event => { if (event.target !== picker) renderPreview(); });
+    element.addEventListener('change', event => { if (event.target !== picker) renderPreview(); });
     updateDirection();
     updateCells();
+    renderPreview();
     return {
       element,
+      setBounds(value) { bounds = value; renderPreview(); },
       focus(id) {
         if (id === data.id) {
           direction.focus();
         } else {
-          cells.find(cell => contains(cell.read(), id))?.open(id);
+          const index = cells.findIndex(cell => contains(cell.read(), id));
+          if (index >= 0 && index < list.children.length) {
+            selectCell(index);
+            cells[index].open(id);
+          }
         }
       },
-      read() {
-        const spans = readLengthList(sizes.value);
-        return {
-          type: 'frontDivision', id: data.id, direction: direction.value, sizes: spans,
-          gap: readLength(gap),
-          margins: Object.fromEntries(marginEdges.map(edge => [edge, readLength(margins[edge])])),
-          cells: cells.slice(0, spans.length).map(cell => cell.read())
-        };
-      }
+      read
     };
   }
 
@@ -321,6 +361,7 @@ export function setupCabinetFront(dialog) {
       root = createDivision(frontDivision(front));
       container.replaceChildren(root.element);
     },
+    setBounds(bounds) { root?.setBounds(bounds); },
     read() { return root.read(); },
     readBoards() { return Object.keys(boards).length ? boards : undefined; },
     focus(id) { root.focus(id); }

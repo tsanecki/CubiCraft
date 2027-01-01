@@ -899,7 +899,7 @@
             </section>
             <section id="cabinet-section-front" role="tabpanel" aria-labelledby="cabinet-tab-front" hidden>
               <h3>Fronty</h3>
-              <p class="modal-intro">Wstaw front lub kolejny podział w wybranym polu. Przycisk Edytuj otwiera okno tego obiektu. Ujemny margines rozszerza podział na zewnątrz.</p>
+              <p class="modal-intro">Kliknij pole na podglądzie, aby wstawić lub edytować front albo kolejny podział. Ujemny margines rozszerza podział na zewnątrz.</p>
               <div class="cabinet-fields">
                 <label>Montaż frontów<select name="frontMounting"><option value="overlay">Nakładane</option><option value="inset">Wewnętrzne</option></select></label>
                 <label>Grubość frontów <span data-length-unit>mm</span><input data-length="mm" name="frontThickness" type="number" min="1" max="2000" step="any" value="18" required></label>
@@ -912,32 +912,43 @@
                   <label><input name="frontOverlayBottom" type="checkbox"> Zakryj dolny wieniec</label>
                 </div>
               </fieldset>
-              <svg id="cabinetFrontPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="img" aria-label="Podgląd układu frontów"></svg>
               <div data-front-editor></div>
+              <details class="front-appearance-preview">
+                <summary>Podgląd wyglądu frontów</summary>
+                <svg id="cabinetFrontPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="img" aria-label="Podgląd wyglądu frontów"></svg>
+              </details>
               <template id="frontDivisionTemplate">
                 <fieldset class="front-division">
                   <legend>Podział Frontu</legend>
-                  <div class="cabinet-fields">
-                    <label>Kierunek podziału
-                      <select data-direction>
-                        <option value="horizontal">Obok siebie</option>
-                        <option value="vertical">Jeden nad drugim</option>
-                      </select>
-                    </label>
-                    <label><strong data-sizes-label>Szerokości pól</strong> <span data-length-unit>mm</span><input data-sizes type="text" data-length-example="300,*" spellcheck="false" required></label>
-                    <label>Odstęp między polami <span data-length-unit>mm</span><input data-length="mm" data-gap type="number" min="0" max="20000" step="any" required></label>
-                  </div>
-                  <p class="panel-note">Oddziel wymiary pól przecinkami. Gwiazdki dzielą pozostałe miejsce po równo. Puste pole nie tworzy frontu; przy odstępie 0 fronty stykają się.</p>
-                  <fieldset>
-                    <legend>Marginesy podziału</legend>
-                    <div class="cabinet-fields">
-                      <label>Góra <span data-length-unit>mm</span><input data-length="mm" data-margin="top" type="number" min="-20000" max="20000" step="any" required></label>
-                      <label>Dół <span data-length-unit>mm</span><input data-length="mm" data-margin="bottom" type="number" min="-20000" max="20000" step="any" required></label>
-                      <label>Lewo <span data-length-unit>mm</span><input data-length="mm" data-margin="left" type="number" min="-20000" max="20000" step="any" required></label>
-                      <label>Prawo <span data-length-unit>mm</span><input data-length="mm" data-margin="right" type="number" min="-20000" max="20000" step="any" required></label>
+                  <div class="division-workspace">
+                    <div class="division-settings">
+                      <div class="cabinet-fields">
+                        <label>Kierunek podziału
+                          <select data-direction>
+                            <option value="horizontal">Obok siebie</option>
+                            <option value="vertical">Jeden nad drugim</option>
+                          </select>
+                        </label>
+                        <label><strong data-sizes-label>Szerokości pól</strong> <span data-length-unit>mm</span><input data-sizes type="text" data-length-example="300,*" spellcheck="false" required></label>
+                        <label>Odstęp między polami <span data-length-unit>mm</span><input data-length="mm" data-gap type="number" min="0" max="20000" step="any" required></label>
+                      </div>
+                      <p class="panel-note">Oddziel wymiary pól przecinkami. Gwiazdki dzielą pozostałe miejsce po równo. Puste pole nie tworzy frontu; przy odstępie 0 fronty stykają się.</p>
+                      <fieldset>
+                        <legend>Marginesy podziału</legend>
+                        <div class="cabinet-fields">
+                          <label>Góra <span data-length-unit>mm</span><input data-length="mm" data-margin="top" type="number" min="-20000" max="20000" step="any" required></label>
+                          <label>Dół <span data-length-unit>mm</span><input data-length="mm" data-margin="bottom" type="number" min="-20000" max="20000" step="any" required></label>
+                          <label>Lewo <span data-length-unit>mm</span><input data-length="mm" data-margin="left" type="number" min="-20000" max="20000" step="any" required></label>
+                          <label>Prawo <span data-length-unit>mm</span><input data-length="mm" data-margin="right" type="number" min="-20000" max="20000" step="any" required></label>
+                        </div>
+                      </fieldset>
                     </div>
-                  </fieldset>
-                  <ol class="front-cells" data-cells></ol>
+                    <div class="division-selection">
+                      <div data-division-preview></div>
+                      <div><label>Wybrane pole<select data-cell-picker></select></label>
+                        <ol class="front-cells" data-cells></ol></div>
+                    </div>
+                  </div>
                 </fieldset>
               </template>
             </section>
@@ -1173,51 +1184,60 @@
         </div>
         <p class="modal-intro" data-net-size></p>
         <form class="division-form">
-          <div class="cabinet-fields">
-            <label>Kierunek podziału
-              <select name="axis" autofocus>
-                <option value="horizontal">Poziomy — od lewej do prawej</option>
-                <option value="vertical">Pionowy — od góry do dołu</option>
-                <option value="depth">W głąb — od frontu do tyłu</option>
-              </select>
-            </label>
-            <label>Rozmiary części
-              <select name="mode"><option value="equal">Po równo</option><option value="manual">Ręczny</option></select>
-            </label>
-            <label class="cabinet-wide" data-count>Liczba części
-              <input name="count" type="number" min="2" max="20000" step="1" value="2" required>
-            </label>
-            <label class="cabinet-wide" data-sizes hidden>Rozmiary części <span data-length-unit>mm</span>
-              <input name="sizes" type="text" value="*,*" data-length-example="100,*,*" required spellcheck="false" disabled>
-            </label>
+          <div class="division-workspace">
+            <div class="division-settings">
+              <div class="cabinet-fields">
+                <label>Kierunek podziału
+                  <select name="axis" autofocus>
+                    <option value="horizontal">Poziomy — od lewej do prawej</option>
+                    <option value="vertical">Pionowy — od góry do dołu</option>
+                    <option value="depth">W głąb — od frontu do tyłu</option>
+                  </select>
+                </label>
+                <label>Rozmiary części
+                  <select name="mode"><option value="equal">Po równo</option><option value="manual">Ręczny</option></select>
+                </label>
+                <label class="cabinet-wide" data-count>Liczba części
+                  <input name="count" type="number" min="2" max="20000" step="1" value="2" required>
+                </label>
+                <label class="cabinet-wide" data-sizes hidden>Rozmiary części <span data-length-unit>mm</span>
+                  <input name="sizes" type="text" value="*,*" data-length-example="100,*,*" required spellcheck="false" disabled>
+                </label>
+              </div>
+              <p class="modal-intro" data-manual-hint hidden>Podaj rozmiary w kolejności zgodnej z kierunkiem podziału. Gwiazdki dzielą pozostałe miejsce po równo.</p>
+              <fieldset>
+                <legend>Marginesy wewnętrzne</legend>
+                <div class="cabinet-fields">
+                  <label>Góra <span data-length-unit>mm</span><input data-length="mm" name="top" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Dół <span data-length-unit>mm</span><input data-length="mm" name="bottom" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Lewo <span data-length-unit>mm</span><input data-length="mm" name="left" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Prawo <span data-length-unit>mm</span><input data-length="mm" name="right" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Przód <span data-length-unit>mm</span><input data-length="mm" name="front" type="number" min="0" max="20000" step="any" value="0" required></label>
+                  <label>Tył <span data-length-unit>mm</span><input data-length="mm" name="rear" type="number" min="0" max="20000" step="any" value="0" required></label>
+                </div>
+              </fieldset>
+            </div>
+            <fieldset class="division-equipment">
+              <legend>Wyposażenie części</legend>
+              <div class="division-selection">
+                <div data-division-preview></div>
+                <div>
+                  <div class="cabinet-fields">
+                    <label>Część<select data-cell></select></label>
+                    <label>Typ wyposażenia
+                      <select data-type><option value="shelves">Półki</option><option value="division">Podział wnętrza</option><option value="panel">Płyta</option><option value="antaro">Blum TANDEMBOX antaro</option><option value="tandem">Blum TANDEM</option><option value="ballBearing">Szuflada na prowadnicach kulkowych GTV</option></select>
+                    </label>
+                  </div>
+                  <div class="interior-item">
+                    <span data-item-name></span>
+                    <button type="button" class="outline-button" data-add>Dodaj…</button>
+                    <button type="button" class="outline-button" data-edit>Edytuj…</button>
+                    <button type="button" class="outline-button" data-remove>Usuń</button>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
           </div>
-          <p class="modal-intro" data-manual-hint hidden>Podaj rozmiary w kolejności zgodnej z kierunkiem podziału. Gwiazdki dzielą pozostałe miejsce po równo.</p>
-          <fieldset>
-            <legend>Marginesy wewnętrzne</legend>
-            <div class="cabinet-fields">
-              <label>Góra <span data-length-unit>mm</span><input data-length="mm" name="top" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Dół <span data-length-unit>mm</span><input data-length="mm" name="bottom" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Lewo <span data-length-unit>mm</span><input data-length="mm" name="left" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Prawo <span data-length-unit>mm</span><input data-length="mm" name="right" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Przód <span data-length-unit>mm</span><input data-length="mm" name="front" type="number" min="0" max="20000" step="any" value="0" required></label>
-              <label>Tył <span data-length-unit>mm</span><input data-length="mm" name="rear" type="number" min="0" max="20000" step="any" value="0" required></label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Wyposażenie części</legend>
-            <div class="cabinet-fields">
-              <label>Część<select data-cell></select></label>
-              <label>Typ wyposażenia
-                <select data-type><option value="shelves">Półki</option><option value="division">Podział wnętrza</option><option value="panel">Płyta</option><option value="antaro">Blum TANDEMBOX antaro</option><option value="tandem">Blum TANDEM</option><option value="ballBearing">Szuflada na prowadnicach kulkowych GTV</option></select>
-              </label>
-            </div>
-            <div class="interior-item">
-              <span data-item-name></span>
-              <button type="button" class="outline-button" data-add>Dodaj…</button>
-              <button type="button" class="outline-button" data-edit>Edytuj…</button>
-              <button type="button" class="outline-button" data-remove>Usuń</button>
-            </div>
-          </fieldset>
           <p class="form-error" data-error role="alert" hidden></p>
           <div class="modal-actions">
             <button type="button" class="outline-button" data-cancel>Anuluj</button>

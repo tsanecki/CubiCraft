@@ -1,3 +1,4 @@
+import { markBlumOperations } from './automatic-machining-label.mjs';
 import { tandemLengths } from './tandem.mjs';
 import { antaroHeights, antaroFits } from './antaro.mjs';
 
@@ -63,15 +64,15 @@ export function antaroFrontOperations(stock, drawers) {
     if (!points.every(([u,v]) => u >= r && u <= length-r && v >= r && v <= width-r)) continue;
     result.push(...points.map(center => ({ type: 'circle', face: 'B', depth, center, diameter })));
   }
-  return result;
+  return markBlumOperations(result);
 }
 
 // Rear hook enters the rear edge of the wooden bottom. For thin stock the
 // existing bottom/back joint cannot safely contain the complete bore.
 export function tandemRearHookOperations(part) {
   if (part.key !== 'bottom' || part.size[1] < 1.5) return [];
-  return [0.7, part.size[0]-0.7].map(x => ({ type: 'circle', face: 'Z0',
-    depth: 1, center: [x, 1.1], diameter: 0.6 }));
+  return markBlumOperations([0.7, part.size[0]-0.7].map(x => ({ type: 'circle', face: 'Z0',
+    depth: 1, center: [x, 1.1], diameter: 0.6 })));
 }
 
 // Screw-on wooden rear panel, measured down from its top. N is omitted
@@ -79,6 +80,6 @@ export function tandemRearHookOperations(part) {
 const backHeights = { M: [20,52], K: [22,54,86], C: [39,71,103,135], D: [8,40,104,136,168] };
 export function antaroBackOperations(item, part) {
   if (part.key !== 'back' || !Object.hasOwn(backHeights, item.height)) return [];
-  return [0.9, part.size[0]-0.9].flatMap(x => backHeights[item.height].map(h => ({
-    type: 'circle', face: 'B', depth: 0.5, center: [x, h/10], diameter: 0.3 })));
+  return markBlumOperations([0.9, part.size[0]-0.9].flatMap(x => backHeights[item.height].map(h => ({
+    type: 'circle', face: 'B', depth: 0.5, center: [x, h/10], diameter: 0.3 }))));
 }

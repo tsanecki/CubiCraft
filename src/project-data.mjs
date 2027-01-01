@@ -625,6 +625,28 @@ export function frontDivision(front) {
   };
 }
 
+// The editor and final front layout share the same cell geometry, including empty cells.
+export function frontDivisionParts(bounds, division) {
+  const { margins, direction, sizes, gap } = division;
+  if (!bounds || !['horizontal', 'vertical'].includes(direction) || !Array.isArray(sizes)
+    || !sizes.length || !sizes.every(span => span === '*' || (Number.isFinite(span) && span >= 0.001))
+    || !Number.isFinite(gap) || gap < 0 || !margins || !marginEdges.every(edge => Number.isFinite(margins[edge]))) return null;
+  const left = bounds.left + margins.left, right = bounds.right - margins.right;
+  const top = bounds.top - margins.top, bottom = bounds.bottom + margins.bottom;
+  if (![left, right, top, bottom].every(Number.isFinite) || right <= left || top <= bottom) return null;
+  const horizontal = direction === 'horizontal';
+  const length = horizontal ? right - left : top - bottom;
+  const spans = fitSpans(sizes, length - gap * (sizes.length - 1), false);
+  if (!spans) return null;
+  let offset = horizontal ? left : top;
+  return spans.map(span => {
+    const space = horizontal ? { left: offset, right: offset + span, top, bottom }
+      : { left, right, top: offset, bottom: offset - span };
+    offset += (horizontal ? 1 : -1) * (span + gap);
+    return space;
+  });
+}
+
 export function frontLayout(cabinet) {
   const { front } = cabinet;
   const opening = frontOpening(cabinet);
@@ -644,22 +666,11 @@ export function frontLayout(cabinet) {
       || !Array.isArray(division.sizes) || !division.sizes.length
       || !Array.from(division.sizes).every(span => span === '*' || (Number.isFinite(span) && span >= 0.001))
       || !Array.isArray(division.cells) || division.cells.length !== division.sizes.length) return null;
-    const left = bounds.left + division.margins.left;
-    const right = bounds.right - division.margins.right;
-    const top = bounds.top - division.margins.top;
-    const bottom = bounds.bottom + division.margins.bottom;
-    if (right <= left || top <= bottom) return null;
-    const horizontal = division.direction === 'horizontal';
-    const length = horizontal ? right - left : top - bottom;
-    const spans = fitSpans(division.sizes, length - division.gap * (division.sizes.length - 1), false);
-    if (!spans) return null;
-    let offset = horizontal ? left : top;
+    const parts = frontDivisionParts(bounds, division);
+    if (!parts) return null;
     const cells = [];
-    for (const [index, span] of spans.entries()) {
+    for (const [index, space] of parts.entries()) {
       const cell = division.cells[index];
-      const space = horizontal ? { left: offset, right: offset + span, top, bottom }
-        : { left, right, top: offset, bottom: offset - span };
-      offset += (horizontal ? 1 : -1) * (span + division.gap);
       if (cell === null) {
         cells.push(null);
       } else if ((hasFields(cell, ['type', 'id']) && cell.type === 'front')

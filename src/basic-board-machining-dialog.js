@@ -1,3 +1,4 @@
+import { automaticMachiningLabel } from './automatic-machining-label.mjs';
 import { displayLength, formatLength, modelLength, readLength } from './display-units.js';
 import { boardMachining, machiningNames, operationOutlines, operationError, rectanglePoints, isEdgeFace, faceDimensions } from './board-machining.mjs';
 
@@ -321,7 +322,7 @@ export function setupBoardMachining(dialog, readDimensions, booleanOutline, read
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'outline-button runner-machining-row';
-      button.textContent = (op.diameter === 0.3 ? 'GTV ' : 'Mimośród / trzpień ') + (index + 1) + ' · Ø' + formatLength(op.diameter)
+      button.textContent = automaticMachiningLabel(op) + ' ' + (index + 1) + ' · Ø' + formatLength(op.diameter)
         + ' · X: ' + formatLength(op.center[0]) + ' · Z: ' + formatLength(op.center[1])
         + (isEdgeFace(op.face) ? '' : ' · od końca X: ' + formatLength(dimensions.length - op.center[0]))
         + ' · ' + (op.depth === null ? 'na wylot' : 'gł. ' + formatLength(op.depth));

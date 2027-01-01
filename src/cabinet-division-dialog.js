@@ -1,3 +1,4 @@
+import { createDivisionPreview } from './division-preview.js';
 import { displayLength, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
 import { divisionCount, divisionParts, interiorEdges, interiorItemsError, zeroInteriorMargins } from './project-data.mjs';
 
@@ -13,6 +14,26 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
   const initial = item ?? { margins: zeroInteriorMargins(), mode: 'equal', axis: 'horizontal', count: 2, cells: [] };
   const cells = initial.cells.slice();
   let optionCount = -1;
+  const preview = createDivisionPreview(find('division-preview'), index => {
+    picker.selectedIndex = index;
+    report();
+    renderCell();
+  });
+
+  function nestedParts(item, space, axis) {
+    if (item?.type !== 'division' || (item.axis === 'depth') !== (axis === 'depth')) return [];
+    const parts = divisionParts(space, item) ?? [];
+    return parts.flatMap((part, i) => [part, ...nestedParts(item.cells[i]?.[0], part, axis)]);
+  }
+  function renderPreview() {
+    const settings = readSettings();
+    const parts = divisionParts(bounds, settings);
+    preview.render({ bounds, parts, axis: settings.axis, selected: picker.selectedIndex,
+      labels: i => 'Część ' + (i+1) + ' · ' + (cells[i]?.[0] ? describeItem(cells[i][0]) : 'Pusta'),
+      occupied: i => Boolean(cells[i]?.[0]),
+      shortLabel: i => cells[i]?.[0] ? describeItem(cells[i][0]).split(' · ')[0] : 'Pusta',
+      nested: i => nestedParts(cells[i]?.[0], parts?.[i], settings.axis) });
+  }
 
   function report(error = '') {
     message.textContent = error;
@@ -46,6 +67,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
     find('edit').hidden = !equipment;
     find('edit').disabled = !valid;
     find('remove').hidden = !equipment;
+    preview.select(index);
   }
 
   function render() {
@@ -73,6 +95,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
       optionCount = total;
     }
     renderCell();
+    renderPreview();
   }
 
   function openCell(existing) {
@@ -94,7 +117,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
     }, settings.axis);
   }
 
-  picker.addEventListener('change', renderCell);
+  picker.addEventListener('change', () => { report(); renderCell(); });
   find('add').addEventListener('click', () => openCell(false));
   find('edit').addEventListener('click', () => openCell(true));
   find('remove').addEventListener('click', () => {
@@ -102,11 +125,14 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
     report();
     render();
   });
-  form.addEventListener('input', () => {
+  form.addEventListener('input', event => {
+    if (event.target === picker || event.target === find('type')) return;
     report();
     render();
   });
-  form.addEventListener('change', render);
+  form.addEventListener('change', event => {
+    if (event.target !== picker && event.target !== find('type')) render();
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (dialog.inert) return;

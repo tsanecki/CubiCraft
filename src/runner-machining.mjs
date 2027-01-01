@@ -1,3 +1,4 @@
+import { markBlumOperations } from './automatic-machining-label.mjs';
 import { blumRunnerMountingPoints } from './blum-machining.mjs';
 
 // Selected mounting positions, not every adjustment slot. Units: mm.
@@ -96,10 +97,14 @@ export function supportRunnerOperations(stock, drawers) {
   const operations = [];
   for (const { bounds, item } of drawers) {
     const points = runnerPoints(bounds, item, 'cabinet');
+    const append = face => {
+      const ops = runnerBoardOperations(points, stock, face);
+      operations.push(...(['tandem', 'antaro'].includes(item.type) ? markBlumOperations(ops) : ops));
+    };
     if (Math.abs(bounds.left - stock.right) < 1e-6)
-      operations.push(...runnerBoardOperations(points, stock, 'A'));
+      append('A');
     if (Math.abs(bounds.right - stock.left) < 1e-6)
-      operations.push(...runnerBoardOperations(points, stock, 'B'));
+      append('B');
   }
   return operations;
 }
