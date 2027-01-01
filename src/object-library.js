@@ -134,6 +134,10 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         dimensions.className = 'material-row-detail';
         dimensions.textContent = formatSize(entry.dimensions) + (entry.builtIn ? ' · Do zabudowy' : '');
         description.append(name, dimensions);
+        if (entry.mountingDimensions) {
+          const mount = document.createElement('span'); mount.className = 'material-row-detail';
+          mount.textContent = 'Korpus (orientacyjnie): ' + formatSize(entry.mountingDimensions); description.append(mount);
+        }
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'outline-button';

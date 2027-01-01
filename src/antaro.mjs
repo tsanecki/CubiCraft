@@ -1,3 +1,5 @@
+import { selectNominalLength } from './drawer-nominal-length.mjs';
+
 // Blum TANDEMBOX antaro, standard front, BLUMOTION, wooden back 16 mm.
 // Catalogue 2024/25, pages 294-309 (printed page numbers).
 // Catalog dimensions are mm; CubiCraft bounds and returned geometry are cm.
@@ -19,14 +21,18 @@ export function antaroOptions(bounds) {
     h + 1e-7 >= spec.clearance ? spec.lengths.filter(n => n + 3 <= d + 1e-7)
       .map(nominalLength => ({ height, nominalLength })) : []);
 }
+export function antaroNominalLength(bounds, item) {
+  const lengths = antaroOptions(bounds).filter(o => o.height === item.height).map(o => o.nominalLength);
+  return selectNominalLength(lengths, item.nominalLength);
+}
 export function antaroFits(bounds, item) {
-  return antaroOptions(bounds).some(o => o.height === item.height && o.nominalLength === item.nominalLength);
+  return antaroNominalLength(bounds, item) !== null;
 }
 export function antaroParts(bounds, item) {
-  if (!antaroFits(bounds, item)) return null;
+  const n = antaroNominalLength(bounds, item);
+  if (n === null) return null;
   const s = antaroHeights[item.height];
   const w = (bounds.right - bounds.left) * 10;
-  const n = item.nominalLength;
   const parts = [];
   // Local coordinates in mm: x from left, y from bottom, z from front towards rear.
   function box(key, name, material, sx, sy, sz, x, y, z) {

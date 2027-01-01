@@ -1,5 +1,6 @@
+import { readDrawerLength, setDrawerLengthOptions } from './drawer-length-dialog.js';
 import { formatLength, formatSize } from './display-units.js';
-import { antaroHeights, antaroOptions } from './antaro.mjs';
+import { antaroHeights, antaroOptions, antaroNominalLength } from './antaro.mjs';
 
 export function showAntaroDialog(item, bounds, describeSpace, onSave) {
   const dialog = document.createElement('dialog');
@@ -29,14 +30,17 @@ export function showAntaroDialog(item, bounds, describeSpace, onSave) {
     if (values.map(String).includes(String(preferred))) select.value = String(preferred);
   }
   function updateLengths(preferred) {
-    fill(length, options.filter(o => o.height === height.value).map(o => o.nominalLength), preferred, n => formatLength(n, 'mm'));
+    setDrawerLengthOptions(length, options.filter(o => o.height === height.value).map(o => o.nominalLength), preferred, true);
     updateInfo();
+  }
+  function read() {
+    return { type: 'antaro', height: height.value, nominalLength: readDrawerLength(length) };
   }
   function updateInfo() {
     const s = antaroHeights[height.value];
-    const n = Number(length.value);
+    const n = antaroNominalLength(bounds, read());
     const w = (bounds.right-bounds.left)*10;
-    info.textContent = s && n ? `Zabudowa: ${formatSize([s.clearance,n+3], 'mm')}; dno: ${formatSize([w-75,n-24], 'mm')}; tył: ${formatSize([w-87,s.back], 'mm')}. Płyta ${formatLength(16, 'mm')}.` : '';
+    info.textContent = s && n ? `Prowadnica: ${formatLength(n, 'mm')}. Zabudowa: ${formatSize([s.clearance,n+3], 'mm')}; dno: ${formatSize([w-75,n-24], 'mm')}; tył: ${formatSize([w-87,s.back], 'mm')}. Płyta ${formatLength(16, 'mm')}.` : '';
     submit.disabled = !s || !n;
   }
   fill(height, [...new Set(options.map(o => o.height))], item?.height, h => `${h} (min. ${formatLength(antaroHeights[h].clearance, 'mm')})`);
@@ -47,10 +51,10 @@ export function showAntaroDialog(item, bounds, describeSpace, onSave) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (dialog.inert) return;
-    const result = options.find(o => o.height === height.value && o.nominalLength === Number(length.value));
-    if (!result) return;
+    const result = read();
+    if (antaroNominalLength(bounds, result) === null) return;
     dialog.close();
-    onSave({ type: 'antaro', ...result });
+    onSave(result);
   });
   for (const button of dialog.querySelectorAll('[data-cancel]')) button.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove(), { once: true });

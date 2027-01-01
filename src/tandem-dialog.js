@@ -1,3 +1,4 @@
+import { readDrawerLength, setDrawerLengthOptions } from './drawer-length-dialog.js';
 import { displayLength, formatLength, formatSize, lengthNumber, readLength, syncLengthFields } from './display-units.js';
 import { tandemSpec, tandemFits, tandemCutSizes, tandemLift, tandemTopGap } from './tandem.mjs';
 
@@ -28,7 +29,7 @@ export function showTandemDialog(item, bounds, describeSpace, onSave) {
   thickness.value=String(item?.thickness ?? 18);
   const frontWall=field('frontWall');
   frontWall.checked=item?.frontWall ?? true;
-  function read(){return {type:'tandem',thickness:Number(thickness.value),height:readLength(height,'mm'),nominalLength:Number(length.value),
+  function read(){return {type:'tandem',thickness:Number(thickness.value),height:readLength(height,'mm'),nominalLength:readDrawerLength(length),
     ...(!frontWall.checked && {frontWall:false})};}
   function updateInfo(){
     const value=read(), spec=tandemSpec(bounds,value.thickness,frontWall.checked), cut=tandemCutSizes(bounds,value);
@@ -36,14 +37,12 @@ export function showTandemDialog(item, bounds, describeSpace, onSave) {
     error.hidden=!!cut;
     error.textContent=cut?'':!frontWall.checked && value.thickness<15?'Mocowanie frontu na mimośrody wymaga płyty o grubości co najmniej 15 mm.':spec?`Wysokość musi wynosić ${lengthNumber(spec.minHeight,'mm')}–${formatLength(spec.maxHeight,'mm')}.`:'Brak pasującej prowadnicy lub miejsca na skrzynkę.';
     info.textContent=spec?`${spec.model} BLUMOTION · 30 kg. Przestrzeń pod bokami: ${formatLength(tandemLift,'mm')}; luz nad skrzynką: ${formatLength(tandemTopGap,'mm')}. Maks. wysokość: ${formatLength(spec.maxHeight,'mm')}.`:'';
-    if(cut) info.textContent+=` Boki: ${formatSize([cut.length,cut.sideHeight],'mm')} (2 szt.); dno: ${formatSize([cut.bottomWidth,cut.bottomLength],'mm')}; ${frontWall.checked?'przód i tył':'tył'}: ${formatSize([cut.innerWidth,cut.wallHeight],'mm')} (${frontWall.checked?2:1} szt.).${frontWall.checked?'':' Boki mocowane do frontu na mimośrody.'}`;
+    if(cut) info.textContent+=` Prowadnica: ${formatLength(cut.length+10,'mm')}. Boki: ${formatSize([cut.length,cut.sideHeight],'mm')} (2 szt.); dno: ${formatSize([cut.bottomWidth,cut.bottomLength],'mm')}; ${frontWall.checked?'przód i tył':'tył'}: ${formatSize([cut.innerWidth,cut.wallHeight],'mm')} (${frontWall.checked?2:1} szt.).${frontWall.checked?'':' Boki mocowane do frontu na mimośrody.'}`;
   }
   function updateOptions(preferredLength, initialHeight){
     const spec=tandemSpec(bounds,Number(thickness.value),frontWall.checked);
-    length.replaceChildren(...(spec?.lengths??[]).map(n=>new Option(formatLength(n,'mm'),n)));
-    if(spec?.lengths.includes(Number(preferredLength))) length.value=String(preferredLength);
-    else if(spec) length.value=String(spec.lengths.at(-1));
-    height.disabled=!spec; length.disabled=!spec;
+    setDrawerLengthOptions(length, spec?.lengths ?? [], preferredLength);
+    height.disabled=!spec;
     if(spec){height.min=displayLength(spec.minHeight,'mm');height.max=displayLength(spec.maxHeight,'mm');
       if(initialHeight!==undefined) height.value=displayLength(initialHeight,'mm');
       else if(!Number.isFinite(height.valueAsNumber)) height.value=displayLength(Math.min(150,spec.maxHeight),'mm');

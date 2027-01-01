@@ -29,7 +29,7 @@ export function matchesBuiltIn(entry, query) {
 
 export function catalogFitError(entry, bounds) {
   return builtInError({ type: 'libraryObject', libraryId: entry.id, assetId: '0'.repeat(32),
-    name: entry.name, manufacturer: entry.manufacturer ?? '', size: entry.size, dimensions: entry.dimensions }, bounds);
+    name: entry.name, manufacturer: entry.manufacturer ?? '', size: entry.size, dimensions: entry.dimensions, ...(entry.mountingDimensions && { mountingDimensions: entry.mountingDimensions }) }, bounds);
 }
 
 // Catalogue dimensions are only a preview; validate the real mesh again on selection.

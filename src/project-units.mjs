@@ -27,7 +27,7 @@ function convertObjects(objects, unit, reading) {
   const interiorItem = item => {
     switch (item?.type) {
       case 'division': return mapFields(item, { sizes: vector, margins: records, cells: arrayOf(arrayOf(interiorItem)) });
-      case 'libraryObject': return mapFields(item, { size: cm, dimensions: vector });
+      case 'libraryObject': return mapFields(item, { size: cm, dimensions: vector, mountingDimensions: vector });
       case 'shelves': return mapFields(item, { thickness: cm, sideClearance: cm, gaps: vector });
       case 'panel': return mapFields(item, { thickness: cm, offset: cm });
       case 'tandem': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm });

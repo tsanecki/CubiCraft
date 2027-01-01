@@ -1,3 +1,5 @@
+import { selectNominalLength } from './drawer-nominal-length.mjs';
+
 // Blum catalogue 2024/25, pp. 434-435 and 442-443.
 // All catalogue and stored drawer dimensions are mm; scene bounds are cm.
 export const tandemLengths = Object.freeze({
@@ -27,19 +29,20 @@ export function tandemSpec(bounds, thickness, frontWall = true) {
 export function tandemFits(bounds, item) {
   const s = tandemSpec(bounds, item.thickness, item.frontWall ?? true);
   return !!s && (!Object.hasOwn(item, 'frontWall') || typeof item.frontWall === 'boolean')
-    && (item.frontWall !== false || item.thickness >= 15) && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && s.lengths.includes(item.nominalLength);
+    && (item.frontWall !== false || item.thickness >= 15) && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && selectNominalLength(s.lengths, item.nominalLength) !== null;
 }
 export function tandemCutSizes(bounds, item) {
   if (!tandemFits(bounds,item)) return null;
-  const s = tandemSpec(bounds,item.thickness);
-  const t = item.thickness, h = item.height, l = item.nominalLength-10;
+  const s = tandemSpec(bounds,item.thickness,item.frontWall ?? true);
+  const n = selectNominalLength(s.lengths, item.nominalLength);
+  const t = item.thickness, h = item.height, l = n-10;
   return { ...s, length:l, sideHeight:h, wallHeight:h-tandemRecess-t, bottomWidth:s.innerWidth, bottomLength:l, thickness:t };
 }
 export function tandemParts(bounds,item) {
   const s = tandemCutSizes(bounds,item);
   if (!s) return null;
   const w = (bounds.right-bounds.left)*10, t=s.thickness, h=s.sideHeight, l=s.length;
-  const n=item.nominalLength, y=tandemLift, wallY=y+tandemRecess+t;
+  const n=l+10, y=tandemLift, wallY=y+tandemRecess+t;
   const parts=[];
   function box(key,name,material,sx,sy,sz,x,cy,z) {
     parts.push({key,name,material,size:[sx/10,sy/10,sz/10],center:[bounds.left+x/10,bounds.bottom+cy/10,bounds.front-z/10]});

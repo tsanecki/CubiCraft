@@ -1,3 +1,4 @@
+import { applianceModels } from './built-in-appliance-models.mjs';
 import { externalAssetId, externalMeshFloats, meshChannels, validateExternalMesh } from './external-mesh-data.mjs';
 import { fixedLength } from './length-units.mjs';
 import { minExternalObjectSize, scenePositionLimit, validObjectDisplayName } from './scene-object-data.mjs';
@@ -9,6 +10,7 @@ export const objectCategories = Object.freeze({
 });
 
 export const objectLibraryPresets = Object.freeze({
+  ...Object.fromEntries(Object.entries(applianceModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, model.kind === 'oven' ? 'largeAppliances' : 'smallAppliances']])),
   sink: ['Zlew jednokomorowy', 'sinks'],
   'franke-bfg-611-62': ['Franke Basis BFG 611-62', 'sinks'],
   'franke-bfg-611-97': ['Franke Basis BFG 611-97', 'sinks'],
@@ -77,11 +79,11 @@ const builtInPresets = new Set(['oven', 'samsung-brb38g705dww',
   'samsung-brb80f30adf0', 'samsung-brb80f26acs0']);
 
 export function defaultObjectMetadata(id, name) {
-  const manufacturer = ['Franke', 'Roca', 'Samsung', 'GROHE', 'SAPHO', 'Kerra']
+  const manufacturer = ['Franke', 'Roca', 'Samsung', 'GROHE', 'SAPHO', 'Kerra', 'Whirlpool', 'Bosch', 'Electrolux']
     .find(brand => name.toLowerCase().includes(brand.toLowerCase())) ?? '';
   return { name: manufacturer && name.startsWith(manufacturer + ' ')
     ? name.slice(manufacturer.length + 1) : name,
-    manufacturer, builtIn: builtInPresets.has(id) };
+    manufacturer, builtIn: builtInPresets.has(id) || Object.hasOwn(applianceModels, id) };
 }
 
 export function validObjectMetadata(value) {

@@ -1,4 +1,5 @@
-import { builtInError, withOpenRear, builtInObjects } from './built-in-object.mjs';
+import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
+import { builtInError, withOpenRear, withCabinetFronts, builtInObjects } from './built-in-object.mjs';
 import { operationError, hasEdgeMachining } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
 import { bandingFor, validEdgeBanding } from './edge-banding-data.mjs';
@@ -46,7 +47,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -306,9 +307,13 @@ function validateGeometry(project, archiveVersion = 0) {
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
       }
+      if (archiveVersion < 58 && hasInteriorEquipment(cabinet.interior?.items, isAutomaticDrawer)) {
+        throw new Error('Automatyczna długość prowadnicy wymaga formatu CUBI 58.');
+      }
       const issue = cabinetIssue(cabinet);
       if (issue) throw new Error(issue.message);
       for (const item of builtInObjects(cabinet)) {
+        if (archiveVersion < 57 && Object.hasOwn(item, 'mountingDimensions')) throw new Error('Wymiary montażowe wymagają formatu CUBI 57.');
         if (archiveVersion < 56 || Object.hasOwn(item, 'meshData')) throw new Error('Obiekt do zabudowy wymaga formatu CUBI 56 i osobnej siatki.');
         if (externalIds.has(item.assetId)) throw new Error('Projekt zawiera powtórzony identyfikator siatki.');
         externalIds.add(item.assetId);
@@ -718,6 +723,29 @@ export function frontLayout(cabinet) {
   return layout(frontDivision(front), opening);
 }
 
+// Match the cabinet renderer's ordinary and custom front envelopes.
+// Empty front cells do not create an obstacle. Hidden fronts still exist.
+export function cabinetFrontEnvelopes(cabinet, measures = cabinetMeasures(cabinet)) {
+  const result = [];
+  function collect(layout) {
+    for (const cell of layout?.cells ?? []) {
+      if (!cell) continue;
+      if (cell.type === 'frontDivision') { collect(cell); continue; }
+      const custom = cell.type === 'customFront';
+      const thickness = custom ? customFrontProfile(cell.profile).depth
+        : cabinet.frontBoards?.['fronts/' + cell.id]?.thickness ?? cabinet.front.thickness;
+      const rear = custom
+        ? (cabinet.front.inset ? measures.frontZ : cabinet.dimensions.depth / 2) - thickness
+        : cabinet.front.inset ? measures.frontZ - thickness : measures.frontInnerZ;
+      result.push({ left: cell.x-cell.width/2, right: cell.x+cell.width/2,
+        bottom: cell.y-cell.height/2, top: cell.y+cell.height/2,
+        rear, front: rear+thickness });
+    }
+  }
+  collect(frontLayout(cabinet));
+  return result;
+}
+
 export function interiorBounds(cabinet) {
   const { dimensions, legHeight, interior } = cabinet;
   const measures = cabinetMeasures(cabinet);
@@ -727,14 +755,14 @@ export function interiorBounds(cabinet) {
   const crownHeight = end => Math.max(0, ...cabinetCrownMembers(cabinet, end, measures)
     .filter((member) => member.rear < front && member.front > rear)
     .map((member) => member.height));
-  return withOpenRear({
+  return withCabinetFronts(withOpenRear({
     top: dimensions.height - crownHeight('top') - margins.top,
     bottom: legHeight + crownHeight('bottom') + margins.bottom,
     left: measures.innerX - measures.innerWidth / 2 + margins.left,
     right: measures.innerX + measures.innerWidth / 2 - margins.right,
     rear,
     front
-  }, cabinet.back.type === 'none');
+  }, cabinet.back.type === 'none'), cabinetFrontEnvelopes(cabinet, measures));
 }
 
 export function shelfPanels(bounds, item) {
@@ -846,7 +874,7 @@ export function divisionParts(bounds, item) {
     const next = index === spans.length - 1 ? space[end] : offset + span * sign;
     const part = { ...space, [start]: offset, [end]: next };
     offset = next;
-    return withOpenRear(part, bounds.openRear && (item.axis !== 'depth' || index === spans.length - 1));
+    return withCabinetFronts(withOpenRear(part, bounds.openRear && (item.axis !== 'depth' || index === spans.length - 1)), bounds.cabinetFronts);
   });
 }
 

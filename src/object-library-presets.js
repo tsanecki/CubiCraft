@@ -1,3 +1,4 @@
+import { applianceModels, buildAppliance } from './built-in-appliance-models.mjs';
 import * as THREE from 'three';
 import { buildFrankeSink } from './franke-sink-models.mjs';
 import { buildRocaBasin } from './roca-basin-models.mjs';
@@ -134,6 +135,7 @@ function groheAngleValve(group) {
 }
 
 const builders = {
+  ...Object.fromEntries(Object.entries(applianceModels).map(([id, model]) => [id, group => buildAppliance(THREE, group, model)])),
   sink: group => bowl(group, 56, 48, 19, 0xb6c1c7),
   'franke-bfg-611-62': group => buildFrankeSink(group, 'franke-bfg-611-62'),
   'franke-bfg-611-97': group => buildFrankeSink(group, 'franke-bfg-611-97'),
@@ -206,7 +208,8 @@ export function defaultLibraryObjects() {
       const { bytes, span, ratio } = packMesh(group);
       const size = fixedLength(span);
       return { id, ...defaultObjectMetadata(id, name), category, size, bytes, dimensions: ratio.toArray().map(value => value * size),
-        ...(materialId && { materialId }) };
+        ...(materialId && { materialId }),
+        ...(applianceModels[id] && { mountingDimensions: applianceModels[id].mountingDimensions.slice() }) };
     } finally { disposeSceneObject({ group }); }
   });
   return models;

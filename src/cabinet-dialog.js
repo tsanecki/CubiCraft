@@ -135,6 +135,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       canExtendFront: !field('floorFront').disabled,
       canExtendBack
     });
+    interiorEditor.refresh();
   }
 
   function readMargins(prefix) {

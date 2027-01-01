@@ -1,3 +1,5 @@
+import { selectNominalLength } from './drawer-nominal-length.mjs';
+
 // Nominal GTV H45 lengths from the Stolmet range and the GTV runner catalogue.
 // Drawer and runner dimensions are in mm. Cabinet bounds are in cm.
 export const defaultRunnerThickness = 12.7;
@@ -32,8 +34,9 @@ export function ballBearingSpec(bounds, { mechanism, thickness, slideThickness, 
 
 export function ballBearingCutSizes(bounds, item) {
   const spec = ballBearingSpec(bounds, item);
-  const { height, nominalLength, thickness } = item;
-  if (!spec || !spec.lengths.includes(nominalLength) || !Number.isFinite(height)
+  const { height, thickness } = item;
+  const nominalLength = selectNominalLength(spec?.lengths ?? [], item.nominalLength);
+  if (!spec || nominalLength === null || !Number.isFinite(height)
     || height < runnerHeight || height - thickness <= epsilon || height > spec.maxHeight + epsilon) return null;
   return { ...spec, length: nominalLength, height, thickness, wallHeight: height - thickness };
 }

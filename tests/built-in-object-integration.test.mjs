@@ -46,3 +46,17 @@ test('built-in mesh is attached to cabinet, front-aligned and copied independent
   assert.notEqual(copied.assetId,[...builtInObjects(data)][0].assetId);
   assert.deepEqual(copied.meshData,mesh);
 });
+
+test('all new appliances pack and fit their geometric mounting envelope with real Three.js', async () => {
+  const { defaultLibraryObjects } = await import('../src/object-library-presets.js');
+  const { applianceModels } = await import('../src/built-in-appliance-models.mjs');
+  const { createBuiltInObject, builtInError } = await import('../src/built-in-object.mjs');
+  const entries = defaultLibraryObjects().filter(entry => Object.hasOwn(applianceModels, entry.id));
+  assert.equal(entries.length, 24);
+  for (const entry of entries) {
+    const item = createBuiltInObject(entry, entry.bytes, 'd'.repeat(32));
+    assert.deepEqual(item.dimensions, applianceModels[entry.id].dimensions, entry.id);
+    const [w,h,d] = item.mountingDimensions;
+    assert.equal(builtInError(item, {left:0,right:w,bottom:0,top:h,rear:0,front:d}), '', entry.id);
+  }
+});

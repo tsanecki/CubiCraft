@@ -1,3 +1,4 @@
+import { readDrawerLength, setDrawerLengthOptions } from './drawer-length-dialog.js';
 import { displayLength, formatLength, formatSize, readLength, syncLengthFields } from './display-units.js';
 import { ballBearingCutSizes, ballBearingRunners, ballBearingSpec, defaultRunnerThickness, runnerHeight } from './ball-bearing-drawer.mjs';
 
@@ -36,7 +37,7 @@ export function showBallBearingDialog(item, bounds, boardThickness, describeSpac
   frontWall.checked = item?.frontWall ?? true;
 
   function read() {
-    return { type: 'ballBearing', mechanism: mechanism.value, nominalLength: Number(length.value),
+    return { type: 'ballBearing', mechanism: mechanism.value, nominalLength: readDrawerLength(length),
       height: readLength(height, 'mm'), thickness: readLength(thickness, 'mm'), slideThickness: readLength(slideThickness, 'mm'),
       ...(!frontWall.checked && { frontWall: false }) };
   }
@@ -50,7 +51,7 @@ export function showBallBearingDialog(item, bounds, boardThickness, describeSpac
     if (travel) messages.push(`Rezerwa na wciśnięcie wynosi ${formatLength(travel, 'mm')}.`);
     if (!frontWall.checked) messages.push('Boki skrzynki mocowane do frontu na mimośrody.');
     if (cut) {
-      messages.push(`Skrzynka ma wymiary ${formatSize([cut.outerWidth, cut.height, cut.length], 'mm')} (szer. × wys. × gł.).`);
+      messages.push(`Prowadnica: ${formatLength(cut.length, 'mm')}. Skrzynka ma wymiary ${formatSize([cut.outerWidth, cut.height, cut.length], 'mm')} (szer. × wys. × gł.).`);
       if (cut.outerWidth > cut.length && item.mechanism !== 'standard') {
         messages.push('GTV zaleca skrzynkę o szerokości nieprzekraczającej długości prowadnicy.');
       }
@@ -67,16 +68,14 @@ export function showBallBearingDialog(item, bounds, boardThickness, describeSpac
 
   function updateOptions(preferredLength) {
     const { lengths = [] } = ballBearingSpec(bounds, read()) ?? {};
-    length.replaceChildren(...lengths.map(value => new Option(formatLength(value, 'mm'), value)));
-    length.disabled = !lengths.length;
-    if (lengths.length) length.value = String(lengths.includes(preferredLength) ? preferredLength : lengths.at(-1));
+    setDrawerLengthOptions(length, lengths, preferredLength);
     updateInfo();
   }
 
   updateOptions(item?.nominalLength);
-  mechanism.addEventListener('change', () => updateOptions(Number(length.value)));
-  frontWall.addEventListener('change', () => updateOptions(Number(length.value)));
-  for (const field of [thickness, slideThickness]) field.addEventListener('input', () => updateOptions(Number(length.value)));
+  mechanism.addEventListener('change', () => updateOptions(length.value));
+  frontWall.addEventListener('change', () => updateOptions(length.value));
+  for (const field of [thickness, slideThickness]) field.addEventListener('input', () => updateOptions(length.value));
   height.addEventListener('input', updateInfo);
   length.addEventListener('change', updateInfo);
   form.addEventListener('submit', event => {

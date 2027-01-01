@@ -29,9 +29,9 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
     const settings = readSettings();
     const parts = divisionParts(bounds, settings);
     preview.render({ bounds, parts, axis: settings.axis, selected: picker.selectedIndex,
-      labels: i => 'Część ' + (i+1) + ' · ' + (cells[i]?.[0] ? describeItem(cells[i][0]) : 'Pusta'),
+      labels: i => 'Część ' + (i+1) + ' · ' + (cells[i]?.[0] ? describeItem(cells[i][0], parts?.[i]) : 'Pusta'),
       occupied: i => Boolean(cells[i]?.[0]),
-      shortLabel: i => cells[i]?.[0] ? describeItem(cells[i][0]).split(' · ')[0] : 'Pusta',
+      shortLabel: i => cells[i]?.[0] ? describeItem(cells[i][0], parts?.[i]).split(' · ')[0] : 'Pusta',
       nested: i => nestedParts(cells[i]?.[0], parts?.[i], settings.axis) });
   }
 
@@ -61,7 +61,7 @@ export function showDivisionDialog(item, bounds, { editEquipment, describeItem, 
     const index = picker.selectedIndex;
     const equipment = cells[index]?.[0];
     const valid = index >= 0 && index < divisionCount(readSettings());
-    find('item-name').textContent = equipment ? describeItem(equipment) : '';
+    find('item-name').textContent = equipment ? describeItem(equipment, divisionParts(bounds, readSettings())?.[index]) : '';
     find('add').hidden = Boolean(equipment);
     find('add').disabled = !valid;
     find('edit').hidden = !equipment;

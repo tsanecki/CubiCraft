@@ -1,3 +1,5 @@
+import { effectiveDrawerLength } from './drawer-length.mjs';
+import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
 import { setupBuiltInObjectDialog } from './built-in-object-dialog.js';
 import { displayLength, formatLength, formatSize, readLength, readLengthList, writeLengthList } from './display-units.js';
 import { cabinetIssue, divisionCount, interiorBounds, interiorEdges, interiorItemsError, interiorPanelAxes } from './project-data.mjs';
@@ -8,11 +10,17 @@ import { showBallBearingDialog } from './ball-bearing-dialog.js';
 import { ballBearingRunners } from './ball-bearing-drawer.mjs';
 import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
-export function describeItem(item) {
+export function describeItem(item, bounds) {
+    const automatic = isAutomaticDrawer(item);
+    const actual = automatic && bounds ? effectiveDrawerLength(bounds, item) : null;
+    const length = () => automatic ? (actual === null ? (bounds ? 'Automatyczna (brak pasującej)' : 'Automatyczna')
+      : `Automatyczna (${formatLength(actual, 'mm')})`) : formatLength(item.nominalLength, 'mm');
+    const box = () => automatic ? `${formatLength(item.height, 'mm')} × ${length()}`
+      : formatSize([item.height, item.nominalLength], 'mm');
     if (item.type === 'libraryObject') return [item.manufacturer, item.name].filter(Boolean).join(' ') + ' · ' + formatSize(item.dimensions);
-    if (item.type === 'tandem') return `TANDEM · ${formatSize([item.height, item.nominalLength], 'mm')} · płyta ${formatLength(item.thickness, 'mm')}`;
-    if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${formatSize([item.height, item.nominalLength], 'mm')}`;
-    if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${formatLength(item.nominalLength, 'mm')}`;
+    if (item.type === 'tandem') return `TANDEM · ${box()} · płyta ${formatLength(item.thickness, 'mm')}`;
+    if (item.type === 'ballBearing') return `GTV ${ballBearingRunners[item.mechanism].name} · ${box()}`;
+    if (item.type === 'antaro') return `TANDEMBOX antaro · ${item.height} · ${length()}`;
     if (item.type === 'division') return 'Podział wnętrza · ' + divisionCount(item) + ' części';
     if (item.type === 'panel') return item.axis ? 'Płyta · ' + formatLength(item.thickness) : 'Płyta · grubość z podziału';
     return 'Półki · ' + (item.mode === 'equal' ? item.count : item.gaps.length - 1);
@@ -174,11 +182,11 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
     };
   }
 
-  function renderItems() {
+  function renderItems(bounds) {
     const [item] = items;
     list.hidden = !item;
     addButton.disabled = Boolean(item);
-    if (item) dialog.querySelector('#interiorItemName').textContent = describeItem(item);
+    if (item) dialog.querySelector('#interiorItemName').textContent = describeItem(item, bounds);
   }
 
   function load(interior) {
@@ -201,7 +209,7 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
     const item = existing ? items[0] : null;
     editEquipment(item?.type ?? parentForm.elements.namedItem('interiorType').value, item, interiorBounds(draftCabinet), cabinet.boardThickness, (result) => {
       items = [result];
-      renderItems();
+      renderItems(interiorBounds(draftCabinet));
       editButton.focus();
     });
   }
@@ -214,5 +222,11 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
     renderItems();
     addButton.focus();
   });
-  return { read, load };
+  function refresh() {
+    if (!isAutomaticDrawer(items[0])) return;
+    const cabinet = readCabinet();
+    const draft = { ...cabinet, interior: { ...cabinet.interior, items: [] } };
+    renderItems(cabinetIssue(draft) ? undefined : interiorBounds(draft));
+  }
+  return { read, load, refresh };
 }

@@ -64,9 +64,9 @@ export function setupBuiltInObjectDialog(api) {
         const name = document.createElement('span'); name.className = 'material-row-name';
         name.textContent = [entry.manufacturer, entry.name].filter(Boolean).join(' ');
         const dimensions = document.createElement('span'); dimensions.className = 'material-row-detail';
-        dimensions.textContent = formatSize(entry.dimensions);
+        dimensions.textContent = formatSize(entry.dimensions) + (entry.mountingDimensions ? " · korpus: " + formatSize(entry.mountingDimensions) + " (orientacyjnie)" : "");
         const fit = document.createElement('span'); fit.className = 'built-in-fit';
-        const overhang = entry.dimensions[2] - (bounds.front - bounds.rear);
+        const overhang = (entry.mountingDimensions ?? entry.dimensions)[2] - (bounds.front - bounds.rear);
         fit.dataset.fits = String(!issue);
         fit.textContent = issue || (overhang > 1e-8 ? `Pasuje · wystaje z tyłu ${formatLength(overhang)}` : 'Pasuje');
         description.append(name, dimensions, fit);

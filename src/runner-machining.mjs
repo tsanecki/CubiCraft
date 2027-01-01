@@ -1,3 +1,5 @@
+import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
+import { effectiveDrawerLength } from './drawer-length.mjs';
 import { markBlumOperations } from './automatic-machining-label.mjs';
 import { blumRunnerMountingPoints } from './blum-machining.mjs';
 
@@ -50,7 +52,12 @@ const patterns = {
 
 // Keep only clearly identifiable reference holes from the drawing; the
 // additional slots vary between revisions. No extrapolation to 700/750.
-export function runnerMountingPoints(item, member) {
+export function runnerMountingPoints(item, member, bounds) {
+  if (isAutomaticDrawer(item)) {
+    const nominalLength = effectiveDrawerLength(bounds, item);
+    if (nominalLength === null) return [];
+    item = { ...item, nominalLength };
+  }
   if (item.type === 'tandem' || item.type === 'antaro') return blumRunnerMountingPoints(item, member);
   const row = patterns[item.mechanism]?.[item.nominalLength];
   if (!row) return [];
@@ -70,7 +77,7 @@ export function runnerBoardOperations(points, stock, face) {
 }
 
 export function runnerPoints(bounds, item, member) {
-  return runnerMountingPoints(item, member).map(({ offset, height }) => ({
+  return runnerMountingPoints(item, member, bounds).map(({ offset, height }) => ({
     y: bounds.bottom + height / 10, z: bounds.front - offset / 10
   }));
 }
