@@ -1,8 +1,12 @@
 import * as THREE from 'three';
+import { buildFrankeSink } from './franke-sink-models.mjs';
+import { buildRocaBasin } from './roca-basin-models.mjs';
 import { packMesh } from './external-object.js';
 import { fixedLength } from './length-units.mjs';
+import { buildSamsungFridge } from './samsung-fridge-models.mjs';
 import { disposeSceneObject } from './scene-nodes.js';
 import { objectLibraryPresets } from './object-library-data.mjs';
+import { belloToilet, kasosToilet } from './toilet-models.mjs';
 
 function part(group, geometry, color, x, y, z) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color }));
@@ -131,13 +135,65 @@ function groheAngleValve(group) {
 
 const builders = {
   sink: group => bowl(group, 56, 48, 19, 0xb6c1c7),
+  'franke-bfg-611-62': group => buildFrankeSink(group, 'franke-bfg-611-62'),
+  'franke-bfg-611-97': group => buildFrankeSink(group, 'franke-bfg-611-97'),
+  'franke-bfg-651-78': group => buildFrankeSink(group, 'franke-bfg-651-78'),
+  'franke-ubg-610-50': group => buildFrankeSink(group, 'franke-ubg-610-50'),
+  'franke-kng-pro-110-52': group => buildFrankeSink(group, 'franke-kng-pro-110-52'),
+  'franke-bxx-pro-210-50-tl': group => buildFrankeSink(group, 'franke-bxx-pro-210-50-tl'),
+  'franke-mrg-620-35-35': group => buildFrankeSink(group, 'franke-mrg-620-35-35'),
+  'franke-rog-611-62': group => buildFrankeSink(group, 'franke-rog-611-62'),
+  'franke-sid-610-49': group => buildFrankeSink(group, 'franke-sid-610-49'),
+  'franke-azg-611-86': group => buildFrankeSink(group, 'franke-azg-611-86'),
   basin: group => bowl(group, 52, 40, 16, 0xf0f0eb),
+  'roca-a32768j000': group => buildRocaBasin(group, 'roca-a32768j000'),
+  'roca-a327691000': group => buildRocaBasin(group, 'roca-a327691000'),
+  'roca-a3270y2000': group => buildRocaBasin(group, 'roca-a3270y2000'),
+  'roca-a3270y1000': group => buildRocaBasin(group, 'roca-a3270y1000'),
+  'roca-a3270y0000': group => buildRocaBasin(group, 'roca-a3270y0000'),
+  'roca-a327502000': group => buildRocaBasin(group, 'roca-a327502000'),
+  'roca-a327523000': group => buildRocaBasin(group, 'roca-a327523000'),
+  'roca-a327532000': group => buildRocaBasin(group, 'roca-a327532000'),
+  'roca-a327a15000': group => buildRocaBasin(group, 'roca-a327a15000'),
+  'roca-a327a1p000': group => buildRocaBasin(group, 'roca-a327a1p000'),
+  'roca-a32768m000': group => buildRocaBasin(group, 'roca-a32768m000'),
+  'roca-a32768l000': group => buildRocaBasin(group, 'roca-a32768l000'),
+  'roca-a3270y8000': group => buildRocaBasin(group, 'roca-a3270y8000'),
+  'roca-a3270ya000': group => buildRocaBasin(group, 'roca-a3270ya000'),
+  'roca-a3270y5000': group => buildRocaBasin(group, 'roca-a3270y5000'),
+  'roca-a3270y4000': group => buildRocaBasin(group, 'roca-a3270y4000'),
+  'roca-a3270yc000': group => buildRocaBasin(group, 'roca-a3270yc000'),
+  'roca-a3270yf000': group => buildRocaBasin(group, 'roca-a3270yf000'),
+  'roca-a3270ye000': group => buildRocaBasin(group, 'roca-a3270ye000'),
+  'roca-a3270yb000': group => buildRocaBasin(group, 'roca-a3270yb000'),
   oven: group => oven(group, true),
   fridge,
+  'samsung-rb38c7b6ab1': group => buildSamsungFridge(group, 'RB38C7B6AB1'),
+  'samsung-rb38c7b5c22': group => buildSamsungFridge(group, 'RB38C7B5C22'),
+  'samsung-rb38c7b5c12': group => buildSamsungFridge(group, 'RB38C7B5C12'),
+  'samsung-rb38t607bs9': group => buildSamsungFridge(group, 'RB38T607BS9'),
+  'samsung-rb34c603cww': group => buildSamsungFridge(group, 'RB34C603CWW'),
+  'samsung-rb34c675ebn': group => buildSamsungFridge(group, 'RB34C675EBN'),
+  'samsung-brb38g705dww': group => buildSamsungFridge(group, 'BRB38G705DWW'),
+  'samsung-brb80f30adf0': group => buildSamsungFridge(group, 'BRB80F30ADF0'),
+  'samsung-brb80f26acs0': group => buildSamsungFridge(group, 'BRB80F26ACS0'),
+  'samsung-rr39c7bj5s9': group => buildSamsungFridge(group, 'RR39C7BJ5S9'),
+  'samsung-rz32c7bbes9': group => buildSamsungFridge(group, 'RZ32C7BBES9'),
+  'samsung-rs65r54422c': group => buildSamsungFridge(group, 'RS65R54422C'),
+  'samsung-rs90f66bef': group => buildSamsungFridge(group, 'RS90F66BEF'),
+  'samsung-rf65dg9h0eb1': group => buildSamsungFridge(group, 'RF65DG9H0EB1'),
+  'samsung-rm90f67cec': group => buildSamsungFridge(group, 'RM90F67CEC'),
+  'samsung-rf24bb620eb1': group => buildSamsungFridge(group, 'RF24BB620EB1'),
+  'samsung-rf65db960e22': group => buildSamsungFridge(group, 'RF65DB960E22'),
+  'samsung-rm70f63ner': group => buildSamsungFridge(group, 'RM70F63NER'),
+  'samsung-rf50c530eb1': group => buildSamsungFridge(group, 'RF50C530EB1'),
+  'samsung-rf48a400eb4': group => buildSamsungFridge(group, 'RF48A400EB4'),
   microwave: group => oven(group, false),
   drain,
   valve,
   'grohe-22032000': groheAngleValve,
+  'sapho-pc103wr': belloToilet,
+  'kerra-kasos': kasosToilet,
   pipe: group => pipe(group, 0x848c94, 2.5, 25, true)
 };
 let models;
