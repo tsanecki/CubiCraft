@@ -331,6 +331,24 @@ export function validateFittingTool(tool) {
   withSolids(keep => fittingToolSolid(tool, keep));
 }
 
+// The packed operands use the same normalized mesh format as imported models.
+export function objectBooleanGeometry(a, b, mode) {
+  if (!['subtract', 'intersect'].includes(mode)) throw new Error('Nieznana operacja.');
+  return withSolids(keep => {
+    const operand = model => {
+      const solid = fittingToolSolid({ type: 'externalObject', meshData: model.bytes, size: model.span }, keep);
+      return keep(solid.translate(model.origin.toArray()));
+    };
+    const left = operand(a), right = operand(b);
+    const [intersection, difference] = left.split(right).map(keep);
+    const result = mode === 'subtract' ? difference : intersection;
+    if (result.status() !== 'NoError' || !(result.volume() > 0)) {
+      throw new Error('Wynik operacji jest pusty lub nieprawidłowy.');
+    }
+    return solidGeometry(result, keep, 30);
+  });
+}
+
 function extrudeRings(rings, depth, keep) {
   return keep(keep(new CrossSection(rings, 'EvenOdd')).extrude(depth));
 }

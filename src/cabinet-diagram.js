@@ -1,5 +1,5 @@
 import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
-import { customFrontProfile } from './custom-fronts.mjs';
+import { customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
 
 const svgNs = 'http://www.w3.org/2000/svg';
@@ -171,9 +171,11 @@ function drawFronts(svg, cabinet) {
         const span = panel.width - 2*profile.border;
         const count = Math.max(1, Math.min(200, Math.round(span/profile.pitch)));
         for (let i=0; i<count; i++) {
-          const px = x(panel.x-panel.width/2+profile.border+(i+.5)*span/count);
+          const localX = profile.border+(i+.5)*span/count;
+          const px = x(panel.x-panel.width/2+localX);
+          const top = fluteArchTop(profile, panel.width, panel.height, localX);
           svg.append(element('line', { x1: px, x2: px,
-            y1: y(panel.y+panel.height/2-profile.border), y2: y(panel.y-panel.height/2+profile.border),
+            y1: y(panel.y-panel.height/2+top), y2: y(panel.y-panel.height/2+profile.border),
             stroke: '#887361', 'stroke-width': '.6' }));
         }
       }

@@ -15,6 +15,7 @@ import { createBasicShape } from './basic-shape.js';
 import { setupBasicShapeDialog } from './basic-shape-dialog.js';
 import { createExternalObject } from './external-object.js';
 import { setupExternalObjectDialog } from './external-object-dialog.js';
+import { modelable, showScaleDialog, booleanModel } from './object-modeling.js';
 import { maxExternalProjectBytes } from './external-mesh-data.mjs';
 import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
 import { basicShapeNames, maxPlinthSegment, plinthError, validObjectDisplayName } from './scene-object-data.mjs';
@@ -652,6 +653,17 @@ function initialize() {
     }
 
     add(!multiple && canEditSceneObject(object), 'Edytuj…', () => editSceneObject(object), 'F2');
+    const operands = selected.map(root => sceneItems().find(item => item.group === root));
+    add(!multiple && movableRoot && modelable(movable), 'Skaluj…', () => {
+      try { showScaleDialog(movable, record => commitScaledObject(movable, record)); }
+      catch (error) { window.alert(error.message); }
+    });
+    const pair = operands.length === 2 && operands.every(modelable);
+    if (pair) {
+      add(true, 'Odejmij: '+operands[0].group.name+' − '+operands[1].group.name,
+        () => runObjectBoolean(operands, 'subtract'));
+      add(true, 'Część wspólna', () => runObjectBoolean(operands, 'intersect'));
+    }
     const runnerBoard = !multiple && interiorRunnerBoard(object);
     add(runnerBoard, 'Obróbki stolarskie GTV…', () => editRunnerBoard(runnerBoard));
     add(runnerBoard && /\/side\/(left|right)$/.test(runnerBoard.userData.board.key), 'Edytuj usłojenie…', () => {
@@ -1190,6 +1202,44 @@ function initialize() {
     return item;
   }
 
+  function checkModelBudget(record, replaced) {
+    const used = externalObjects.reduce((sum,item) => sum + (item === replaced ? 0 : item.bytes.byteLength), 0);
+    if (used + record.bytes.byteLength > maxExternalProjectBytes) throw new Error('Siatki w projekcie przekraczają limit 64 MiB.');
+  }
+
+  function commitScaledObject(item, record) {
+    if (!record.bytes) {
+      record.data.hiddenParts = hiddenSceneParts(item.group);
+      const error = replacePanel(item, record.data, record.data.type === 'basicBoard' ? createBasicBoard : createBasicShape, item.group.name);
+      if (error) throw new Error(error);
+    } else {
+      checkModelBudget(record,item);
+      const prepared = createExternalObject(record.data,record.bytes);
+      restoreObjectIdentity(item.group,prepared.group,item.group.name);
+      const name = item.group.name, parent = item.group.parent, visible = item.group.visible;
+      rotationTool.select(null);
+      const result = addExternalObject(record.data,prepared,record.bytes);
+      if (parent !== scene) parent.attach(result.group);
+      deleteSceneItems([item]);
+      result.group.name = name;
+      result.group.visible = visible;
+      rebuildTree(); inspectObject(result.group);
+    }
+    updateProjectTitle();
+  }
+
+  function runObjectBoolean(operands, mode) {
+    try {
+      const record = booleanModel(...operands,mode);
+      checkModelBudget(record);
+      const prepared = createExternalObject(record.data,record.bytes);
+      // Preserve source objects for editing, hide them to reveal the result.
+      for (const item of operands) item.group.visible = false;
+      const result = addExternalObject(record.data,prepared,record.bytes);
+      rebuildTree(); inspectObject(result.group); updateProjectTitle();
+    } catch (error) { window.alert(error.message); }
+  }
+
   function addBasicShape(data, prepared) {
     const item = prepared ?? createBasicShape(data);
     item.number = ++basicShapeNumber;
@@ -1393,7 +1443,7 @@ function initialize() {
       || basicBoardDialog.open || boardGrainDialog.open || basicShapeDialog.open || externalObjectDialog.open
       || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open
       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
-      || Boolean(document.querySelector('dialog[data-material-editor][open]'))
+      || Boolean(document.querySelector('dialog[data-material-editor][open], dialog[data-object-scale][open]'))
       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
   }
 

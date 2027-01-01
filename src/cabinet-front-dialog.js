@@ -1,6 +1,6 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
 import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
-import { customFrontCatalog, customFrontProfile } from './custom-fronts.mjs';
+import { customFrontCatalog, customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
 
 const newId = () => crypto.randomUUID().replaceAll('-', '');
 const types = { front: 'Front', frontDivision: 'Podział Frontu', customFront: 'Front niestandardowy' };
@@ -55,11 +55,24 @@ function catalogPicker(selected, onPick) {
         rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
       } else {
         rect(15, 5, 70, 110, '#c5ad92');
-        const margin = profile.border * 70 / 60;
-        const step = profile.pitch * 70 / 60;
-        for (let x = 15 + margin + step/2; x < 85 - margin; x += step) {
-          rect(x-step*.18, 5+margin, step*.36, 110-2*margin, '#887361');
-          rect(x+step*.18, 5+margin, step*.12, 110-2*margin, '#e1cbb0');
+        const scale = 70 / 60, height = 110 / scale;
+        const margin = profile.border * scale;
+        const count = Math.max(1, Math.round((60 - 2*profile.border)/profile.pitch));
+        const step = (70 - 2*margin)/count;
+        for (let i=0; i<count; i++) {
+          const x = 15 + margin + (i+.5)*step;
+          const top = px => 115 - scale*fluteArchTop(profile, 60, height, (px-15)/scale);
+          const stripe = (left, width, fill) => {
+            const right = left + width, bottom = 115-margin;
+            const path = document.createElementNS(ns, 'path');
+            const points = Array.from({length: 5}, (_, j) => left + j*width/4);
+            path.setAttribute('d', 'M '+points.map(px => `${px} ${top(px)}`).join(' L ')
+              + ` L ${right} ${bottom} L ${left} ${bottom} Z`);
+            path.setAttribute('fill', fill);
+            svg.append(path);
+          };
+          stripe(x-step*.18, step*.36, '#887361');
+          stripe(x+step*.18, step*.12, '#e1cbb0');
         }
       }
       const title = document.createElement('strong');

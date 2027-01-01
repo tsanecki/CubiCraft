@@ -47,7 +47,7 @@ function meshParts(scene) {
   return { parts, count };
 }
 
-function packMesh(scene) {
+export function packMesh(scene) {
   const { parts, count } = meshParts(scene);
   const bounds = new THREE.Box3();
   const point = new THREE.Vector3();
@@ -109,7 +109,7 @@ function packMesh(scene) {
     }
   }
   if (!hasSurface) throw new Error('Model nie zawiera trójkątów o dodatniej powierzchni.');
-  return { bytes: new Uint8Array(buffer.buffer), span, ratio: extent.divideScalar(span) };
+  return { bytes: new Uint8Array(buffer.buffer), span, ratio: extent.divideScalar(span), origin };
 }
 
 export function parseExternalObject({ format, text }) {

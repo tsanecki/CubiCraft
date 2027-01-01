@@ -1,0 +1,336 @@
+diff --git a/src/cabinet-front-dialog.js b/src/cabinet-front-dialog.js
+--- a/src/cabinet-front-dialog.js
++++ b/src/cabinet-front-dialog.js
+@@ -1,5 +1,5 @@
+ import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
+ import { defaultFrontGap, frontDivision, frontOpeningDirections, marginEdges } from './project-data.mjs';
+-import { customFrontCatalog, customFrontProfile } from './custom-fronts.mjs';
++import { customFrontCatalog, customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
+ 
+ const newId = () => crypto.randomUUID().replaceAll('-', '');
+@@ -55,12 +55,25 @@
+         rect(15 + edge, 5 + edge, 70 - 2*edge, 110 - 2*edge, '#b4d3de');
+       } else {
+         rect(15, 5, 70, 110, '#c5ad92');
+-        const margin = profile.border * 70 / 60;
+-        const step = profile.pitch * 70 / 60;
+-        for (let x = 15 + margin + step/2; x < 85 - margin; x += step) {
+-          rect(x-step*.18, 5+margin, step*.36, 110-2*margin, '#887361');
+-          rect(x+step*.18, 5+margin, step*.12, 110-2*margin, '#e1cbb0');
++        const scale = 70 / 60, height = 110 / scale;
++        const margin = profile.border * scale;
++        const count = Math.max(1, Math.round((60 - 2*profile.border)/profile.pitch));
++        const step = (70 - 2*margin)/count;
++        for (let i=0; i<count; i++) {
++          const x = 15 + margin + (i+.5)*step;
++          const top = px => 115 - scale*fluteArchTop(profile, 60, height, (px-15)/scale);
++          const stripe = (left, width, fill) => {
++            const right = left + width, bottom = 115-margin;
++            const path = document.createElementNS(ns, 'path');
++            const points = Array.from({length: 5}, (_, j) => left + j*width/4);
++            path.setAttribute('d', 'M '+points.map(px => `${px} ${top(px)}`).join(' L ')
++              + ` L ${right} ${bottom} L ${left} ${bottom} Z`);
++            path.setAttribute('fill', fill);
++            svg.append(path);
++          };
++          stripe(x-step*.18, step*.36, '#887361');
++          stripe(x+step*.18, step*.12, '#e1cbb0');
+         }
+       }
+       const title = document.createElement('strong');
+       title.textContent = profile.name;
+diff --git a/src/cabinet-diagram.js b/src/cabinet-diagram.js
+--- a/src/cabinet-diagram.js
++++ b/src/cabinet-diagram.js
+@@ -1,6 +1,6 @@
+ import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
+-import { customFrontProfile } from './custom-fronts.mjs';
++import { customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
+ import { sideProfile, panelProfile } from './cabinet-profile.mjs';
+ 
+ const svgNs = 'http://www.w3.org/2000/svg';
+ const thickness = 12;
+@@ -170,12 +170,14 @@
+       } else {
+         const span = panel.width - 2*profile.border;
+         const count = Math.max(1, Math.min(200, Math.round(span/profile.pitch)));
+         for (let i=0; i<count; i++) {
+-          const px = x(panel.x-panel.width/2+profile.border+(i+.5)*span/count);
++          const localX = profile.border+(i+.5)*span/count;
++          const px = x(panel.x-panel.width/2+localX);
++          const top = fluteArchTop(profile, panel.width, panel.height, localX);
+           svg.append(element('line', { x1: px, x2: px,
+-            y1: y(panel.y+panel.height/2-profile.border), y2: y(panel.y-panel.height/2+profile.border),
++            y1: y(panel.y-panel.height/2+top), y2: y(panel.y-panel.height/2+profile.border),
+             stroke: '#887361', 'stroke-width': '.6' }));
+         }
+       }
+     }
+   }
+diff --git a/src/external-object.js b/src/external-object.js
+--- a/src/external-object.js
++++ b/src/external-object.js
+@@ -47,8 +47,8 @@
+   return { parts, count };
+ }
+ 
+-function packMesh(scene) {
++export function packMesh(scene) {
+   const { parts, count } = meshParts(scene);
+   const bounds = new THREE.Box3();
+   const point = new THREE.Vector3();
+   for (const { mesh, position, index, length } of parts) {
+@@ -108,8 +108,8 @@
+       }
+     }
+   }
+   if (!hasSurface) throw new Error('Model nie zawiera trójkątów o dodatniej powierzchni.');
+-  return { bytes: new Uint8Array(buffer.buffer), span, ratio: extent.divideScalar(span) };
++  return { bytes: new Uint8Array(buffer.buffer), span, ratio: extent.divideScalar(span), origin };
+ }
+ 
+ export function parseExternalObject({ format, text }) {
+diff --git a/src/solid-machining.mjs b/src/solid-machining.mjs
+--- a/src/solid-machining.mjs
++++ b/src/solid-machining.mjs
+@@ -327,9 +327,27 @@
+   return keep(solid.scale([tool.size, tool.size, tool.size]));
+ }
+ 
+ export function validateFittingTool(tool) {
+   withSolids(keep => fittingToolSolid(tool, keep));
+ }
+ 
++// The packed operands use the same normalized mesh format as imported models.
++export function objectBooleanGeometry(a, b, mode) {
++  if (!['subtract', 'intersect'].includes(mode)) throw new Error('Nieznana operacja.');
++  return withSolids(keep => {
++    const operand = model => {
++      const solid = fittingToolSolid({ type: 'externalObject', meshData: model.bytes, size: model.span }, keep);
++      return keep(solid.translate(model.origin.toArray()));
++    };
++    const left = operand(a), right = operand(b);
++    const [intersection, difference] = left.split(right).map(keep);
++    const result = mode === 'subtract' ? difference : intersection;
++    if (result.status() !== 'NoError' || !(result.volume() > 0)) {
++      throw new Error('Wynik operacji jest pusty lub nieprawidłowy.');
++    }
++    return solidGeometry(result, keep, 30);
++  });
++}
++
+ function extrudeRings(rings, depth, keep) {
+   return keep(keep(new CrossSection(rings, 'EvenOdd')).extrude(depth));
+diff --git a/src/object-modeling.js b/src/object-modeling.js
+new file mode 100644
+--- /dev/null
++++ b/src/object-modeling.js
+@@ -0,0 +1,126 @@
++import * as THREE from 'three';
++import { packMesh } from './external-object.js';
++import { objectBooleanGeometry } from './solid-machining.mjs';
++import { lengthUnit } from './display-units.js';
++import { convertLength } from './length-units.mjs';
++import { basicBoardError, basicShapeError, externalObjectError } from './scene-object-data.mjs';
++
++export const modelable = item => ['basicBoard', 'basicShape', 'externalObject'].includes(item?.data.type);
++
++// Only the actual body, not outlines, edge-band overlays or scene helpers.
++function bodyGroup(item, world = false) {
++  const root = item.group;
++  root.updateWorldMatrix(true, true);
++  const key = {basicBoard: 'panel', basicShape: 'shape', externalObject: 'mesh'}[item.data.type];
++  const mesh = root.children.find(child => child.isMesh && child.userData.sceneNode?.key === key);
++  if (!mesh) throw new Error('Nie znaleziono siatki obiektu.');
++  const group = new THREE.Group();
++  const copy = new THREE.Mesh(mesh.geometry, mesh.material);
++  copy.matrixAutoUpdate = false;
++  copy.matrix.copy(world ? mesh.matrixWorld : root.matrixWorld.clone().invert().multiply(mesh.matrixWorld));
++  group.add(copy);
++  return group;
++}
++
++export function localModelSize(item) {
++  return new THREE.Box3().setFromObject(bodyGroup(item), true).getSize(new THREE.Vector3()).toArray();
++}
++
++function packedRecord(model, name, position, rotation) {
++  const data = {type: 'externalObject', name: name.slice(0,255),
++    assetId: crypto.randomUUID().replaceAll('-', ''), size: model.span,
++    position: {x:position.x,y:position.y,z:position.z}, rotation, hiddenParts: []};
++  const error = externalObjectError(data);
++  if (error) throw new Error(error);
++  return {data, bytes:model.bytes};
++}
++
++export function scaledModel(item, factors) {
++  if (factors.some(v => !Number.isFinite(v) || v <= 0)) throw new Error('Skala musi być dodatnia.');
++  const [x,y,z] = factors, data = structuredClone(item.data), d = data.dimensions;
++  const equal = (a,b) => Math.abs(a-b) <= 1e-9*Math.max(a,b);
++  if (data.type === 'basicBoard' && !data.machining?.length && !data.booleanMachining?.length && !item.fittedCuts?.length) {
++    data.dimensions = {length:d.length*x,width:d.width*z,thickness:d.thickness*y};
++    const error = basicBoardError(data); if (error) throw new Error(error);
++    return {data};
++  }
++  if (data.type === 'basicShape' && (data.shape === 'box' || (equal(x,z) && (data.shape !== 'sphere' || equal(x,y))))) {
++    if (data.shape === 'box') data.dimensions = {length:d.length*x,width:d.width*z,height:d.height*y};
++    else { d.diameter *= x; if ('height' in d) d.height *= y; }
++    const error = basicShapeError(data); if (error) throw new Error(error);
++    return {data};
++  }
++  const group = bodyGroup(item);
++  group.scale.set(x,y,z);
++  const model = packMesh(group);
++  const position = model.origin.clone().applyMatrix4(item.group.matrixWorld);
++  const q = item.group.getWorldQuaternion(new THREE.Quaternion());
++  return packedRecord(model, item.group.name, position, {x:q.x,y:q.y,z:q.z,w:q.w});
++}
++
++export function booleanModel(a,b,mode) {
++  const left = packMesh(bodyGroup(a,true)), right = packMesh(bodyGroup(b,true));
++  const geometry = objectBooleanGeometry(left,right,mode);
++  const material = new THREE.MeshStandardMaterial({color:0x7daac7});
++  const mesh = new THREE.Mesh(geometry,material);
++  try {
++    const model = packMesh(mesh);
++    return packedRecord(model, mode === 'subtract' ? 'Różnica' : 'Część wspólna',
++      model.origin,{x:0,y:0,z:0,w:1});
++  } finally { geometry.dispose(); material.dispose(); }
++}
++
++export function showScaleDialog(item, commit) {
++  const original = localModelSize(item);
++  const dialog = document.createElement('dialog');
++  dialog.dataset.objectScale = '';
++  dialog.innerHTML = `<form><h2>Skaluj obiekt</h2>
++    <label>Tryb <select name="mode"><option value="size">Wymiar docelowy</option><option value="percent">Procent wymiaru początkowego</option></select></label>
++    <label><input type="checkbox" name="locked" checked> Zachowaj proporcje</label>
++    <p>Osie lokalne obiektu. 100% oznacza rozmiar w chwili otwarcia okna.</p>
++    <div data-axes></div><p data-error role="alert"></p>
++    <button type="button" data-cancel>Anuluj</button> <button type="submit">Skaluj</button></form>`;
++  const form = dialog.querySelector('form'), mode = form.elements.mode, locked = form.elements.locked;
++  const fields = [], factors = [1,1,1];
++  for (const [i,axis] of ['X','Y','Z'].entries()) {
++    const label = document.createElement('label'), title = document.createElement('span');
++    const input = document.createElement('input');
++    input.type = 'number'; input.step = 'any'; input.required = true; input.min = '0.000001';
++    label.append(title,input); form.querySelector('[data-axes]').append(label); fields.push({input,title,axis});
++    input.oninput = () => {
++      const value = input.valueAsNumber;
++      if (!(value > 0)) return;
++      const factor = mode.value === 'percent' ? value/100 : convertLength(value,lengthUnit(),'cm')/original[i];
++      if (!Number.isFinite(factor) || factor <= 0) return;
++      factors[i] = factor;
++      if (locked.checked) factors.fill(factor);
++      if (locked.checked) render(i);
++    };
++  }
++  function render(skip=-1) {
++    fields.forEach(({input,title,axis},i) => {
++      const percent = mode.value === 'percent';
++      title.textContent = axis+' ('+(percent?'%':lengthUnit())+') ';
++      input.disabled = original[i] === 0 && !percent;
++      if (i !== skip) input.value = input.disabled ? 0 : percent ? factors[i]*100 : Number(convertLength(original[i]*factors[i],'cm',lengthUnit()).toPrecision(12));
++    });
++  }
++  mode.onchange = () => render();
++  locked.onchange = () => { if (locked.checked) factors.fill(factors[0]); render(); };
++  form.querySelector('[data-cancel]').onclick = () => dialog.close();
++  form.onsubmit = event => {
++    event.preventDefault();
++    try {
++      fields.forEach(({input},i) => {
++        if (input.disabled) return;
++        const value = input.valueAsNumber;
++        factors[i] = mode.value === 'percent' ? value/100 : convertLength(value,lengthUnit(),'cm')/original[i];
++      });
++      if (locked.checked) { const i = fields.findIndex(({input}) => !input.disabled); factors.fill(factors[i]); }
++      commit(scaledModel(item,factors)); dialog.close();
++    }
++    catch (error) { form.querySelector('[data-error]').textContent = error.message; }
++  };
++  dialog.addEventListener('close', () => dialog.remove(), {once:true});
++  render(); document.body.append(dialog); dialog.showModal();
++}
+diff --git a/src/renderer.js b/src/renderer.js
+--- a/src/renderer.js
++++ b/src/renderer.js
+@@ -16,4 +16,5 @@
+ import { createExternalObject } from './external-object.js';
+ import { setupExternalObjectDialog } from './external-object-dialog.js';
++import { modelable, showScaleDialog, booleanModel } from './object-modeling.js';
+ import { maxExternalProjectBytes } from './external-mesh-data.mjs';
+ import { applyFittedCuts, canFitObject, fitObject, fittedBoardKeys, fittingBoardKey, withoutFittings } from './furniture-fitting.js';
+@@ -651,6 +652,17 @@
+       } });
+     }
+ 
+     add(!multiple && canEditSceneObject(object), 'Edytuj…', () => editSceneObject(object), 'F2');
++    const operands = selected.map(root => sceneItems().find(item => item.group === root));
++    add(!multiple && movableRoot && modelable(movable), 'Skaluj…', () => {
++      try { showScaleDialog(movable, record => commitScaledObject(movable, record)); }
++      catch (error) { window.alert(error.message); }
++    });
++    const pair = operands.length === 2 && operands.every(modelable);
++    if (pair) {
++      add(true, 'Odejmij: '+operands[0].group.name+' − '+operands[1].group.name,
++        () => runObjectBoolean(operands, 'subtract'));
++      add(true, 'Część wspólna', () => runObjectBoolean(operands, 'intersect'));
++    }
+     const runnerBoard = !multiple && interiorRunnerBoard(object);
+     add(runnerBoard, 'Obróbki stolarskie GTV…', () => editRunnerBoard(runnerBoard));
+@@ -1190,7 +1202,45 @@
+     return item;
++  }
++
++  function checkModelBudget(record, replaced) {
++    const used = externalObjects.reduce((sum,item) => sum + (item === replaced ? 0 : item.bytes.byteLength), 0);
++    if (used + record.bytes.byteLength > maxExternalProjectBytes) throw new Error('Siatki w projekcie przekraczają limit 64 MiB.');
++  }
++
++  function commitScaledObject(item, record) {
++    if (!record.bytes) {
++      record.data.hiddenParts = hiddenSceneParts(item.group);
++      const error = replacePanel(item, record.data, record.data.type === 'basicBoard' ? createBasicBoard : createBasicShape, item.group.name);
++      if (error) throw new Error(error);
++    } else {
++      checkModelBudget(record,item);
++      const prepared = createExternalObject(record.data,record.bytes);
++      restoreObjectIdentity(item.group,prepared.group,item.group.name);
++      const name = item.group.name, parent = item.group.parent, visible = item.group.visible;
++      rotationTool.select(null);
++      const result = addExternalObject(record.data,prepared,record.bytes);
++      if (parent !== scene) parent.attach(result.group);
++      deleteSceneItems([item]);
++      result.group.name = name;
++      result.group.visible = visible;
++      rebuildTree(); inspectObject(result.group);
++    }
++    updateProjectTitle();
++  }
++
++  function runObjectBoolean(operands, mode) {
++    try {
++      const record = booleanModel(...operands,mode);
++      checkModelBudget(record);
++      const prepared = createExternalObject(record.data,record.bytes);
++      // Preserve source objects for editing, hide them to reveal the result.
++      for (const item of operands) item.group.visible = false;
++      const result = addExternalObject(record.data,prepared,record.bytes);
++      rebuildTree(); inspectObject(result.group); updateProjectTitle();
++    } catch (error) { window.alert(error.message); }
+   }
+ 
+   function addBasicShape(data, prepared) {
+     const item = prepared ?? createBasicShape(data);
+     item.number = ++basicShapeNumber;
+     item.group.name = basicShapeNames[data.shape] + ' ' + item.number;
+@@ -1394,7 +1444,7 @@
+       || shelfDialog.open || interiorPanelDialog.open || plinthDialog.open
+       || wallPlacementDialog.open || fitDialog.open || fittedCutsDialog.open
+-      || Boolean(document.querySelector('dialog[data-material-editor][open]'))
++      || Boolean(document.querySelector('dialog[data-material-editor][open], dialog[data-object-scale][open]'))
+       || rotationTool.dragging || nestedCabinetDialogs().some((editor) => editor.open);
+   }
+ 
+   function editCabinet(cabinet, section, object = cabinet.group) {
