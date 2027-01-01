@@ -8,7 +8,7 @@ CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekomp
 
 ## Dane projektu
 
-CubiCraft dobiera wersję zapisu od 30 do 46 w zależności od użytych funkcji. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
+CubiCraft dobiera wersję zapisu od 30 do 54 w zależności od użytych funkcji. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
 
 ```json
 {
@@ -218,3 +218,7 @@ CUBI 46 zapisuje elementy ścian w opcjonalnej tablicy `room.wallOpenings`. Po u
 Drzwi i okna mają dodatkowo pola `hinge` (`left` lub `right`) oraz `swing` (`in` lub `out`). Stronę określa się od środka pomieszczenia. Klucz w drzewie, w przypisaniach materiałów i w `hiddenParts` ma postać `walls/<wallId>/openings/<id>`. Geometrię ściany i skrzydeł aplikacja odtwarza z tych danych.
 
 CUBI 51 dodaje opcjonalne pole `opening` w ustawieniach płyty `frontBoards["fronts/<id>"]`. Wartości `left` i `right` oznaczają stronę zawiasów frontu, a `up` i `down` odpowiednio klapę otwieraną w górę i w dół. Brak pola oznacza brak oznaczenia.
+
+### Wersja 54
+
+Wyposażenie `tandem` może zawierać opcjonalne pole logiczne `frontWall`. Brak pola oznacza przednią ściankę skrzynki; `false` oznacza mocowanie boków do frontu na mimośrody. Automatyczne obróbki nie są zapisywane w archiwum.

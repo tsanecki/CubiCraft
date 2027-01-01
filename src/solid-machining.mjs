@@ -285,12 +285,14 @@ export function booleanBoardGeometry(data) {
 
 // A rectangular drawer side needs no intersection with a second, coincident
 // cabinet solid. Keep its geometry centred just like the original BoxGeometry.
-export function runnerBoardGeometry(dimensions, machining) {
+export function runnerBoardGeometry(dimensions, machining, axis = 'x') {
   return withSolids(keep => {
     const stock = stockSolid({ dimensions, machining }, keep);
     const centered = keep(stock.translate([0, -dimensions.thickness / 2, 0]));
-    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1),
-      new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
+    const basis = axis === 'x' ? new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0))
+      : axis === 'z' ? new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0)) : new THREE.Matrix4();
     const solid = keep(centered.transform(basis.elements));
     const geometry = solidGeometry(solid, keep, 25);
     fittingMeshes.set(geometry, solid.getMesh());

@@ -9,24 +9,25 @@ export const tandemRecess = 13;
 export const tandemLift = 27.5 - tandemRecess;
 export const tandemTopGap = 7;
 const eps = 1e-7;
-export function tandemSpec(bounds, thickness) {
+export function tandemSpec(bounds, thickness, frontWall = true) {
   const w = (bounds.right - bounds.left)*10;
   const h = (bounds.top - bounds.bottom)*10;
   const d = (bounds.front - bounds.rear)*10;
-  if (![w,h,d,thickness].every(Number.isFinite) || !Number.isInteger(thickness) || thickness < 11 || thickness > 19) return null;
+  if (![w,h,d,thickness].every(Number.isFinite) || !Number.isInteger(thickness) || thickness < 11 || thickness > 19 || (!frontWall && thickness < 15)) return null;
   const model = thickness <= 16 ? '560H' : '560F';
   const innerWidth = w - (model === '560H' ? 42 : 49);
   const outerWidth = innerWidth + 2*thickness;
   // 150 mm inside width is a conservative modelling limit for two couplings.
-  const minHeight = Math.max(50, tandemRecess + thickness + 1);
+  const minHeight = Math.max(50, tandemRecess + thickness + (frontWall ? 1 : 32));
   const maxHeight = Math.floor((h - tandemLift - tandemTopGap + eps)*10)/10;
   const lengths = tandemLengths[model].filter(n => n+3 <= d+eps && n-10-2*thickness > 0);
   if (innerWidth < 150-eps || w > 1168+eps || maxHeight < minHeight || !lengths.length) return null;
   return { model, innerWidth, outerWidth, minHeight, maxHeight, lengths };
 }
 export function tandemFits(bounds, item) {
-  const s = tandemSpec(bounds, item.thickness);
-  return !!s && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && s.lengths.includes(item.nominalLength);
+  const s = tandemSpec(bounds, item.thickness, item.frontWall ?? true);
+  return !!s && (!Object.hasOwn(item, 'frontWall') || typeof item.frontWall === 'boolean')
+    && (item.frontWall !== false || item.thickness >= 15) && Number.isFinite(item.height) && item.height >= s.minHeight && item.height <= s.maxHeight+eps && s.lengths.includes(item.nominalLength);
 }
 export function tandemCutSizes(bounds, item) {
   if (!tandemFits(bounds,item)) return null;
@@ -44,18 +45,26 @@ export function tandemParts(bounds,item) {
     parts.push({key,name,material,size:[sx/10,sy/10,sz/10],center:[bounds.left+x/10,bounds.bottom+cy/10,bounds.front-z/10]});
   }
   box('bottom','Dno','board',s.bottomWidth,t,l,w/2,y+tandemRecess+t/2,l/2);
-  box('front','Ścianka przednia skrzynki','board',s.innerWidth,s.wallHeight,t,w/2,wallY+s.wallHeight/2,t/2);
+  if (item.frontWall !== false) box('front','Ścianka przednia skrzynki','board',s.innerWidth,s.wallHeight,t,w/2,wallY+s.wallHeight/2,t/2);
   box('back','Ścianka tylna','board',s.innerWidth,s.wallHeight,t,w/2,wallY+s.wallHeight/2,l-t/2);
   for (const [side,label,sign] of [['left','lewy',1],['right','prawy',-1]]) {
     const x = offset => w/2 + sign*(offset-w/2);
     const edge=(w-s.outerWidth)/2;
     box('side/'+side,'Bok '+label,'board',t,h,l,x(edge+t/2),y+h/2,l/2);
-    // Simplified concealed runner assembly; no drilling or rear notches.
+    if (item.frontWall === false) {
+      const cap = 0.6;
+      for (const [index, fraction] of [0.25, 0.75].entries()) {
+        box(`cam/${side}/${index}`, 'Mimośród frontu · bok '+label, 'steel',
+          cap,15,15,x(edge+t+cap/2),wallY+s.wallHeight*fraction,34);
+        parts.at(-1).shape = 'cam';
+      }
+    }
+    // Simplified concealed runner assembly; catalogue mounting holes are computed separately.
     box('runner/'+side,'Prowadnica '+s.model+' '+label,'steel',8,20,n,x(4),10,3+n/2);
     box('track/'+side,'Profil wysuwny '+label,'steel',15,12,n-8,x(edge+t+7.5),12,3+(n-8)/2);
     box('support/'+side,'Podparcie dna '+label,'steel',15,9,n-10,x(edge+t+7.5),23,3+(n-10)/2);
     box('lock/'+side,'Sprzęgło T51.1700.04 '+label,'orange',35,12,48,x(edge+t+17.5),20,26);
-    box('hook/'+side,'Hak tylny '+label,'steel',6,18,8,x(edge+t+8),27,l+4);
+    box('hook/'+side,'Hak tylny '+label,'steel',6,18,8,x(edge+t+7),38.5,l+4);
   }
   return parts;
 }

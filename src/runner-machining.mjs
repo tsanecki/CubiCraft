@@ -1,3 +1,5 @@
+import { blumRunnerMountingPoints } from './blum-machining.mjs';
+
 // Selected mounting positions, not every adjustment slot. Units: mm.
 // GTV H45 PRO product card 2021 p.72; Versalite PLUS+ technical card p.3;
 // H45 GX technical catalogue 2020 p.141; Versalite PRO mounting brochure.
@@ -48,6 +50,7 @@ const patterns = {
 // Keep only clearly identifiable reference holes from the drawing; the
 // additional slots vary between revisions. No extrapolation to 700/750.
 export function runnerMountingPoints(item, member) {
+  if (item.type === 'tandem' || item.type === 'antaro') return blumRunnerMountingPoints(item, member);
   const row = patterns[item.mechanism]?.[item.nominalLength];
   if (!row) return [];
   const offsets = row[member === 'cabinet' ? 0 : 1];
@@ -74,7 +77,7 @@ export function runnerPoints(bounds, item, member) {
 export function collectRunnerDrawers(items, bounds, divisionParts, result = []) {
   const item = items?.[0];
   if (!item) return result;
-  if (item.type === 'ballBearing') result.push({ bounds, item });
+  if (['ballBearing', 'tandem', 'antaro'].includes(item.type)) result.push({ bounds, item });
   else if (item.type === 'division') {
     (divisionParts(bounds, item) ?? []).forEach((part, i) =>
       collectRunnerDrawers(item.cells[i], part, divisionParts, result));
@@ -118,4 +121,23 @@ export function mergeRunnerOperations(manual, automatic) {
       && other.diameter >= op.diameter && (other.depth === null || other.depth >= op.depth))) machining.push(op);
   }
   return { ...manual, machining };
+}
+
+export function runnerBoardDimensions(size, axis = 'x') {
+  if (axis === 'y') return { length: size.x, width: size.z, thickness: size.y };
+  if (axis === 'z') return { length: size.x, width: size.y, thickness: size.z };
+  return { length: size.z, width: size.y, thickness: size.x };
+}
+
+export function runnerBoardOperationCenter({length, width, thickness}, axis, op) {
+  const [a,b] = op.center;
+  let u,v,w;
+  if (op.face === 'X0' || op.face === 'X1') {
+    u = (op.face === 'X1' ? 1 : -1)*length/2; v = b-thickness/2; w = a-width/2;
+  } else if (op.face === 'Z0' || op.face === 'Z1') {
+    u = a-length/2; v = b-thickness/2; w = (op.face === 'Z1' ? 1 : -1)*width/2;
+  } else {
+    u = a-length/2; v = (op.face === 'A' ? 1 : -1)*thickness/2; w = b-width/2;
+  }
+  return axis === 'x' ? [v,w,u] : axis === 'z' ? [u,-w,v] : [u,v,w];
 }

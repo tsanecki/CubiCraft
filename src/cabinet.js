@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
-import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations } from './runner-machining.mjs';
+import { collectRunnerDrawers, runnerPoints, runnerBoardOperations, sideStock, supportRunnerOperations, supportRunnerStockOperations, mergeRunnerOperations, runnerBoardDimensions, runnerBoardOperationCenter } from './runner-machining.mjs';
 import { drawerCamOperations, frontCamOperations } from './cam-machining.mjs';
+import { tandemRearHookOperations, antaroBackOperations } from './blum-machining.mjs';
 import { antaroParts } from './antaro.mjs';
 import { cabinetLegLayout, cabinetMeasures, divisionParts, frontLayout, interiorBounds, interiorPanel, shelfPanels } from './project-data.mjs';
 import { cabinetBodyBoards, cabinetBoardStock, cabinetFrontBoards } from './cabinet-body.mjs';
@@ -210,19 +211,16 @@ export function createCabinet(data) {
     parent.add(sceneNode(line, key));
   }
 
-  function addRunnerBoard(parent, key, name, part, operations) {
-    const [thickness, width, length] = part.size;
-    const descriptor = { key, name, axis: 'x', grainRotated: part.grainRotated, runnerMachining: operations };
-    const geometry = runnerBoardGeometry({ length, width, thickness }, operations);
+  function addRunnerBoard(parent, key, name, part, operations, axis = 'x') {
+    const [x,y,z] = part.size;
+    const size = { x,y,z };
+    const dimensions = runnerBoardDimensions(size, axis);
+    const descriptor = { key, name, axis, grainRotated: part.grainRotated, runnerMachining: operations };
+    const geometry = runnerBoardGeometry(dimensions, operations, axis);
     const mesh = addMesh(parent, key, name, board, geometry, ...part.center, true, descriptor);
-    mesh.userData.board.stockSize = { x: thickness, y: width, z: length };
+    mesh.userData.board.stockSize = size;
     mesh.userData.board.runnerMachining = operations;
-    mesh.userData.board.runnerCenters = operations.map(op => op.face === 'X1' ? [
-      op.center[1] - thickness / 2, op.center[0] - width / 2, length / 2
-    ] : [
-      op.face === 'A' ? thickness / 2 : -thickness / 2,
-      op.center[1] - width / 2, op.center[0] - length / 2
-    ]);
+    mesh.userData.board.runnerCenters = operations.map(op => runnerBoardOperationCenter(dimensions, axis, op));
     return mesh;
   }
 
@@ -256,14 +254,16 @@ export function createCabinet(data) {
           const [depth, diameter] = part.size;
           const geometry = new THREE.CylinderGeometry(diameter / 2, diameter / 2, depth, 16).rotateZ(Math.PI / 2);
           addMesh(drawer, key + '/' + part.key, part.name, materials.steel, geometry, ...part.center);
-        } else if (!isTandem && part.material === 'board' && part.key.startsWith('side/')) {
+        } else if (part.material === 'board' && part.key.startsWith('side/')) {
           const face = part.key.endsWith('/left') ? 'B' : 'A';
           const operations = [...runnerBoardOperations(runnerPoints(bounds, item, 'drawer'), sideStock(part), face),
             ...drawerCamOperations(part, parts)];
           if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations);
           else addBox(drawer, key + '/' + part.key, part.name, board, ...part.size, ...part.center);
         } else {
-          addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+          const operations = isTandem ? tandemRearHookOperations(part) : [];
+          if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations, 'y');
+          else addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
         }
       }
     } else if (item.type === 'antaro') {
@@ -273,7 +273,11 @@ export function createCabinet(data) {
       const materials = { board, white: new THREE.MeshStandardMaterial({ color: 0xf0efea, roughness: 0.45 }),
         steel: new THREE.MeshStandardMaterial({ color: 0x92999f, metalness: 0.65, roughness: 0.35 }),
         cap: new THREE.MeshStandardMaterial({ color: 0xb9b9b5, roughness: 0.6 }) };
-      for (const part of parts) addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+      for (const part of parts) {
+        const operations = antaroBackOperations(item, part);
+        if (operations.length) addRunnerBoard(drawer, key + '/' + part.key, part.name, part, operations, 'z');
+        else addBox(drawer, key + '/' + part.key, part.name, materials[part.material], ...part.size, ...part.center);
+      }
     } else if (item.type === 'division') {
       const division = addGroup(parent, key, 'Podział wnętrza', { itemPath });
       const parts = divisionParts(bounds, item);

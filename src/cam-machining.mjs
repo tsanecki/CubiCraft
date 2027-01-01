@@ -1,4 +1,6 @@
 import { ballBearingParts } from './ball-bearing-drawer.mjs';
+import { tandemParts } from './tandem.mjs';
+import { antaroFrontOperations } from './blum-machining.mjs';
 
 // Nominal dimensions in cm. Verify against the actual hardware before drilling.
 export const camSpec = Object.freeze({ diameter: 1.5, setback: 3.4,
@@ -27,11 +29,12 @@ export function drawerCamOperations(part, parts) {
 export function frontCamOperations(stock, drawers) {
   const { dimensions: { length, width, thickness }, frame } = stock;
   const [x, y, z] = frame.elements.slice(12, 15);
-  if (thickness <= camSpec.pilotDepth) return [];
-  const result = [];
+  const result = antaroFrontOperations(stock, drawers);
+  if (thickness <= camSpec.pilotDepth) return result;
   for (const { bounds, item } of drawers) {
     if (item.frontWall !== false || Math.abs(z - bounds.front) > 0.5) continue;
-    const parts = ballBearingParts(bounds, item);
+    const parts = item.type === 'tandem' ? tandemParts(bounds, item)
+      : item.type === 'ballBearing' || !item.type ? ballBearingParts(bounds, item) : null;
     if (!parts) continue;
     const points = parts.filter(p => p.key.startsWith('side/')).flatMap(side =>
       drawerCamOperations(side, parts).filter(op => op.face === 'X1').map(op => [

@@ -44,7 +44,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -259,6 +259,10 @@ function validateGeometry(project, archiveVersion = 0) {
       if (archiveVersion < 50 && hasInteriorEquipment(cabinet.interior?.items,
         item => item.type === 'ballBearing' && Object.hasOwn(item, 'frontWall'))) {
         throw new Error('Opcja przedniej ścianki szuflady kulkowej wymaga formatu CUBI 50.');
+      }
+      if (archiveVersion < 54 && hasInteriorEquipment(cabinet.interior?.items,
+        item => item.type === 'tandem' && Object.hasOwn(item, 'frontWall'))) {
+        throw new Error('Opcja przedniej ścianki szuflady TANDEM wymaga formatu CUBI 54.');
       }
       if (archiveVersion < 53 && hasCustomFront(cabinet.front?.division)) {
         throw new Error('Front niestandardowy wymaga formatu CUBI 53.');
@@ -857,7 +861,9 @@ export function interiorItemsError(items, space, divisionAxis) {
     return divisionAxis ? 'Nieprawidłowa płyta w części podziału.' : 'Płyta musi mieścić się w dostępnej przestrzeni. Sprawdź położenie i grubość.';
   }
   if (item?.type === 'tandem') {
-    if (!hasFields(item, ['type', 'height', 'nominalLength', 'thickness']) || !tandemFits(space, item)) {
+    const fields = ['type', 'height', 'nominalLength', 'thickness'];
+    if (typeof item.frontWall === 'boolean' && Object.hasOwn(item, 'frontWall')) fields.push('frontWall');
+    if (!hasFields(item, fields) || !tandemFits(space, item)) {
       return 'Szuflada TANDEM nie mieści się w przestrzeni lub ma nieprawidłowe parametry.';
     }
     return '';

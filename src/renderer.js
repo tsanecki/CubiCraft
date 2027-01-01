@@ -32,7 +32,7 @@ import { cabinetBoardMachiningError, cabinetBoardOutline } from './solid-machini
 import { setupCabinetDialog } from './cabinet-dialog.js';
 import { bodyBoardThickness, cabinetIssue, cabinetMeasures, cabinetPositionLimit, divisionParts, equipmentAt, interiorBounds, withEquipment } from './project-data.mjs';
 import { frontCamOperations } from './cam-machining.mjs';
-import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations } from './runner-machining.mjs';
+import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations, runnerBoardDimensions } from './runner-machining.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
 import { assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
 import { objectTreeKey, setupObjectTree } from './object-tree.js';
@@ -1535,8 +1535,8 @@ function initialize() {
   }
 
   function editRunnerBoard(object) {
-    const { stockSize, runnerMachining, grainRotated } = object.userData.board;
-    const dimensions = { length: stockSize.z, width: stockSize.y, thickness: stockSize.x };
+    const { stockSize, runnerMachining, grainRotated, axis } = object.userData.board;
+    const dimensions = runnerBoardDimensions(stockSize, axis);
     inspectObject(object);
     showBasicBoardDialog(() => '', { dimensions }, undefined, {
       name: object.name, readOnly: true, grainRotated,
