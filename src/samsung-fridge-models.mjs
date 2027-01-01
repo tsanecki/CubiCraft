@@ -95,11 +95,11 @@ export function buildSamsungFridge(group, code) {
       const small=feature==='smallhub', sw=small?15:Math.min(dw-6,29), sh=small?12:46;
       const cx=(x0+x1)/2,cy=y0+dh*0.61;
       box(0x111417,cx-sw/2,cx+sw/2,cy-sh/2,cy+sh/2,front,face);
-      box(0x293740,cx-sw/2+0.65,cx+sw/2-0.65,cy-sh/2+0.65,cy+sh/2-0.65,face,Math.min(d/2,face+0.01));
+      box(0x293740,cx-sw/2+0.65,cx+sw/2-0.65,cy-sh/2+0.65,cy+sh/2-0.65,face-0.01,face);
     } else if(feature.includes('display') && i===doors.length-1) {
       const cx=(x0+x1)/2,cy=y0+dh*0.77;
       box(0x20272b,cx-3,cx+3,cy-7,cy+7,front,face);
-      for(const yy of [cy-2,cy+2]) box(0x9bb7c1,cx-1.2,cx+1.2,yy,yy+0.25,face,face+0.01);
+      for(const yy of [cy-2,cy+2]) box(0x9bb7c1,cx-1.2,cx+1.2,yy,yy+0.25,face-0.01,face);
     }
   }
   // Ensure the exact closed envelope even on plain door variants.
