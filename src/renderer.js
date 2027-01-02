@@ -1661,10 +1661,11 @@ function initialize() {
     const initial = stock(saved?.thickness);
     if (initial.issue) return;
     inspectObject(object);
-    showBasicBoardDialog(({ machining, booleanMachining }, thickness, removed, grainRotated, opening) => {
+    showBasicBoardDialog(({ machining, booleanMachining }, thickness, removed, grainRotated, opening, hinge) => {
       const updated = withBoardSettings({
         ...(thickness !== undefined && { thickness }),
         ...(opening && { opening }),
+        ...(hinge && { hinge }),
         ...(machining && { machining }),
         ...(booleanMachining && { booleanMachining })
       });

@@ -1,6 +1,7 @@
 import { displayLength, lengthUnit, readLength, readLengthList, syncLengthFields, writeLengthList } from './display-units.js';
 import { defaultFrontGap, frontDivision, frontDivisionParts, frontOpeningDirections, marginEdges } from './project-data.mjs';
 import { customFrontCatalog, customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
+import { setupFrontHingeFields } from './front-hinge-dialog.js';
 import { milledRecesses } from './milled-fronts.mjs';
 import { createDivisionPreview } from './division-preview.js';
 
@@ -146,6 +147,8 @@ export function setupCabinetFront(dialog) {
     let front = item.type === 'front' ? item : null;
     let custom = item.type === 'customFront' ? { ...item } : null;
     opening.value = boards['fronts/' + item.id]?.opening ?? '';
+    const hinge = setupFrontHingeFields(opening);
+    hinge.load(boards['fronts/' + item.id]?.hinge);
     let division = item.type === 'frontDivision' ? createDivision(item, bounds) : null;
 
     title.id = 'front-cell-title-' + newId();
@@ -158,6 +161,7 @@ export function setupCabinetFront(dialog) {
       if (type.value === 'customFront') custom ??= { type: 'customFront', id: newId(), profile: customFrontCatalog[0].id };
       if (type.value === 'frontDivision') division ??= createDivision(newDivision(front ?? custom), bounds);
       frontHint.hidden = opening.disabled = opening.closest('label').hidden = type.value !== 'front';
+      hinge.refresh();
       content.replaceChildren(...(type.value === 'frontDivision' ? [division.element]
         : type.value === 'customFront' ? [catalogPicker(custom.profile, id => { custom.profile = id; })] : []));
     }
@@ -168,14 +172,21 @@ export function setupCabinetFront(dialog) {
       const settings = { ...boards[key] };
       if (opening.value) settings.opening = opening.value;
       else delete settings.opening;
+      const spec = hinge.read();
+      if (spec) settings.hinge = spec;
+      else delete settings.hinge;
       if (Object.keys(settings).length) boards[key] = settings;
       else delete boards[key];
     }
 
     opening.addEventListener('change', saveOpening);
+    hinge.element.addEventListener('change', saveOpening);
     type.addEventListener('change', () => {
       render();
-      if (type.value === 'front') opening.value = boards['fronts/' + front.id]?.opening ?? '';
+      if (type.value === 'front') {
+        opening.value = boards['fronts/' + front.id]?.opening ?? '';
+        hinge.load(boards['fronts/' + front.id]?.hinge);
+      }
     });
     for (const button of editor.querySelectorAll('[data-cancel]')) button.onclick = () => editor.close();
     editor.addEventListener('close', () => {

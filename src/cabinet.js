@@ -151,7 +151,7 @@ export function createCabinet(data) {
         part.runnerMachining = frontCamOperations(cabinetBoardStock(part), runnerDrawers);
         const mesh = addCabinetBoard(part, parent, key, front);
         const opening = data.frontBoards?.[key]?.opening;
-        if (opening) {
+        if (opening && opening !== 'fixed') {
           const mark = frontOpeningMark(part.profiles[0], opening);
           mark.position.copy(mesh.position).negate();
           mesh.add(mark);

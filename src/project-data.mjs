@@ -18,10 +18,11 @@ import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
 import { customFrontProfile, hasCustomFront, customFrontDepth, customFrontFits } from './custom-fronts.mjs';
 import { lightError, validAmbient } from './light-data.mjs';
+import { validFrontHinge, cornerOpening } from './corner-opening.mjs';
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
-  ['up', 'Klapa w górę'], ['down', 'Klapa w dół']
+  ['up', 'Klapa w górę'], ['down', 'Klapa w dół'], ['fixed', 'Front stały']
 ]);
 
 export function hasFrontOpeningDirections(boards) {
@@ -48,7 +49,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -307,6 +308,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 66 && Object.values(cabinet.frontBoards ?? {}).some(b => b?.opening === 'fixed' || Object.hasOwn(b ?? {}, 'hinge'))) {
+        throw new Error('Front stały i parametry zawiasu wymagają formatu CUBI 66.');
       }
       if (archiveVersion < 65 && (Object.hasOwn(cabinet, 'post') || Object.hasOwn(cabinet.bodyBoards ?? {}, 'body/post'))) {
         throw new Error('Słupek montażowy wymaga formatu CUBI 65.');
@@ -759,7 +763,8 @@ export function cabinetFrontEnvelopes(cabinet, measures = cabinetMeasures(cabine
       const rear = custom
         ? (cabinet.front.inset ? measures.frontZ : cabinet.dimensions.depth / 2) - thickness
         : cabinet.front.inset ? measures.frontZ - thickness : measures.frontInnerZ;
-      result.push({ left: cell.x-cell.width/2, right: cell.x+cell.width/2,
+      const settings = cabinet.frontBoards?.['fronts/' + cell.id];
+      result.push({ id: cell.id, type: cell.type, opening: settings?.opening, hinge: settings?.hinge, left: cell.x-cell.width/2, right: cell.x+cell.width/2,
         bottom: cell.y-cell.height/2, top: cell.y+cell.height/2,
         rear, front: rear+thickness });
     }
@@ -793,6 +798,13 @@ export function cabinetPostBounds(cabinet, measures = cabinetMeasures(cabinet)) 
   const top = cabinet.dimensions.height - Math.max(...uppers.map(member => member.height));
   if (!Number.isFinite(top) || !Number.isFinite(bottom) || top <= bottom) return null;
   return { left, right, bottom, top, rear, front };
+}
+
+export function cabinetCornerOpening(cabinet, frontId) {
+  const measures = cabinetMeasures(cabinet);
+  const body = interiorBounds({ ...cabinet, interior: { margins: zeroInteriorMargins(), items: [] } });
+  return cornerOpening({ fronts: cabinetFrontEnvelopes(cabinet, measures), body,
+    post: cabinetPostBounds(cabinet, measures), frontId });
 }
 
 export function interiorBounds(cabinet) {
@@ -1088,6 +1100,8 @@ function validCabinetBoards(boards, keyPattern, isFront = false) {
       const fields = Object.keys(board);
       return fields.length > 0 && fields.every(field => {
         if (isFront && field === 'opening') return board.opening !== '' && frontOpeningDirections.has(board.opening);
+        if (isFront && field === 'hinge') return ['left', 'right'].includes(board.opening)
+          && validFrontHinge(board.hinge);
         if (field === 'thickness') return inRange(board.thickness, 0.1, 200);
         if (field === 'machining') {
           return Array.isArray(board.machining) && inRange(board.machining.length, 1, 100)

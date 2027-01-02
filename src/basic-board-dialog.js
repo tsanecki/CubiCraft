@@ -1,5 +1,6 @@
 import { displayLength, readLength } from './display-units.js';
 import { frontOpeningDirections } from './project-data.mjs';
+import { setupFrontHingeFields } from './front-hinge-dialog.js';
 import { withGrainRotation } from './board-grain.mjs';
 import { basicBoardError, defaultBasicBoard } from './scene-object-data.mjs';
 import { setupBoardMachining } from './basic-board-machining-dialog.js';
@@ -15,6 +16,7 @@ export function setupBasicBoardDialog(dialog) {
   const grain = field('rotateGrain');
   const opening = field('frontOpening');
   for (const [value, label] of frontOpeningDirections) opening.add(new Option(label, value));
+  const hinge = setupFrontHingeFields(opening);
   const thicknessInput = field('thickness');
   let original, save, part;
   const noAutomaticMachining = [];
@@ -78,7 +80,7 @@ export function setupBasicBoardDialog(dialog) {
     if (part?.readOnly) { dialog.close(); return; }
     if (!machining.commit()) return;
     const data = readBoard();
-    const error = validate(data) || save(data, thicknessOverride(), boolean.removedFittings(), grain.checked, opening.disabled ? undefined : opening.value);
+    const error = validate(data) || save(data, thicknessOverride(), boolean.removedFittings(), grain.checked, opening.disabled ? undefined : opening.value, hinge.read());
     if (error) report(error);
     else dialog.close();
   });
@@ -106,6 +108,7 @@ export function setupBasicBoardDialog(dialog) {
     thicknessInput.readOnly = grain.disabled = readOnly;
     opening.disabled = opening.closest('label').hidden = !part?.isFront;
     opening.value = original.opening ?? '';
+    hinge.load(original.hinge);
     grain.checked = part ? part.grainRotated : Boolean(original.rotatedGrain?.includes('panel'));
     field('length').readOnly = field('width').readOnly = Boolean(part);
     for (const name of fields) field(name).value = displayLength(original.dimensions[name]);

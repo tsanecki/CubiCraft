@@ -46,7 +46,7 @@ function convertObjects(objects, unit, reading) {
   const booleanMachining = arrayOf(item => mapFields(item, { position: records, tool: object }));
   const boardSettings = value => isRecord(value)
     ? Object.fromEntries(Object.entries(value).map(([key, board]) =>
-      [key, mapFields(board, { thickness: cm, machining, booleanMachining })])) : value;
+      [key, mapFields(board, { thickness: cm, machining, booleanMachining, hinge: h => mapFields(h, { intrusion: cm }) })])) : value;
   const fittedCuts = arrayOf(item => mapFields(item, { position: records, tool: object }));
   const rail = item => mapFields(item, { width: cm });
   const crown = item => mapFields(item, { front: rail, rear: rail });
