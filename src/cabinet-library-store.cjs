@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { mkdir, readFile, rename, rm, stat, writeFile } = require('node:fs/promises');
+const { mkdir, open, readFile, rename, rm, stat, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const schema = import('./cabinet-library-data.mjs');
 const writes = new Map();
@@ -8,6 +8,19 @@ const maxLibraryBytes = 512 * 1024 * 1024;
 const directory = root => join(root, 'cabinets-v1');
 const indexPath = root => join(directory(root), 'index.json');
 const projectPath = (root, id) => join(directory(root), id + '.cubi');
+const thumbnailPath = (root, id) => join(directory(root), id + '.png');
+const pngPrefix = 'data:image/png;base64,';
+const pngSignature = Buffer.from([137,80,78,71,13,10,26,10]);
+const thumbnailLimit = 128 * 1024;
+
+async function validThumbnail(bytes) {
+  const {cabinetThumbnailSize:{width,height}} = await schema;
+  return bytes.length >= 45 && bytes.length <= thumbnailLimit
+    && bytes.subarray(0,8).equals(pngSignature)
+    && bytes.readUInt32BE(8) === 13 && bytes.toString('ascii',12,16) === 'IHDR'
+    && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height
+    && bytes.readUInt32BE(bytes.length-12) === 0 && bytes.toString('ascii',bytes.length-8,bytes.length-4) === 'IEND';
+}
 
 // Reuse the normal project codec, including its validation, mesh assets,
 // machining and archive limits. The index contains metadata only.
@@ -47,11 +60,13 @@ function createCabinetLibraryStore(projects) {
     next.finally(()=>{ if(writes.get(root)===next) writes.delete(root); }).catch(()=>{});
     return next;
   }
-  async function checkedMetadata(index, metadata) {
-    const {validCabinetName,pathExists} = await schema;
+  async function checkedMetadata(index, metadata, previousDescription='') {
+    const {validCabinetName,validCabinetDescription,pathExists} = await schema;
     if (!metadata || !validCabinetName(metadata.name) || !metadata.path?.length || !pathExists(index.categories,metadata.path))
       throw new Error('Podaj nazwę i wybierz istniejącą podkategorię szafek.');
-    return {name:metadata.name.trim(),path:[...metadata.path]};
+    const description=metadata.description === undefined ? previousDescription : metadata.description;
+    if(!validCabinetDescription(description)) throw new Error('Nieprawidłowy opis szafki (maks. 4000 znaków).');
+    return {name:metadata.name.trim(),path:[...metadata.path],description:description.trim()};
   }
   function addCategory(root,parent,name) {
     return serial(root,async()=>{
@@ -90,21 +105,64 @@ function createCabinetLibraryStore(projects) {
       const index=await list(root);
       const entry=index.entries.find(e=>e.id===id);
       if(!entry) throw new Error('Nie znaleziono szafki w bibliotece.');
-      Object.assign(entry,await checkedMetadata(index,metadata));
+      Object.assign(entry,await checkedMetadata(index,metadata,entry.description??''));
       await writeIndex(root,index);
       return entry;
     });
   }
-  async function read(root,id) {
-    const {cabinetLibraryId,cabinetLibraryRecord}=await schema;
+  async function findEntry(index,id) {
+    const {cabinetLibraryId}=await schema;
     if(typeof id!=='string'||!cabinetLibraryId.test(id)) throw new Error('Nieprawidłowy identyfikator szafki.');
-    const entry=(await list(root)).entries.find(e=>e.id===id);
+    const entry=index.entries.find(e=>e.id===id);
     if(!entry) throw new Error('Nie znaleziono szafki w bibliotece.');
+    return entry;
+  }
+  function remove(root,id) {
+    return serial(root,async()=>{
+      const index=await list(root);
+      await findEntry(index,id);
+      index.entries=index.entries.filter(e=>e.id!==id);
+      // Commit the index first: a failed index write never loses the cabinet.
+      // If file cleanup fails, the UI must still reflect the committed deletion.
+      await writeIndex(root,index);
+      const cleanup=await Promise.allSettled([rm(projectPath(root,id),{force:true}),rm(thumbnailPath(root,id),{force:true})]);
+      return {id,cleanupWarning:cleanup.some(result=>result.status==='rejected')};
+    });
+  }
+  async function readThumbnail(root,id) {
+    await findEntry(await list(root),id);
+    let file;
+    try { file=await open(thumbnailPath(root,id),'r'); }
+    catch(error) { if(error.code==='ENOENT') return null; throw error; }
+    try {
+      const {buffer,bytesRead}=await file.read({buffer:Buffer.alloc(thumbnailLimit+1)});
+      const bytes=buffer.subarray(0,bytesRead);
+      return await validThumbnail(bytes)?pngPrefix+bytes.toString('base64'):null;
+    } finally { await file.close(); }
+  }
+  function saveThumbnail(root,id,image) {
+    return serial(root,async()=>{
+      await findEntry(await list(root),id);
+      if(typeof image!=='string'||!image.startsWith(pngPrefix)
+        ||image.length>pngPrefix.length+Math.ceil(thumbnailLimit/3)*4) throw new Error('Nieprawidłowa miniatura szafki.');
+      const bytes=Buffer.from(image.slice(pngPrefix.length),'base64');
+      if(!await validThumbnail(bytes)) throw new Error('Nieprawidłowa miniatura szafki.');
+      const target=thumbnailPath(root,id), temp=target+'.'+randomUUID()+'.tmp';
+      try {
+        await writeFile(temp,bytes,{flag:'wx',mode:0o600});
+        await rename(temp,target);
+        return true;
+      } finally { await rm(temp,{force:true}); }
+    });
+  }
+  async function read(root,id) {
+    const {cabinetLibraryRecord}=await schema;
+    const entry=await findEntry(await list(root),id);
     const records=await projects.readProject(projectPath(root,id));
     if(records.length!==1||records[0].type!=='cabinet') throw new Error('Nieprawidłowy plik szafki.');
     return cabinetLibraryRecord(records[0],entry.name);
   }
-  return {list,addCategory,save,edit,read};
+  return {list,addCategory,save,edit,read,remove,readThumbnail,saveThumbnail};
 }
 // Lazy loading also allows testing the index against an isolated codec.
 const store=createCabinetLibraryStore({

@@ -11,6 +11,11 @@ export const validCategoryName = name => validCabinetName(name) && name.length <
 export const validCabinetPath = path => Array.isArray(path) && path.length <= 32
   && Array.from(path).every(validCategoryName);
 export const cabinetLibraryId = /^[a-f0-9]{32}$/;
+export const cabinetDescriptionLimit = 4000;
+export const cabinetThumbnailSize = Object.freeze({width:192,height:144});
+// Multiline plain text, not markup. Old v1 entries have no description.
+export const validCabinetDescription = value => typeof value === 'string'
+  && value.length <= cabinetDescriptionLimit && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
 export const pathExists = (paths, path) => validCabinetPath(path)
   && paths.some(value => cabinetPathKey(value) === cabinetPathKey(path));
 export function addCabinetCategory(paths, parent, name) {
@@ -27,6 +32,7 @@ export function addCabinetCategory(paths, parent, name) {
 export function validCabinetLibraryEntry(entry, paths) {
   return !!entry && typeof entry.id === 'string' && cabinetLibraryId.test(entry.id)
     && validCabinetName(entry.name) && entry.path?.length > 0 && pathExists(paths, entry.path)
+    && (!Object.hasOwn(entry,'description') || validCabinetDescription(entry.description))
     && Array.isArray(entry.dimensions) && entry.dimensions.length === 3
     && entry.dimensions.every(n => Number.isFinite(n) && n > 0);
 }

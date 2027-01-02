@@ -183,6 +183,9 @@ handleProjectCommand('cabinet-library:category', (_window, _session, parent, nam
 handleProjectCommand('cabinet-library:save', (_window, _session, metadata, record) => cabinetLibrary.save(objectRoot(), metadata, record));
 handleProjectCommand('cabinet-library:edit', (_window, _session, id, metadata) => cabinetLibrary.edit(objectRoot(), id, metadata));
 handleProjectCommand('cabinet-library:read', (_window, _session, id) => cabinetLibrary.read(objectRoot(), id));
+handleProjectCommand('cabinet-library:remove', (_window, _session, id) => cabinetLibrary.remove(objectRoot(), id));
+handleProjectCommand('cabinet-library:thumbnail', (_window, _session, id) => cabinetLibrary.readThumbnail(objectRoot(), id));
+handleProjectCommand('cabinet-library:save-thumbnail', (_window, _session, id, image) => cabinetLibrary.saveThumbnail(objectRoot(), id, image));
 handleProjectCommand('library-objects:list', () => objectStore.listObjects(objectRoot()));
 handleProjectCommand('library-objects:metadata', () => objectStore.listMetadata(objectRoot()));
 handleProjectCommand('library-objects:save-metadata', (_window, _session, id, value) => objectStore.saveMetadata(objectRoot(), id, value));
