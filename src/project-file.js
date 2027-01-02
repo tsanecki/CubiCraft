@@ -67,7 +67,7 @@ async function readProject(filePath) {
   if (!json) throw new Error('Brak pliku project.json w archiwum CUBI.');
   entries.delete(projectEntry);
   const project = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
+  if (![31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68].includes(project?.version) && archive.length > maxArchiveBytes) throw new Error('Plik CUBI przekracza limit 1 MiB.');
   const { validateProject } = await projectData;
   const objects = validateProject(project);
   const { builtInObjects, checkBuiltInMesh } = await import('./built-in-object.mjs');
@@ -196,7 +196,8 @@ async function writeProject(filePath, objects, unit) {
   const mountingPost = records.some(object => object?.type === 'cabinet' && Object.hasOwn(object, 'post'));
   const hingeFronts = records.some(object => object?.type === 'cabinet' && Object.values(object.frontBoards ?? {}).some(b => b?.opening === 'fixed' || Object.hasOwn(b ?? {}, 'hinge')));
   const automaticPost = records.some(object => object?.type === 'cabinet' && object.post?.offset === 'auto');
-  const version = automaticPost ? 67 : hingeFronts ? 66 : mountingPost ? 65 : internalAntaro ? 64 : internalDrawers ? 63 : moventoBoxes ? 62 : moventoDrawers ? 61 : trayFronts ? 60 : tandemVariants ? 59 : automaticDrawers ? 58 : records.some(object => [...builtInObjects(object)].some(item => item.mountingDimensions)) ? 57 : records.some(object => !builtInObjects(object).next().done) ? 56 : lighting ? 55 : tandemDrawerFront ? 54 : customFronts ? 53 : records.some(hasEdgeMachining) ? 52 : openingDirections ? 51 : adjustableDrawerFront ? 50 : ballBearingDrawers ? 49 : dividedPanels ? 48 : interiorPanels ? 47 : wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
+  const cornerSystems = records.some(object => object?.type === 'cabinet' && hasInteriorEquipment(object.interior?.items, item => item.type === 'cornerSystem'));
+  const version = cornerSystems ? 68 : automaticPost ? 67 : hingeFronts ? 66 : mountingPost ? 65 : internalAntaro ? 64 : internalDrawers ? 63 : moventoBoxes ? 62 : moventoDrawers ? 61 : trayFronts ? 60 : tandemVariants ? 59 : automaticDrawers ? 58 : records.some(object => [...builtInObjects(object)].some(item => item.mountingDimensions)) ? 57 : records.some(object => !builtInObjects(object).next().done) ? 56 : lighting ? 55 : tandemDrawerFront ? 54 : customFronts ? 53 : records.some(hasEdgeMachining) ? 52 : openingDirections ? 51 : adjustableDrawerFront ? 50 : ballBearingDrawers ? 49 : dividedPanels ? 48 : interiorPanels ? 47 : wallOpenings ? 46 : rotatedGrain ? 45 : targetedFitting ? 44 : angularDimensions ? 43 : axialDimensions ? 42 : named ? 41 : grouped ? 40 : overlaidCrowns ? 39 : disabledRails ? 38 : customGrooves ? 37 : groovedBacks.length ? 36
     : insetFronts ? 35 : editedFronts ? 34 : editedBody ? 33 : fitted ? 32 : modelBytes ? 31 : 30;
   const project = { format: 'cubicraft', version, unit, objects: encodeProjectLengths(records, unit) };
   const normalized = validateProject(project);

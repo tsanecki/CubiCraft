@@ -1,4 +1,5 @@
 import { formatSize } from './display-units.js';
+import { cornerSystemModel } from './corner-system-catalog.mjs';
 import { validLibraryEntry, validObjectMetadata, defaultObjectMetadata } from './object-library-data.mjs';
 import { groupObjectLibrary, objectSubcategory, objectPath, populateObjectSubcategories } from './object-library-tree.mjs';
 import { defaultLibraryObjects } from './object-library-presets.js';
@@ -137,7 +138,7 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         name.className = 'material-row-name';
         name.textContent = [entry.manufacturer, entry.name].filter(Boolean).join(' ');
         dimensions.className = 'material-row-detail';
-        dimensions.textContent = formatSize(entry.dimensions) + (entry.builtIn ? ' · Do zabudowy' : '');
+        dimensions.textContent = formatSize(entry.dimensions) + (entry.builtIn ? ' · Do zabudowy' : '') + (cornerSystemModel(entry.id) ? ' · Model poglądowy' : '');
         description.append(name, dimensions);
         if (entry.mountingDimensions) {
           const mount = document.createElement('span'); mount.className = 'material-row-detail';
@@ -146,8 +147,8 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'outline-button';
-        button.textContent = 'Wstaw';
-        button.setAttribute('aria-label', 'Wstaw ' + entry.name);
+        button.textContent = cornerSystemModel(entry.id) ? 'Do wnętrza szafki…' : 'Wstaw';
+        button.setAttribute('aria-label', button.textContent + ' ' + entry.name);
         button.onclick = async () => {
           if (busy) return;
           busy = button.disabled = true;

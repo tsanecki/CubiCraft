@@ -23,3 +23,17 @@ test('changing thickness and front split updates the calculated position', () =>
   near(position([fixed,door],2.2).offset,46.1);
   near(position([{...fixed,right:45},{...door,left:45.2}]).offset,41.5);
 });
+
+test('nearest decorative fixed front controls the post, even when backed by another fixed leaf', () => {
+  const decorative = {...fixed, id: 'decorative', left: 48, right: 50};
+  const concealed = {...fixed, id: 'concealed', right: 47.8};
+  const p = position([concealed, decorative, door], 3.6);
+  assert.equal(p.resolved, true);
+  near(p.offset, 44.7);
+  const mirror = f => ({...f, left: 100-f.right, right: 100-f.left});
+  const m = position([{...mirror(door), opening:'right'}, mirror(decorative), mirror(concealed)], 3.6);
+  assert.equal(m.resolved, true);
+  near(m.offset, 48.1);
+  const unsupported = position([{...concealed, right: 44}, decorative, door], 3.6);
+  assert.equal(unsupported.resolved, false);
+});

@@ -19,18 +19,29 @@ export function automaticPostPosition({ fronts, left, right, thickness }) {
   for (const door of fronts) {
     if (!['left', 'right'].includes(door.opening)) continue;
     const onLeft = door.opening === 'left';
-    for (const blind of fronts) {
-      if (blind.opening !== 'fixed' || blind.bottom > door.bottom + eps
-        || blind.top < door.top - eps) continue;
-      const gap = onLeft ? door.left - blind.right : blind.left - door.right;
-      // Do not infer adjacency across a large empty front field.
-      if (gap < -eps || gap >= thickness - eps) continue;
-      const face = onLeft ? (door.left + blind.right) / 2 : (door.right + blind.left) / 2;
-      const x = onLeft ? face - thickness : face;
-      if (x < left - eps || x + thickness > right + eps
-        || (onLeft ? x < blind.left - eps : x + thickness > blind.right + eps)) continue;
-      positions.push(Math.max(0, x - left));
+    const fixed = fronts.filter(blind => blind.opening === 'fixed'
+      && blind.bottom <= door.bottom + eps && blind.top >= door.top - eps);
+    // Work in a coordinate running from the hinge towards the blind side.
+    // The nearest fixed leaf defines the seam, even when it is narrower
+    // than the post. Other adjacent fixed leaves may cover the rest of it.
+    const near = blind => onLeft ? -blind.right : blind.left;
+    const far = blind => onLeft ? -blind.left : blind.right;
+    const hinge = onLeft ? -door.left : door.right;
+    const candidates = fixed.filter(blind => near(blind) >= hinge - eps)
+      .sort((a,b) => near(a) - near(b));
+    const blind = candidates[0];
+    if (!blind || near(blind) - hinge >= thickness - eps) continue;
+    const face = (hinge + near(blind)) / 2;
+    const end = face + thickness;
+    let covered = far(blind);
+    for (const next of candidates.slice(1)) {
+      if (covered >= end - eps || near(next) - covered > Math.min(1.8, thickness) + eps) break;
+      covered = Math.max(covered, far(next));
     }
+    if (covered < end - eps) continue;
+    const x = onLeft ? -end : face;
+    if (x < left - eps || x + thickness > right + eps) continue;
+    positions.push(Math.max(0, x - left));
   }
   if (!positions.length || positions.some(x => Math.abs(x - positions[0]) > eps)) return fallback;
   return { offset: positions[0], resolved: true };

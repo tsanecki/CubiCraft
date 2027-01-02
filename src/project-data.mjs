@@ -1,4 +1,5 @@
 import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
+import { cornerSystemFit, cornerSystemRemovedPartsError } from './corner-system.mjs';
 import { builtInError, withOpenRear, withCabinetFronts, builtInObjects } from './built-in-object.mjs';
 import { operationError, hasEdgeMachining } from './board-machining.mjs';
 import { validDimension } from './dimension-data.mjs';
@@ -49,7 +50,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -128,6 +129,8 @@ function validateSceneData(project, archiveVersion = 0) {
         const error = roomOpeningsError(fields.wallOpenings, object.dimensions, object.outline, fields.removedParts);
         if (error) throw new Error(error);
       }
+      const cornerError = cornerSystemRemovedPartsError(object, fields.removedParts);
+      if (cornerError) throw new Error(cornerError);
       return { ...object, ...fields };
     });
   }
@@ -308,6 +311,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 68 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'cornerSystem')) {
+        throw new Error('System narożny wymaga formatu CUBI 68.');
       }
       if (archiveVersion < 67 && cabinet.post?.offset === 'auto') {
         throw new Error('Automatyczne położenie słupka wymaga formatu CUBI 67.');
@@ -827,17 +833,29 @@ export function interiorBounds(cabinet) {
   const { margins } = interior;
   const rear = measures.backFrontZ + margins.rear;
   const front = measures.setbackZ - margins.front;
-  const crownHeight = end => Math.max(0, ...cabinetCrownMembers(cabinet, end, measures)
-    .filter((member) => member.rear < front && member.front > rear)
-    .map((member) => member.height));
-  return withCabinetFronts(withOpenRear({
-    top: dimensions.height - crownHeight('top') - margins.top,
-    bottom: legHeight + crownHeight('bottom') + margins.bottom,
-    left: measures.innerX - measures.innerWidth / 2 + margins.left,
-    right: measures.innerX + measures.innerWidth / 2 - margins.right,
-    rear,
-    front
-  }, cabinet.back.type === 'none'), cabinetFrontEnvelopes(cabinet, measures));
+  const upperSupports = cabinetCrownMembers(cabinet, 'top', measures);
+  const lowerSupports = cabinetCrownMembers(cabinet, 'bottom', measures);
+  const crownHeight = (members, r = rear, f = front) => Math.max(0, ...members
+    .filter(member => member.rear < f && member.front > r).map(member => member.height));
+  const fronts = cabinetFrontEnvelopes(cabinet, measures);
+  const body = {
+    top: dimensions.height - crownHeight(upperSupports, measures.backFrontZ, measures.setbackZ),
+    bottom: legHeight + crownHeight(lowerSupports, measures.backFrontZ, measures.setbackZ),
+    left: measures.innerX - measures.innerWidth / 2,
+    right: measures.innerX + measures.innerWidth / 2,
+    rear: measures.backFrontZ, front: measures.setbackZ
+  };
+  const bounds = withCabinetFronts(withOpenRear({
+    top: dimensions.height - crownHeight(upperSupports) - margins.top,
+    bottom: legHeight + crownHeight(lowerSupports) + margins.bottom,
+    left: body.left + margins.left, right: body.right - margins.right, rear, front
+  }, cabinet.back.type === 'none'), fronts);
+  // Only root interior bounds receive this context; divisionParts intentionally
+  // propagates only front envelopes and openRear, not the mounting context.
+  return Object.defineProperty(bounds, 'cornerContext', { value: { body, fronts,
+    post: cabinetPostBounds(cabinet, measures), outerWidth: dimensions.width,
+    bodyDepth: measures.bodyDepth, frontInset: Boolean(cabinet.front.inset),
+    sideThickness: [measures.leftThickness, measures.rightThickness], upperSupports, lowerSupports } });
 }
 
 export function shelfPanels(bounds, item) {
@@ -992,6 +1010,7 @@ export function interiorItemsError(items, space, divisionAxis) {
   if (!items.length) return '';
   const [item] = items;
   if (item?.type === 'libraryObject') return builtInError(item, space);
+  if (item?.type === 'cornerSystem') return cornerSystemFit(item, space).error ?? '';
   if (item?.type === 'panel') {
     if (interiorPanel(space, item, divisionAxis)) return '';
     return divisionAxis ? 'Nieprawidłowa płyta w części podziału.' : 'Płyta musi mieścić się w dostępnej przestrzeni. Sprawdź położenie i grubość.';
@@ -1070,6 +1089,8 @@ export function interiorItemsError(items, space, divisionAxis) {
 function postEquipmentCollision(items, space, post, divisionAxis) {
   const item = items[0];
   if (!item) return false;
+  // This type has already passed its own polygon/shaft collision checks.
+  if (item.type === 'cornerSystem') return Boolean(cornerSystemFit(item, space).error);
   const overlaps = (a, b, c, d) => Math.min(b, d) - Math.max(a, c) > 1e-8;
   const hits = b => overlaps(b.left, b.right, post.left, post.right)
     && overlaps(b.bottom, b.top, post.bottom, post.top)

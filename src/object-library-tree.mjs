@@ -7,6 +7,7 @@ export const objectTree = {
   'Duże AGD': { fridges: 'Lodówki i zamrażarki', ovens: 'Piekarniki', inductionHobs: 'Płyty indukcyjne', microwaves: 'Kuchenki mikrofalowe do zabudowy', largeAppliances: 'Pozostałe duże AGD' },
   'Małe AGD': { coffeeMachines: 'Ekspresy do kawy', microwaveStandalone: 'Kuchenki mikrofalowe', smallAppliances: 'Pozostałe małe AGD' },
   'Wyposażenie kuchni': { sinks: 'Zlewy' },
+  'Wyposażenie meblowe': { cornerSystems: 'Systemy narożne' },
   'Wyposażenie łazienki': { basins: 'Umywalki', toilets: 'Toalety WC' },
   'Hydraulika': { valves: 'Zawory', pipes: 'Rury', drains: 'Odpływy', plumbing: 'Pozostała hydraulika' }
 };

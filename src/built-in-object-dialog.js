@@ -1,7 +1,9 @@
-import { formatSize, formatLength } from './display-units.js';
+import { displayLength, formatSize, formatLength, readLength, syncLengthFields } from './display-units.js';
+import { cornerSystemModel } from './corner-system-catalog.mjs';
+import { cornerSystemFit } from './corner-system.mjs';
 import { defaultLibraryObjects } from './object-library-presets.js';
 import { setupObjectThumbnails } from './object-thumbnail.js';
-import { builtInCatalog, catalogFitError, matchesBuiltIn, selectBuiltIn } from './built-in-catalog.mjs';
+import { builtInCatalog, catalogFitError, matchesBuiltIn, selectBuiltIn, cornerCatalogItem } from './built-in-catalog.mjs';
 
 export function setupBuiltInObjectDialog(api) {
   const thumbnail = setupObjectThumbnails(api);
@@ -18,6 +20,11 @@ export function setupBuiltInObjectDialog(api) {
     <p class="material-note" data-current hidden></p>
     <label>Szukaj obiektu<input type="search" placeholder="Nazwa, producent lub model…" autofocus></label>
     <label class="built-in-filter"><input type="checkbox" data-only-fitting> Pokaż tylko pasujące obiekty</label>
+    <fieldset data-corner-settings hidden>
+      <legend>Systemy narożne — podgląd</legend>
+      <label>Wysokość górnej półki od dna (poglądowa) <span data-length-unit>mm</span><input data-length="mm" data-corner-height type="number" min="0" step="any" placeholder="Automatycznie"></label>
+      <p class="material-note">Puste pole = automatycznie. Kontrola katalogowa i model poglądowy; ruch, rzeczywiste obrysy, zakres regulacji okuć i rewizję produktu należy potwierdzić przed montażem.</p>
+    </fieldset>
     <p class="material-library-status" role="status" data-status></p>
     <div class="material-list built-in-list" aria-label="Obiekty do zabudowy"></div>
     <p class="form-error" data-error role="alert" hidden></p>
@@ -27,6 +34,12 @@ export function setupBuiltInObjectDialog(api) {
     const search = find('input[type=search]'), only = find('[data-only-fitting]');
     const list = find('.built-in-list'), status = find('[data-status]'), error = find('[data-error]');
     const retry = find('[data-retry]');
+    const cornerHeight = find('[data-corner-height]');
+    const cornerSettings = find('[data-corner-settings]');
+    cornerSettings.hidden = !bounds.cornerContext || (!bounds.cornerContext.fronts.some(front => front.opening === 'fixed') && current?.type !== 'cornerSystem');
+    syncLengthFields(dialog);
+    if (current?.type === 'cornerSystem' && Number.isFinite(current.upperShelfHeight)) cornerHeight.value = displayLength(current.upperShelfHeight);
+    const upperShelfHeight = () => cornerHeight.validity.badInput ? NaN : cornerHeight.value === '' ? 'auto' : readLength(cornerHeight);
     let records = [], busy = false, loading = false, closed = false;
     const previews = new WeakMap();
     const observer = new IntersectionObserver(entries => {
@@ -44,14 +57,14 @@ export function setupBuiltInObjectDialog(api) {
     }
     function setBusy(value) {
       busy = value;
-      search.disabled = only.disabled = retry.disabled = value;
+      search.disabled = only.disabled = retry.disabled = cornerHeight.disabled = value;
       for (const button of dialog.querySelectorAll('[data-cancel]')) button.disabled = value;
       for (const button of list.querySelectorAll('button')) button.disabled = value || button.dataset.fits !== 'true';
     }
     function render() {
       observer.disconnect();
       list.replaceChildren();
-      const matches = records.map(entry => ({ entry, issue: catalogFitError(entry, bounds) }))
+      const matches = records.map(entry => ({ entry, issue: catalogFitError(entry, bounds, upperShelfHeight()) }))
         .filter(({ entry, issue }) => matchesBuiltIn(entry, search.value) && (!only.checked || !issue));
       status.textContent = `${matches.length} z ${records.length} obiektów do zabudowy`;
       for (const { entry, issue } of matches) {
@@ -68,7 +81,11 @@ export function setupBuiltInObjectDialog(api) {
         const fit = document.createElement('span'); fit.className = 'built-in-fit';
         const overhang = (entry.mountingDimensions ?? entry.dimensions)[2] - (bounds.front - bounds.rear);
         fit.dataset.fits = String(!issue);
-        fit.textContent = issue || (overhang > 1e-8 ? `Pasuje · wystaje z tyłu ${formatLength(overhang)}` : 'Pasuje');
+        const corner = cornerSystemModel(entry.id);
+        const result = corner && !issue ? cornerSystemFit(cornerCatalogItem(entry, upperShelfHeight()), bounds) : null;
+        if (corner) dimensions.textContent = `Front ${corner.door} mm · ${corner.revision} · model poglądowy`;
+        fit.textContent = issue || (result ? `Wstępnie zgodne · A ${formatLength(result.aperture, 'mm')} · światło ${formatLength(result.opening.width)}${result.axleRange ? ' · oś ' + result.axleRange.join('–') + ' mm' : ''} · ruch niezweryfikowany`
+          : overhang > 1e-8 ? `Pasuje · wystaje z tyłu ${formatLength(overhang)}` : 'Pasuje');
         description.append(name, dimensions, fit);
         const button = document.createElement('button'); button.type = 'button';
         button.className = 'outline-button'; button.textContent = current ? 'Wymień' : 'Wstaw';
@@ -79,7 +96,7 @@ export function setupBuiltInObjectDialog(api) {
           if (busy || closed || dialog.inert || issue) return;
           report(); setBusy(true);
           try {
-            const item = await selectBuiltIn(entry, bounds, id => api.readLibraryObject(id), crypto.randomUUID().replaceAll('-', ''));
+            const item = await selectBuiltIn(entry, bounds, id => api.readLibraryObject(id), crypto.randomUUID().replaceAll('-', ''), upperShelfHeight());
             if (closed || !dialog.open || dialog.inert) return;
             const saveError = onSave(item);
             if (saveError) throw new Error(saveError);
@@ -115,14 +132,19 @@ export function setupBuiltInObjectDialog(api) {
       + (bounds.openRear ? ' · Obiekt może wystawać z tyłu.' : ' · Głębokość ograniczona.');
     if (current) {
       const note = find('[data-current]'); note.hidden = false;
-      note.textContent = 'Obecny obiekt: ' + [current.manufacturer, current.name].filter(Boolean).join(' ') + ' · ' + formatSize(current.dimensions);
+      const model = current.type === 'cornerSystem' && cornerSystemModel(current.modelId);
+      note.textContent = 'Obecny obiekt: ' + (model ? model.manufacturer + ' ' + model.name : [current.manufacturer, current.name].filter(Boolean).join(' ') + ' · ' + formatSize(current.dimensions));
+      if (model) search.value = model.family;
     }
     search.addEventListener('input', () => { report(); if (!loading) render(); });
     only.addEventListener('change', () => { report(); if (!loading) render(); });
+    cornerHeight.addEventListener('input', () => { report(); if (!loading) render(); });
+    const onUnit = () => { if (!loading) render(); };
+    document.addEventListener('cubi-length-unit', onUnit);
     retry.onclick = load;
     for (const button of dialog.querySelectorAll('[data-cancel]')) button.onclick = () => { if (!busy) dialog.close(); };
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-    dialog.addEventListener('close', () => { closed = true; observer.disconnect(); dialog.remove(); }, { once: true });
+    dialog.addEventListener('close', () => { closed = true; observer.disconnect(); document.removeEventListener('cubi-length-unit', onUnit); dialog.remove(); }, { once: true });
     document.body.append(dialog); dialog.showModal(); load();
   };
 }

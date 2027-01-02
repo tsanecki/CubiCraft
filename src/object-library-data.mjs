@@ -1,4 +1,5 @@
 import { coffeeMachineModels } from './coffee-machine-models.mjs';
+import { cornerSystemCatalog, cornerSystemModel } from './corner-system-catalog.mjs';
 import { catalogFridgeModels } from './catalog-fridge-models.mjs';
 import { validObjectSubcategory } from './object-library-tree.mjs';
 import { inductionHobModels } from './induction-hob-models.mjs';
@@ -15,6 +16,7 @@ export const objectCategories = Object.freeze({
 });
 
 export const objectLibraryPresets = Object.freeze({
+  ...Object.fromEntries(Object.values(cornerSystemCatalog).map(model => [model.id, [model.manufacturer + ' ' + model.name, 'cornerSystems']])),
   ...Object.fromEntries(Object.entries(coffeeMachineModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'smallAppliances']])),
   ...Object.fromEntries(Object.entries(catalogFridgeModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'largeAppliances']])),
   ...Object.fromEntries(Object.entries(inductionHobModels).map(([id, model]) => [id, [model.manufacturer + ' ' + model.name, 'inductionHobs']])),
@@ -88,6 +90,8 @@ const builtInPresets = new Set(['oven', 'samsung-brb38g705dww',
   'samsung-brb80f30adf0', 'samsung-brb80f26acs0']);
 
 export function defaultObjectMetadata(id, name) {
+  const corner = cornerSystemModel(id);
+  if (corner) return { name: corner.name, manufacturer: corner.manufacturer, builtIn: true };
   if (Object.hasOwn(coffeeMachineModels, id)) {
     const { name, manufacturer } = coffeeMachineModels[id];
     return { name, manufacturer, builtIn: false };

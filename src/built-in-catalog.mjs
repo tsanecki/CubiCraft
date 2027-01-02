@@ -1,5 +1,7 @@
 import { defaultObjectMetadata, validObjectMetadata, validLibraryEntry, libraryDimensions } from './object-library-data.mjs';
 import { builtInError, createBuiltInObject } from './built-in-object.mjs';
+import { cornerSystemModel } from './corner-system-catalog.mjs';
+import { cornerSystemFit } from './corner-system.mjs';
 
 const normalize = value => value.toLocaleLowerCase('pl').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l');
 
@@ -27,16 +29,24 @@ export function matchesBuiltIn(entry, query) {
   return normalize(query.trim()).split(/\s+/).every(word => haystack.includes(word));
 }
 
-export function catalogFitError(entry, bounds) {
+export function cornerCatalogItem(entry, upperShelfHeight = 'auto') {
+  return { type: 'cornerSystem', modelId: entry.id, upperShelfHeight };
+}
+
+export function catalogFitError(entry, bounds, upperShelfHeight = 'auto') {
+  if (cornerSystemModel(entry.id)) return cornerSystemFit(cornerCatalogItem(entry, upperShelfHeight), bounds).error ?? '';
   return builtInError({ type: 'libraryObject', libraryId: entry.id, assetId: '0'.repeat(32),
     name: entry.name, manufacturer: entry.manufacturer ?? '', size: entry.size, dimensions: entry.dimensions, ...(entry.mountingDimensions && { mountingDimensions: entry.mountingDimensions }) }, bounds);
 }
 
 // Catalogue dimensions are only a preview; validate the real mesh again on selection.
-export async function selectBuiltIn(entry, bounds, readModel, assetId) {
+export async function selectBuiltIn(entry, bounds, readModel, assetId, upperShelfHeight = 'auto') {
   if (entry.builtIn !== true) throw new Error('Obiekt nie jest oznaczony jako do zabudowy.');
-  const error = catalogFitError(entry, bounds);
+  const error = catalogFitError(entry, bounds, upperShelfHeight);
   if (error) throw new Error(error);
+  // Parametric equipment is regenerated from the revisioned catalogue,
+  // not serialized as an ordinary centered library mesh.
+  if (cornerSystemModel(entry.id)) return cornerCatalogItem(entry, upperShelfHeight);
   const model = entry.bytes ? entry : await readModel(entry.id);
   if (!model?.bytes || model.size !== entry.size) throw new Error('Nie można odczytać aktualnej siatki obiektu.');
   const item = createBuiltInObject(entry, model.bytes, assetId);

@@ -1,4 +1,6 @@
 import { builtInError, builtInPosition, checkBuiltInMesh } from './built-in-object.mjs';
+import { cornerSystemFit } from './corner-system.mjs';
+import { buildCornerSystem } from './corner-system-models.mjs';
 import { externalMesh } from './external-object.js';
 import * as THREE from 'three';
 import { tandemParts } from './tandem.mjs';
@@ -230,7 +232,13 @@ export function createCabinet(data) {
   function addEquipment(parent, key, items, bounds, itemPath, divisionAxis) {
     const [item] = items;
     if (!item) return;
-    if (item.type === 'libraryObject') {
+    if (item.type === 'cornerSystem') {
+      const fit = cornerSystemFit(item, bounds);
+      if (fit.error) throw new Error(fit.error);
+      const system = addGroup(parent, key, fit.model.manufacturer + ' ' + fit.model.name, { itemPath, cornerSystem: true });
+      system.userData.interiorOutline = true;
+      buildCornerSystem(THREE, system, fit);
+    } else if (item.type === 'libraryObject') {
       const error = builtInError(item, bounds);
       if (error) throw new Error(error);
       checkBuiltInMesh(item);

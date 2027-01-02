@@ -36,6 +36,7 @@ function convertObjects(objects, unit, reading) {
       case 'ballBearing': return mapFields(item, { thickness: mm, height: mm, nominalLength: mm, slideThickness: mm,
         innerFront: front => mapFields(front, { thickness:mm,height:mm,leftGap:mm,rightGap:mm,topOffset:mm,setback:mm }) });
       case 'antaro': return mapFields(item, { nominalLength: mm });
+      case 'cornerSystem': return mapFields(item, { upperShelfHeight: cm });
       default: return item;
     }
   };

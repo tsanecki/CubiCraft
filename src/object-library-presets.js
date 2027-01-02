@@ -1,4 +1,6 @@
 import { coffeeMachineModels, buildCoffeeMachine } from './coffee-machine-models.mjs';
+import { cornerSystemCatalog } from './corner-system-catalog.mjs';
+import { buildCornerPreview } from './corner-system-models.mjs';
 import { catalogFridgeModels, buildCatalogFridge } from './catalog-fridge-models.mjs';
 import { inductionHobModels, buildInductionHob } from './induction-hob-models.mjs';
 import { liebherrModels, buildLiebherr } from './liebherr-fridge-models.mjs';
@@ -139,6 +141,7 @@ function groheAngleValve(group) {
 }
 
 const builders = {
+  ...Object.fromEntries(Object.values(cornerSystemCatalog).map(model => [model.id, group => buildCornerPreview(THREE, group, model)])),
   ...Object.fromEntries(Object.entries(coffeeMachineModels).map(([id, model]) => [id, group => buildCoffeeMachine(THREE, group, model)])),
   ...Object.fromEntries(Object.entries(catalogFridgeModels).map(([id, model]) => [id, group => buildCatalogFridge(THREE, group, model)])),
   ...Object.fromEntries(Object.entries(inductionHobModels).map(([id, model]) => [id, group => buildInductionHob(THREE, group, model)])),

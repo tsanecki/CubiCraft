@@ -1,4 +1,6 @@
 import { effectiveDrawerLength } from './drawer-length.mjs';
+import { cornerSystemModel } from './corner-system-catalog.mjs';
+import { cornerSystemFit } from './corner-system.mjs';
 import { isAutomaticDrawer } from './drawer-nominal-length.mjs';
 import { setupBuiltInObjectDialog } from './built-in-object-dialog.js';
 import { displayLength, formatLength, formatSize, readLength, readLengthList, writeLengthList } from './display-units.js';
@@ -11,6 +13,11 @@ import { ballBearingRunners } from './ball-bearing-drawer.mjs';
 import { defaultShelfSideClearance } from './shelf-clearance.mjs';
 
 export function describeItem(item, bounds) {
+    if (item.type === 'cornerSystem') {
+      const model = cornerSystemModel(item.modelId);
+      const error = bounds && cornerSystemFit(item, bounds).error;
+      return (model ? model.manufacturer + ' ' + model.name : 'Nieznany system narożny') + (error ? ' · ' + error : '');
+    }
     const automatic = isAutomaticDrawer(item);
     const actual = automatic && bounds ? effectiveDrawerLength(bounds, item) : null;
     const length = () => automatic ? (actual === null ? (bounds ? 'Automatyczna (brak pasującej)' : 'Automatyczna')
@@ -156,7 +163,7 @@ export function setupEquipmentDialogs(shelfDialog, panelDialog, api) {
   }
 
   return function editEquipment(type, item, bounds, boardThickness, onSave, divisionAxis) {
-    if (type === 'libraryObject') showBuiltInObjectDialog(item, bounds, onSave);
+    if (type === 'libraryObject' || type === 'cornerSystem') showBuiltInObjectDialog(item, bounds, onSave);
     if (type === 'panel') editPanel(item, bounds, boardThickness, onSave, divisionAxis);
     if (type === 'tandem' || type === 'movento') showTandemDialog(item, bounds, describeSpace, onSave, type);
     if (type === 'ballBearing') showBallBearingDialog(item, bounds, boardThickness, describeSpace, onSave);
@@ -226,7 +233,7 @@ export function setupCabinetInterior(dialog, { readCabinet, showIssue, editEquip
     addButton.focus();
   });
   function refresh() {
-    if (!isAutomaticDrawer(items[0])) return;
+    if (!isAutomaticDrawer(items[0]) && items[0]?.type !== 'cornerSystem') return;
     const cabinet = readCabinet();
     const draft = { ...cabinet, interior: { ...cabinet.interior, items: [] } };
     renderItems(cabinetIssue(draft) ? undefined : interiorBounds(draft));

@@ -1,4 +1,6 @@
 import { builtInObjects, mapBuiltInObjects } from './built-in-object.mjs';
+import { cornerSystemModel } from './corner-system-catalog.mjs';
+import { cornerSystemRemovedPartsError } from './corner-system.mjs';
 import { automaticMachiningLabel } from './automatic-machining-label.mjs';
 import { addLengths, fixedLength, fixedSegments } from './length-units.mjs';
 import { displayLength, formatLength, formatSize, lengthUnit, readLength, syncLengthFields } from './display-units.js';
@@ -1031,6 +1033,13 @@ function initialize() {
       if (error) window.alert(error);
       return !error;
     }
+    if (selectedCabinet && node?.cornerSystem) {
+      const data = withEquipment(sceneItemData(selectedCabinet), node.itemPath, null);
+      data.hiddenParts = data.hiddenParts.filter(key => key !== node.key && !key.startsWith(node.key + '/'));
+      const error = replaceCabinet(selectedCabinet, data);
+      if (error) window.alert(error);
+      return !error;
+    }
     if (selectedCabinet && node?.interiorPanel) {
       const { key, itemPath } = node;
       const cuts = new Set(boardFittings(selectedCabinet, key).map(({ index }) => index));
@@ -1054,7 +1063,10 @@ function initialize() {
           highlightWall(selectedWall, false);
           selectedWall = null;
         }
-        applyRemovedParts(assembly, [...(assembly.removedParts ?? []), key].sort());
+        const removed = [...(assembly.removedParts ?? []), key].sort();
+        const cornerError = cornerSystemRemovedPartsError(assembly.data, removed);
+        if (cornerError) { window.alert(cornerError); return false; }
+        applyRemovedParts(assembly, removed);
         if (assembly === room) views.roomChanged();
       } else if (item) {
         rotationTool.select(null);
@@ -1573,6 +1585,8 @@ function initialize() {
         cuts = editedBoardFittings(cabinet, postKey, removed);
       }
     }
+    const cornerError = cornerSystemRemovedPartsError(data, cabinet.removedParts);
+    if (cornerError) return cornerError;
     let replacement;
     const issue = cabinetIssue(data);
     if (issue) return issue.message;
@@ -2324,6 +2338,15 @@ function initialize() {
     },
     async insert(entry) {
       if (editorsOpen() || fileActionPending) return;
+      if (cornerSystemModel(entry.id)) {
+        if (!entry.builtIn) return 'Obiekt nie jest oznaczony jako do zabudowy.';
+        if (!selectedCabinet) return 'Zaznacz szafkę narożną, aby wstawić system do jej wnętrza.';
+        const cabinet = selectedCabinet;
+        const data = sceneItemData(cabinet);
+        if (data.interior.items.length) return 'Wnętrze jest zajęte. Edytuj lub usuń istniejące wyposażenie.';
+        const item = { type: 'cornerSystem', modelId: entry.id, upperShelfHeight: 'auto' };
+        return replaceCabinet(cabinet, withEquipment(data, [], item));
+      }
       let error;
       await runFileAction(async () => {
         const model = entry.bytes ? entry : await fileActions.readLibraryObject(entry.id);

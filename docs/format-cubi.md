@@ -8,7 +8,7 @@ CubiCraft przyjmuje archiwa do 1 MiB i pliki `project.json` do 256 KiB po dekomp
 
 ## Dane projektu
 
-CubiCraft dobiera wersję zapisu od 30 do 54 w zależności od użytych funkcji. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
+CubiCraft dobiera wersję zapisu od 30 do 68 w zależności od użytych funkcji. Pole `unit` określa jednostkę długości, pozycji, współrzędnych, grubości i głębokości, także w zagnieżdżonych obróbkach oraz wyposażeniu szafek. Ustawienia programu oferują `mm` (domyślnie), `cm` i `m`.
 
 ```json
 {
@@ -222,3 +222,13 @@ CUBI 51 dodaje opcjonalne pole `opening` w ustawieniach płyty `frontBoards["fro
 ### Wersja 54
 
 Wyposażenie `tandem` może zawierać opcjonalne pole logiczne `frontWall`. Brak pola oznacza przednią ściankę skrzynki; `false` oznacza mocowanie boków do frontu na mimośrody. Automatyczne obróbki nie są zapisywane w archiwum.
+
+### Wersja 68 — systemy narożne
+
+Element `cabinet.interior.items[0]` może mieć typ `cornerSystem`:
+
+```json
+{ "type": "cornerSystem", "modelId": "trigon-2024-450-right", "upperShelfHeight": "auto" }
+```
+
+`modelId` jest stabilnym identyfikatorem wariantu i rewizji katalogu (strona otworu widziana od przodu, nie strona zawiasu). `upperShelfHeight` to `"auto"` albo długość od dna wnętrza w jednostce `unit`. Pole reguluje wyłącznie wizualizację, nie stanowi nastawy montażowej. Nie zapisuje się siatki ani współrzędnych osi: są wyliczane z modelu i aktualnego korpusu. Typ wymaga całego, niepodzielonego wnętrza bez marginesów. Starsze projekty nie wymagają migracji; CUBI 68 jest wybierane tylko przy użyciu tego typu. Zob. [Systemy narożne](corner-systems.md).
