@@ -45,6 +45,7 @@ import { frontCamOperations } from './cam-machining.mjs';
 import { collectRunnerDrawers, mergeRunnerOperations, supportRunnerStockOperations, runnerBoardDimensions } from './runner-machining.mjs';
 import { setupEquipmentDialogs } from './cabinet-interior-dialog.js';
 import { acceptsMaterial, assignMaterial, assignments, restoreMaterials } from './material-assignments.js';
+import { cabinetMaterialsWithoutBoards } from './cabinet-library-data.mjs';
 import { bindMaterialDrop, endMaterialDrag } from './material-drop.mjs';
 import { libraryRecord } from './view-library.js';
 import { objectTreeKey, setupObjectTree } from './object-tree.js';
@@ -711,6 +712,20 @@ function initialize() {
     add(canCopy(), 'Kopiuj', copySelection, 'Ctrl+C');
     add(canPaste(), 'Wklej…', pasteSelection, 'Ctrl+V');
     add(canCopy(), 'Duplikuj…', duplicateSelection, 'Ctrl+D');
+    add(!multiple && movableRoot && movable?.data.type === 'cabinet', 'Wstaw do biblioteki…', () => {
+      // Capture the same parametric data and mesh assets as project save/copy.
+      const source = structuredClone({ ...sceneItemData(movable), ...assignments(movable.group),
+        ...removedPartsData(movable), ...(movable.fittedCuts?.length && { fittedCuts: movable.fittedCuts }) });
+      const withoutBoards = cabinetMaterialsWithoutBoards(movable.group);
+      addLibraryEntry.saveCabinet(movable.group.name, (name, keepBoards) => {
+        const record = { ...source, displayName: name };
+        if (!keepBoards) {
+          delete record.materials;
+          if (Object.keys(withoutBoards).length) record.materials = withoutBoards;
+        }
+        return record;
+      });
+    });
     add(selectedWall, 'Dodaj otwór…', () => addOpening('opening'));
     add(selectedWall, 'Dodaj drzwi…', () => addOpening('door'));
     add(selectedWall, 'Dodaj okno…', () => addOpening('window'));
@@ -2338,6 +2353,13 @@ function initialize() {
     },
     async insert(entry) {
       if (editorsOpen() || fileActionPending) return;
+      if (entry.kind === 'cabinetLibrary') {
+        let record;
+        await runFileAction(async () => { record = await fileActions.readCabinetLibrary(entry.id); })();
+        if (!record || record.type !== 'cabinet') return 'Nie można odczytać szafki z biblioteki.';
+        previewObjects([record], 'Wstaw szafkę z biblioteki');
+        return '';
+      }
       if (cornerSystemModel(entry.id)) {
         if (!entry.builtIn) return 'Obiekt nie jest oznaczony jako do zabudowy.';
         if (!selectedCabinet) return 'Zaznacz szafkę narożną, aby wstawić system do jej wnętrza.';

@@ -4,6 +4,7 @@ import { validLibraryEntry, validObjectMetadata, defaultObjectMetadata } from '.
 import { groupObjectLibrary, objectSubcategory, objectPath, populateObjectSubcategories } from './object-library-tree.mjs';
 import { defaultLibraryObjects } from './object-library-presets.js';
 import { setupObjectThumbnails } from './object-thumbnail.js';
+import { setupCabinetLibrary } from './cabinet-library.js';
 
 export function setupObjectLibrary(workspace, api, { add, insert }) {
   const panel = document.createElement('aside');
@@ -30,6 +31,10 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
   const toggle = find('.material-library-toggle'), heading = find('h2'), vertical = find('.material-library-vertical');
   const content = find('#objectLibraryContent'), search = find('input[type=search]');
   const list = find('.material-list'), status = find('[role=status]'), addButton = find('[data-add-object]');
+  const cabinetLibrary = setupCabinetLibrary(api, { insert, status, refresh(clearSearch = false) {
+    if (clearSearch) { search.value = ''; collapsedResults.clear(); cabinetLibrary.resetSearch(); }
+    render();
+  } });
   const expanded = new Set(), collapsedResults = new Set();
   const local = new Map(), overrides = new Map();
   const editor = document.createElement('dialog');
@@ -172,8 +177,9 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
         observer.observe(preview);
       }
     }
+    const hasCabinets = cabinetLibrary.render(list, query);
     for (const group of groups) appendGroup(group, list, 0);
-    if (!groups.length) {
+    if (!groups.length && !hasCabinets) {
       const empty = document.createElement('p');
       empty.className = 'material-list-empty';
       empty.textContent = 'Nie znaleziono obiektów.';
@@ -209,18 +215,18 @@ export function setupObjectLibrary(workspace, api, { add, insert }) {
     else observer.disconnect();
   };
   addButton.onclick = () => add();
-  search.addEventListener('input', () => { collapsedResults.clear(); render(); });
+  search.addEventListener('input', () => { collapsedResults.clear(); cabinetLibrary.resetSearch(); render(); });
   document.addEventListener('cubi-length-unit', render);
   api.onMenu('menu:object-library', visible => {
     panel.hidden = !visible;
     if (visible && open) { render(); load(); }
     else observer.disconnect();
   });
-  return entry => {
+  return Object.assign(entry => {
     local.set(entry.id, entry);
     search.value = '';
     collapsedResults.clear();
     revealEntry({ ...entry, ...defaultObjectMetadata(entry.id, entry.name) });
     render();
-  };
+  }, { saveCabinet: cabinetLibrary.save });
 }
