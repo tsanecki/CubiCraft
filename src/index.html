@@ -402,8 +402,8 @@
           </form>
           <button id="editLightButton" type="button" class="outline-button full">Edytuj światło</button>
         </div>
-        <section id="edgeBandingPanel" class="hidden edge-banding-panel" aria-label="Oklejanie krawędzi">
-          <div class="section-label">OKLEJANIE KRAWĘDZI</div>
+        <details id="edgeBandingPanel" class="hidden edge-banding-panel" aria-label="Oklejanie krawędzi" open>
+          <summary class="section-label">OKLEJANIE KRAWĘDZI</summary>
           <label>Płyta <select aria-label="Wybierz płytę"></select></label>
           <div class="edge-banding-flags">
             <label><input type="checkbox"><span data-edge-label>Lewo</span></label>
@@ -412,7 +412,7 @@
             <label><input type="checkbox"><span data-edge-label>Tył</span></label>
           </div>
           <p class="panel-note">Zaznacz oklejone krawędzie wybranej płyty. Kierunki są lokalne względem płyty.</p>
-        </section>
+        </details>
         <section id="dimensionInspector" class="hidden" aria-label="Wybrany wymiar">
           <dl class="dimension-card">
             <dt>Pomiar automatyczny</dt><dd data-dimension-value></dd>

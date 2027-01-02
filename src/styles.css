@@ -122,6 +122,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .dimension-tool-options[hidden], .select-tool-options[hidden] { display: none; }
 #rotateHint, #moveHint, #selectPartHint { color: #b8dbff; }
 .edge-banding-panel { margin-top: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #1c2940; }
+.edge-banding-panel > summary { display: list-item; cursor: pointer; margin: 0; }
+.edge-banding-panel > summary::marker { color: var(--muted); }
+.edge-banding-panel > summary:hover { color: #b8dbff; }
+.edge-banding-panel > summary:focus-visible { outline: 2px solid #80baff; outline-offset: 3px; }
 .edge-banding-panel > label { display: grid; gap: 5px; margin-top: 12px; font-size: 12px; }
 .edge-banding-panel select { width: 100%; min-width: 0; padding: 7px; color: inherit; background: #111827; border: 1px solid #3a4b64; border-radius: 5px; }
 .edge-banding-flags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; font-size: 12px; }
