@@ -1,6 +1,6 @@
 import { formatSize } from './display-units.js';
 import { cabinetPathKey, cabinetPathLabel, validCabinetName, validCategoryName,
-  cabinetDescriptionLimit, validCabinetDescription } from './cabinet-library-data.mjs';
+  cabinetDescriptionLimit, validCabinetDescription, cabinetCategoryRemovalError } from './cabinet-library-data.mjs';
 import { setupCabinetThumbnails } from './cabinet-library-thumbnail.js';
 
 // A separate parametric branch in the same object-library tree. Existing mesh
@@ -23,9 +23,11 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
       <fieldset data-picker class="cabinet-path-picker">
         <legend data-path-title>Podkategoria</legend>
         <nav data-breadcrumb class="cabinet-path-breadcrumb" aria-label="Ścieżka kategorii"></nav>
-        <p data-current-folder class="cabinet-path-current" aria-live="polite"></p>
+        <div class="cabinet-path-current-row">
+          <p data-current-folder class="cabinet-path-current" aria-live="polite"></p>
+          <button type="button" class="material-icon cabinet-path-add" data-new-folder title="Dodaj podkategorię w tym folderze" aria-label="Dodaj podkategorię w tym folderze"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
         <div data-folders class="cabinet-path-folders" role="group" aria-label="Podkategorie bieżącego folderu"></div>
-        <button type="button" class="outline-button" data-new-folder>+ Nowa podkategoria w tym folderze</button>
         <div data-folder-editor class="cabinet-folder-editor" hidden>
           <label>Nowa podkategoria<input name="folderName" maxlength="80" placeholder="Nazwa podkategorii"></label>
           <div class="cabinet-folder-actions">
@@ -70,7 +72,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
     const b=document.createElement('button');b.type='button';b.className='outline-button';b.textContent=label;b.onclick=run;return b;
   }
   const categoryMenu=document.createElement('div');
-  categoryMenu.className='object-context-menu';
+  categoryMenu.className='object-context-menu cabinet-category-menu';
   categoryMenu.hidden=true;
   categoryMenu.setAttribute('role','menu');
   document.body.append(categoryMenu);
@@ -84,21 +86,41 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
   }
   function showCategoryMenu(title,path,x,y) {
     closeCategoryMenu();
-    if(busy||saving||path.length>=32||document.querySelector('dialog[open]')) return;
+    if(busy||saving||document.querySelector('dialog[open]')) return;
     menuAnchor=title;title.setAttribute('aria-expanded','true');
     categoryMenu.setAttribute('aria-label',cabinetPathLabel(path));
     const add=button('Dodaj podkategorię…',()=>{
       closeCategoryMenu(true);open('category',null,null,path);
     });
     add.setAttribute('role','menuitem');add.tabIndex=-1;
-    categoryMenu.append(add);categoryMenu.hidden=false;
+    if(path.length<32) categoryMenu.append(add);
+    if(path.length) {
+      const remove=button('Usuń podkategorię…',()=>{
+        closeCategoryMenu(true);open('deleteCategory',{path},null);
+      });
+      remove.setAttribute('role','menuitem');remove.tabIndex=-1;
+      const reason=cabinetCategoryRemovalError(index,path);
+      remove.disabled=Boolean(reason);remove.title=reason||'Usuń pustą podkategorię';
+      categoryMenu.append(remove);
+    }
+    categoryMenu.hidden=false;
     categoryMenu.style.left=`${Math.max(4,Math.min(x,window.innerWidth-categoryMenu.offsetWidth-4))}px`;
     categoryMenu.style.top=`${Math.max(4,Math.min(y,window.innerHeight-categoryMenu.offsetHeight-4))}px`;
-    add.focus({preventScroll:true});
+    const first=categoryMenu.querySelector('button:not(:disabled)');
+    if(first) first.focus({preventScroll:true});else {categoryMenu.tabIndex=-1;categoryMenu.focus({preventScroll:true});}
   }
   categoryMenu.addEventListener('keydown',event=>{
-    if(event.key!=='Escape') return;
-    event.preventDefault();event.stopPropagation();closeCategoryMenu(true);
+    if(event.key==='Escape') {
+      event.preventDefault();event.stopPropagation();closeCategoryMenu(true);return;
+    }
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();event.stopPropagation();
+    const items=[...categoryMenu.querySelectorAll('button:not(:disabled)')];
+    if(!items.length) return;
+    const i=items.indexOf(document.activeElement);
+    const next=event.key==='Home'?0:event.key==='End'?items.length-1:
+      event.key==='ArrowDown'?(i+1)%items.length:(i+items.length-1)%items.length;
+    items[next].focus({preventScroll:true});
   });
   categoryMenu.addEventListener('focusout',event=>{
     if(!categoryMenu.contains(event.relatedTarget)) closeCategoryMenu();
@@ -112,10 +134,9 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
   window.addEventListener('resize',()=>closeCategoryMenu());
   window.addEventListener('blur',()=>closeCategoryMenu());
   function bindCategoryMenu(title,path) {
-    if(path.length>=32) return;
     title.setAttribute('aria-haspopup','menu');
     title.setAttribute('aria-expanded','false');
-    title.title='Kliknij prawym przyciskiem, aby dodać podkategorię';
+    title.title='Kliknij prawym przyciskiem, aby zarządzać podkategoriami';
     title.addEventListener('contextmenu',event=>{
       event.preventDefault();event.stopPropagation();
       showCategoryMenu(title,path,event.clientX,event.clientY);
@@ -128,12 +149,12 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
     });
   }
   function updateControls() {
-    const mode=action?.mode, locked=saving||!mode;
-    field('name').disabled=locked||mode==='delete';
-    field('description').disabled=locked||mode==='category'||mode==='delete';
+    const mode=action?.mode, locked=saving||!mode, deleting=mode==='delete'||mode==='deleteCategory';
+    field('name').disabled=locked||deleting;
+    field('description').disabled=locked||mode==='category'||deleting;
     field('keep').disabled=locked||mode!=='save';
-    picker.disabled=locked||mode==='delete';
-    submit.disabled=locked||(mode!=='delete'&&((mode!=='category'&&!selectedPath.length)||!folderEditor.hidden));
+    picker.disabled=locked||deleting;
+    submit.disabled=locked||(!deleting&&((mode!=='category'&&!selectedPath.length)||!folderEditor.hidden));
     cancel.disabled=saving;
   }
   function setSaving(value) {
@@ -194,8 +215,8 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
   });
   async function open(mode, entry, makeRecord, parent=[]) {
     if(busy||saving||document.querySelector('dialog[open]')) return;
-    const token=++openToken, category=mode==='category', deleting=mode==='delete';
-    dialog.querySelector('h2').textContent=category?'Dodaj podkategorię szafek':mode==='edit'?'Edytuj szafkę w bibliotece':deleting?'Usuń szafkę z biblioteki':'Wstaw szafkę do biblioteki';
+    const token=++openToken, category=mode==='category', deletingCategory=mode==='deleteCategory', deleting=mode==='delete'||deletingCategory;
+    dialog.querySelector('h2').textContent=category?'Dodaj podkategorię szafek':mode==='edit'?'Edytuj szafkę w bibliotece':deletingCategory?'Usuń podkategorię':deleting?'Usuń szafkę z biblioteki':'Wstaw szafkę do biblioteki';
     field('name').value=entry?.name??'';field('name').maxLength=category?80:255;
     field('description').value=entry?.description??'';
     find('[data-name-label]').hidden=deleting;
@@ -204,7 +225,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
     picker.hidden=deleting;
     find('[data-keep]').hidden=mode!=='save';field('keep').checked=true;
     find('[data-delete-confirm]').hidden=!deleting;
-    find('[data-delete-confirm]').textContent=deleting?`Usunąć „${entry.name}” z folderu ${cabinetPathLabel(entry.path)}? Zapisany wzorzec i miniatura zostaną usunięte. Szafki już wstawione do projektów pozostaną bez zmian.`:'';
+    find('[data-delete-confirm]').textContent=deletingCategory?`Usunąć folder ${cabinetPathLabel(entry.path)} wraz ze wszystkimi pustymi folderami podrzędnymi?`:deleting?`Usunąć „${entry.name}” z folderu ${cabinetPathLabel(entry.path)}? Zapisany wzorzec i miniatura zostaną usunięte. Szafki już wstawione do projektów pozostaną bez zmian.`:'';
     submit.textContent=deleting?'Usuń':'Zapisz';submit.classList.toggle('cabinet-delete-confirm',deleting);
     breadcrumb.replaceChildren();folders.replaceChildren();find('[data-current-folder]').textContent='';
     folderEditor.hidden=true;newFolder.hidden=true;error.hidden=true;action=null;updateControls();
@@ -214,7 +235,8 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
       if(!dialog.open||token!==openToken) return;
       action={mode,entry,makeRecord};
       if(!deleting) {
-        const desired=category?parent:entry?.path??['Kuchnia'];
+        const defaultPath=data.categories.find(p=>p.length===1&&p[0]==='Kuchnia')??data.categories.find(p=>p.length===1)??[];
+        const desired=category?parent:entry?.path??defaultPath;
         selectedPath=!desired.length||data.categories.some(p=>cabinetPathKey(p)===cabinetPathKey(desired))?[...desired]:[];
         renderPicker();
       }
@@ -230,12 +252,20 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
     if(!action||saving||!dialog.open||!folderEditor.hidden) return;
     const {mode,entry,makeRecord}=action;
     const name=field('name').value.trim(),description=field('description').value.trim(),path=[...selectedPath];
-    if(mode!=='delete'&&!(mode==='category'?validCategoryName(name):validCabinetName(name))) {showError('Nieprawidłowa nazwa.');return;}
-    if(mode!=='delete'&&mode!=='category'&&(!path.length||!validCabinetDescription(description))) {showError('Wybierz podkategorię i podaj prawidłowy opis.');return;}
+    const deleting=mode==='delete'||mode==='deleteCategory';
+    if(!deleting&&!(mode==='category'?validCategoryName(name):validCabinetName(name))) {showError('Nieprawidłowa nazwa.');return;}
+    if(!deleting&&mode!=='category'&&(!path.length||!validCabinetDescription(description))) {showError('Wybierz podkategorię i podaj prawidłowy opis.');return;}
     error.hidden=true;setSaving(true);
     try {
       let message='Zapisano w bibliotece szafek.';
-      if(mode==='delete') {
+      if(mode==='deleteCategory') {
+        const categories=await api.removeCabinetLibraryCategory(entry.path);
+        if(!Array.isArray(categories)) throw new Error('Nie usunięto podkategorii.');
+        index.categories=categories;
+        for(const key of expanded) if(key!==cabinetPathKey([])&&!categories.some(p=>cabinetPathKey(p)===key)) expanded.delete(key);
+        reveal(entry.path.slice(0,-1));
+        message='Usunięto podkategorię.';
+      } else if(mode==='delete') {
         const removed=await api.removeCabinetLibrary(entry.id);
         if(removed?.id!==entry.id) throw new Error('Nie usunięto szafki.');
         index.entries=index.entries.filter(e=>e.id!==entry.id);thumbnails.forget(entry.id);

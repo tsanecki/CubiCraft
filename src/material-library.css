@@ -109,7 +109,10 @@
 .cabinet-path-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .cabinet-path-breadcrumb button { max-width: 100%; overflow-wrap: anywhere; padding: 4px 7px; font-size: 11px; }
 .cabinet-path-breadcrumb button[aria-current] { opacity: 1; color: #cfdaea; border-color: #506581; }
-.cabinet-path-current { margin: 0; font-size: 12px; color: #cfdaea; overflow-wrap: anywhere; }
+.cabinet-path-current-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cabinet-path-current { flex: 1; min-width: 0; margin: 0; font-size: 12px; color: #cfdaea; overflow-wrap: anywhere; }
+.cabinet-path-add { border-color: #3a4b64; }
+.cabinet-category-menu button:disabled { opacity: .5; cursor: default; background: transparent; }
 .cabinet-path-folders { display: grid; gap: 4px; max-height: 148px; overflow-y: auto; padding: 2px; }
 .cabinet-folder-choice { display: flex; align-items: center; justify-content: space-between; text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .cabinet-folder-choice::after { content: '\203A'; margin-left: 8px; color: var(--muted); }

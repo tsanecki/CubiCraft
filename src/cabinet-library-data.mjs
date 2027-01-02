@@ -29,6 +29,20 @@ export function addCabinetCategory(paths, parent, name) {
   }
   return [...paths, path];
 }
+// A folder may be removed only if its entire subtree contains no cabinets.
+export function cabinetCategoryRemovalError(index, path) {
+  if (!validCabinetPath(path) || !path.length || !pathExists(index.categories,path))
+    return 'Nieprawidłowa lub nieistniejąca podkategoria szafek.';
+  if (index.entries.some(entry => cabinetPathKey(entry.path.slice(0,path.length)) === cabinetPathKey(path)))
+    return 'Nie można usunąć podkategorii zawierającej szafki, również w folderach podrzędnych.';
+  return '';
+}
+export function removeCabinetCategory(index, path) {
+  const error=cabinetCategoryRemovalError(index,path);
+  if(error) throw new Error(error);
+  const key=cabinetPathKey(path);
+  return index.categories.filter(p=>cabinetPathKey(p.slice(0,path.length))!==key);
+}
 export function validCabinetLibraryEntry(entry, paths) {
   return !!entry && typeof entry.id === 'string' && cabinetLibraryId.test(entry.id)
     && validCabinetName(entry.name) && entry.path?.length > 0 && pathExists(paths, entry.path)

@@ -180,6 +180,7 @@ const objectRoot = () => path.join(app.getPath('userData'), 'object-library');
 const cabinetLibrary = require('./cabinet-library-store.cjs');
 handleProjectCommand('cabinet-library:list', () => cabinetLibrary.list(objectRoot()));
 handleProjectCommand('cabinet-library:category', (_window, _session, parent, name) => cabinetLibrary.addCategory(objectRoot(), parent, name));
+handleProjectCommand('cabinet-library:remove-category', (_window, _session, path) => cabinetLibrary.removeCategory(objectRoot(), path));
 handleProjectCommand('cabinet-library:save', (_window, _session, metadata, record) => cabinetLibrary.save(objectRoot(), metadata, record));
 handleProjectCommand('cabinet-library:edit', (_window, _session, id, metadata) => cabinetLibrary.edit(objectRoot(), id, metadata));
 handleProjectCommand('cabinet-library:read', (_window, _session, id) => cabinetLibrary.read(objectRoot(), id));

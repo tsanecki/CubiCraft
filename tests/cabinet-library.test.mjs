@@ -123,3 +123,42 @@ test('cabinet PNG cache persists and is removed with the archive; deleted IDs ca
   assert.equal((await reopened.read(root,second.id)).dimensions.width,60);
   assert.equal(source.position.x,120);
 });
+
+
+test('only empty category subtrees can be removed; changes persist and the root is protected',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'cubi-cabinet-category-delete-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const store=createCabinetLibraryStore(codec);
+  await store.addCategory(root,['Kuchnia'],'Dolne');
+  await store.addCategory(root,['Kuchnia','Dolne'],'Narożne');
+  await store.addCategory(root,['Salon'],'Puste');
+  const entry=await store.save(root,{name:'Szafka',path:['Kuchnia','Dolne','Narożne']},source);
+  await assert.rejects(store.removeCategory(root,['Kuchnia','Dolne','Narożne']),/zawierającej szafki/);
+  await assert.rejects(store.removeCategory(root,['Kuchnia']),/zawierającej szafki/);
+  await assert.rejects(store.removeCategory(root,[]),/podkategoria/);
+  await assert.rejects(store.removeCategory(root,['missing']),/podkategoria/);
+  await assert.rejects(store.removeCategory(root,['../secret']),/podkategoria/);
+  await store.removeCategory(root,['Salon']);
+  const reopened=createCabinetLibraryStore(codec);
+  assert.ok(!(await reopened.list(root)).categories.some(p=>p[0]==='Salon'));
+  assert.equal((await reopened.read(root,entry.id)).displayName,'Szafka');
+  await reopened.remove(root,entry.id);
+  await reopened.removeCategory(root,['Kuchnia']);
+  assert.ok(!(await reopened.list(root)).categories.some(p=>p[0]==='Kuchnia'));
+  await reopened.addCategory(root,[],'Kuchnia');
+  assert.ok((await reopened.list(root)).categories.some(p=>p.join('/')==='Kuchnia'));
+});
+
+test('category deletion and cabinet writes are serialized against the same index',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'cubi-cabinet-category-race-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const store=createCabinetLibraryStore(codec);
+  await store.addCategory(root,['Kuchnia'],'A');
+  const saving=store.save(root,{name:'Szafka',path:['Kuchnia','A']},source);
+  const deleting=assert.rejects(store.removeCategory(root,['Kuchnia','A']),/zawierającej szafki/);
+  const entry=await saving;await deleting;
+  assert.equal((await store.read(root,entry.id)).displayName,'Szafka');
+  await store.addCategory(root,['Kuchnia'],'B');
+  const removing=store.removeCategory(root,['Kuchnia','B']);
+  const rejectedSave=assert.rejects(store.save(root,{name:'Nie zapisz',path:['Kuchnia','B']},source),/podkategorię/);
+  await removing;await rejectedSave;
+  assert.equal((await store.list(root)).entries.length,1);
+});

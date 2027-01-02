@@ -39,7 +39,6 @@ function createCabinetLibraryStore(projects) {
     if (index?.version !== 1 || !Array.isArray(index.categories) || !Array.isArray(index.entries)
       || !index.categories.every(p => validCabinetPath(p) && p.length && (p.length === 1 || pathExists(index.categories,p.slice(0,-1))))
       || new Set(index.categories.map(cabinetPathKey)).size !== index.categories.length
-      || !defaultCabinetCategories.every(p => pathExists(index.categories,p))
       || !index.entries.every(e => validCabinetLibraryEntry(e,index.categories))
       || new Set(index.entries.map(e => e.id)).size !== index.entries.length) throw new Error('Nieprawidłowy indeks biblioteki szafek.');
     return { categories:index.categories, entries:index.entries };
@@ -73,6 +72,15 @@ function createCabinetLibraryStore(projects) {
       const index=await list(root);
       const {addCabinetCategory}=await schema;
       index.categories=addCabinetCategory(index.categories,parent,typeof name==='string'?name.trim():name);
+      await writeIndex(root,index);
+      return index.categories;
+    });
+  }
+  function removeCategory(root,path) {
+    return serial(root,async()=>{
+      const index=await list(root);
+      const {removeCabinetCategory}=await schema;
+      index.categories=removeCabinetCategory(index,path);
       await writeIndex(root,index);
       return index.categories;
     });
@@ -162,7 +170,7 @@ function createCabinetLibraryStore(projects) {
     if(records.length!==1||records[0].type!=='cabinet') throw new Error('Nieprawidłowy plik szafki.');
     return cabinetLibraryRecord(records[0],entry.name);
   }
-  return {list,addCategory,save,edit,read,remove,readThumbnail,saveThumbnail};
+  return {list,addCategory,removeCategory,save,edit,read,remove,readThumbnail,saveThumbnail};
 }
 // Lazy loading also allows testing the index against an isolated codec.
 const store=createCabinetLibraryStore({

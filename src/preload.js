@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('cubicraft', {
   openExternalObject: () => ipcRenderer.invoke('object:open'),
   listCabinetLibrary: () => ipcRenderer.invoke('cabinet-library:list'),
   addCabinetLibraryCategory: (parent, name) => ipcRenderer.invoke('cabinet-library:category', parent, name),
+  removeCabinetLibraryCategory: path => ipcRenderer.invoke('cabinet-library:remove-category', path),
   saveCabinetLibrary: (metadata, record) => ipcRenderer.invoke('cabinet-library:save', metadata, record),
   editCabinetLibrary: (id, metadata) => ipcRenderer.invoke('cabinet-library:edit', id, metadata),
   readCabinetLibrary: id => ipcRenderer.invoke('cabinet-library:read', id),
