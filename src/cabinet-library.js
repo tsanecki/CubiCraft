@@ -69,6 +69,64 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
   function button(label,run) {
     const b=document.createElement('button');b.type='button';b.className='outline-button';b.textContent=label;b.onclick=run;return b;
   }
+  const categoryMenu=document.createElement('div');
+  categoryMenu.className='object-context-menu';
+  categoryMenu.hidden=true;
+  categoryMenu.setAttribute('role','menu');
+  document.body.append(categoryMenu);
+  let menuAnchor=null;
+  function closeCategoryMenu(restoreFocus=false) {
+    if(!menuAnchor) return;
+    const source=menuAnchor;menuAnchor=null;
+    source.setAttribute('aria-expanded','false');
+    categoryMenu.hidden=true;categoryMenu.replaceChildren();
+    if(restoreFocus&&source.isConnected) source.focus({preventScroll:true});
+  }
+  function showCategoryMenu(title,path,x,y) {
+    closeCategoryMenu();
+    if(busy||saving||path.length>=32||document.querySelector('dialog[open]')) return;
+    menuAnchor=title;title.setAttribute('aria-expanded','true');
+    categoryMenu.setAttribute('aria-label',cabinetPathLabel(path));
+    const add=button('Dodaj podkategorię…',()=>{
+      closeCategoryMenu(true);open('category',null,null,path);
+    });
+    add.setAttribute('role','menuitem');add.tabIndex=-1;
+    categoryMenu.append(add);categoryMenu.hidden=false;
+    categoryMenu.style.left=`${Math.max(4,Math.min(x,window.innerWidth-categoryMenu.offsetWidth-4))}px`;
+    categoryMenu.style.top=`${Math.max(4,Math.min(y,window.innerHeight-categoryMenu.offsetHeight-4))}px`;
+    add.focus({preventScroll:true});
+  }
+  categoryMenu.addEventListener('keydown',event=>{
+    if(event.key!=='Escape') return;
+    event.preventDefault();event.stopPropagation();closeCategoryMenu(true);
+  });
+  categoryMenu.addEventListener('focusout',event=>{
+    if(!categoryMenu.contains(event.relatedTarget)) closeCategoryMenu();
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(!categoryMenu.contains(event.target)) closeCategoryMenu();
+  },true);
+  window.addEventListener('scroll',event=>{
+    if(event.target!==categoryMenu) closeCategoryMenu();
+  },true);
+  window.addEventListener('resize',()=>closeCategoryMenu());
+  window.addEventListener('blur',()=>closeCategoryMenu());
+  function bindCategoryMenu(title,path) {
+    if(path.length>=32) return;
+    title.setAttribute('aria-haspopup','menu');
+    title.setAttribute('aria-expanded','false');
+    title.title='Kliknij prawym przyciskiem, aby dodać podkategorię';
+    title.addEventListener('contextmenu',event=>{
+      event.preventDefault();event.stopPropagation();
+      showCategoryMenu(title,path,event.clientX,event.clientY);
+    });
+    title.addEventListener('keydown',event=>{
+      if(event.key!=='ContextMenu'&&!(event.key==='F10'&&event.shiftKey)) return;
+      event.preventDefault();event.stopPropagation();
+      const {left,bottom}=title.getBoundingClientRect();
+      showCategoryMenu(title,path,left,bottom);
+    });
+  }
   function updateControls() {
     const mode=action?.mode, locked=saving||!mode;
     field('name').disabled=locked||mode==='delete';
@@ -218,6 +276,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
     },{root:list,rootMargin:'100px'});
   }
   function render(list,query) {
+    closeCategoryMenu();
     observePreviews(list);
     if(!index) {
       // Do not retry endlessly on a corrupt or unavailable index.
@@ -242,7 +301,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
         if(words.length?!node.open:node.open) set.add(key);else set.delete(key);
       });
       const title=document.createElement('summary');title.className='material-group-title';title.textContent=path.at(-1)??'Szafki';node.append(title);
-      if(!words.length) node.append(button('+ Dodaj podkategorię…',()=>open('category',null,null,path)));
+      bindCategoryMenu(title,path);
       for(const child of children(path).filter(included)) branch(node,child);
       for(const entry of entries.filter(e=>cabinetPathKey(e.path)===key).sort((a,b)=>a.name.localeCompare(b.name,'pl',{numeric:true}))) {
         const row=document.createElement('div');row.className='object-library-row cabinet-library-row';
