@@ -30,7 +30,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
           <label>Nowa podkategoria<input name="folderName" maxlength="80" placeholder="Nazwa podkategorii"></label>
           <div class="cabinet-folder-actions">
             <button type="button" class="outline-button" data-folder-cancel>Anuluj</button>
-            <button type="button" data-folder-create>Utwórz i wybierz</button>
+            <button type="button" class="primary-button" data-folder-create>Utwórz i wybierz</button>
           </div>
         </div>
       </fieldset>
@@ -38,7 +38,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
       <p data-delete-confirm hidden></p>
       <p data-error class="form-error" role="alert" hidden></p>
       <div class="modal-actions"><button type="button" class="outline-button" data-cancel>Anuluj</button>
-      <button type="submit">Zapisz</button></div>
+      <button type="submit" class="primary-button">Zapisz</button></div>
     </form>`;
   document.body.append(dialog);
   const form=dialog.querySelector('form'), field=name=>form.elements.namedItem(name);
@@ -245,7 +245,7 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
       if(!words.length) node.append(button('+ Dodaj podkategorię…',()=>open('category',null,null,path)));
       for(const child of children(path).filter(included)) branch(node,child);
       for(const entry of entries.filter(e=>cabinetPathKey(e.path)===key).sort((a,b)=>a.name.localeCompare(b.name,'pl',{numeric:true}))) {
-        const row=document.createElement('div');row.className='object-library-row';
+        const row=document.createElement('div');row.className='object-library-row cabinet-library-row';
         const preview=document.createElement('span');preview.className='material-thumbnail cabinet-library-preview';
         const placeholder=document.createElement('span');placeholder.setAttribute('aria-hidden','true');
         placeholder.innerHTML='<svg viewBox="0 0 64 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5h40v37H12z M32 5v37 M27 21v8 M37 21v8 M15 42v4 M49 42v4"/></svg>';
@@ -264,8 +264,12 @@ export function setupCabinetLibrary(api, { refresh, insert, status }) {
           try {status.textContent=await insert({...entry,kind:'cabinetLibrary'})??'';}catch(reason){status.textContent=reason.message;}
           finally {busy=add.disabled=false;}
         });
-        const edit=button('Edytuj…',()=>open('edit',entry)),remove=button('Usuń…',()=>open('delete',entry));
-        edit.setAttribute('aria-label','Edytuj '+entry.name);remove.setAttribute('aria-label','Usuń '+entry.name+' z biblioteki');
+        const edit=button('',()=>open('edit',entry)),remove=button('',()=>open('delete',entry));
+        edit.className='material-icon';remove.className='material-icon cabinet-library-remove';
+        edit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/></svg>';
+        remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>';
+        edit.title='Edytuj '+entry.name;remove.title='Usuń '+entry.name+' z biblioteki';
+        edit.setAttribute('aria-label',edit.title);remove.setAttribute('aria-label',remove.title);
         actions.append(add,edit,remove);row.append(preview,desc,actions);node.append(row);observer.observe(preview);
       }
       parent.append(node);

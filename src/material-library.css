@@ -120,3 +120,11 @@
 .cabinet-library-description { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cabinet-delete-confirm { background: #8e3439; border-color: #b95d63; color: #fff; }
 .cabinet-delete-confirm:hover { background: #a74248; }
+
+/* Keep the three cabinet actions together even in the narrowest dock. */
+.cabinet-library-row { grid-template-columns: 58px minmax(0, 1fr); row-gap: 4px; }
+.cabinet-library-row .object-library-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.cabinet-library-row .material-icon { padding: 4px; width: 28px; height: 28px; }
+.cabinet-library-row .cabinet-library-remove:hover { color: #ffb9ad; background: #522b35; }
+.cabinet-library-editor .cabinet-delete-confirm:not(:disabled) { background: #8e3439; color: #fff; }
+.cabinet-library-editor .cabinet-delete-confirm:not(:disabled):hover { background: #a74248; }
