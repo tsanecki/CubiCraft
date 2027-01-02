@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { defaultCabinet,withEquipment,cabinetIssue,validateProject,zeroInteriorMargins } from '../src/project-data.mjs';
 import { encodeProjectLengths,decodeProjectLengths } from '../src/project-units.mjs';
 
-const innerFront={thickness:18,height:100,leftGap:2,rightGap:3,topOffset:-20,setback:5};
+// TANDEM 18 mm sides require the front to reach the upper cam's mounting margin.
+// A -20 mm offset misses that limit by 0.25 mm; -19 mm covers it.
+const innerFront={thickness:18,height:100,leftGap:2,rightGap:3,topOffset:-19,setback:5};
 const boxes=[
   {type:'ballBearing',mechanism:'standard',slideThickness:12.7,thickness:18,height:120,nominalLength:'auto',frontWall:false,innerFront},
   {type:'tandem',thickness:18,height:120,nominalLength:'auto',frontWall:false,innerFront},

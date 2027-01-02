@@ -1,7 +1,10 @@
 import { cornerSystemFit } from './corner-system.mjs';
+import { buildMagicCorner } from './magic-corner-models.mjs';
+import { magicCornerPreviewFit } from './magic-corner-preview.mjs';
 
 // Visual only: no CAD surfaces, no drill coordinates, no motion model.
 export function buildCornerSystem(THREE,group,fit) {
+  if(fit.model.magicCorner)return buildMagicCorner(THREE,group,fit);
   const {model,polygon,axisX,axisZ,bottom,upper,body}=fit;
   const floor=new THREE.MeshStandardMaterial({color:model.family==='Trigon'?0x494d50:0xe9e9e5,roughness:.7});
   const metal=new THREE.MeshStandardMaterial({color:0x92999e,metalness:.65,roughness:.35});
@@ -28,6 +31,7 @@ export function buildCornerSystem(THREE,group,fit) {
 // Standalone library thumbnails are schematic reference cabinets, not scaled
 // models extracted from a real product. Cabinet insertion builds at actual pose.
 export function cornerPreviewFit(model) {
+  if(model.magicCorner)return magicCornerPreviewFit(model);
   const right=model.side==='right';
   const referenceWidth=Math.max(model.minWidth,(model.minOuterWidth??model.referenceOuterWidth)-38);
   const left=-referenceWidth/20, r=-left;

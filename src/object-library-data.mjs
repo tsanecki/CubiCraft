@@ -12,7 +12,8 @@ import { minExternalObjectSize, scenePositionLimit, validObjectDisplayName } fro
 export const objectCategories = Object.freeze({
   sinks: 'Zlewy', basins: 'Umywalki', largeAppliances: 'Duże AGD',
   smallAppliances: 'Małe AGD', plumbing: 'Hydraulika',
-  toilets: 'Toalety WC', inductionHobs: 'Płyty indukcyjne'
+  toilets: 'Toalety WC', inductionHobs: 'Płyty indukcyjne',
+  cornerSystems: 'Systemy narożne'
 });
 
 export const objectLibraryPresets = Object.freeze({

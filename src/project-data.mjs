@@ -23,7 +23,8 @@ import { validFrontHinge, cornerOpening, automaticPostPosition } from './corner-
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
-  ['up', 'Klapa w górę'], ['down', 'Klapa w dół'], ['fixed', 'Front stały']
+  ['up', 'Klapa w górę'], ['down', 'Klapa w dół'], ['fixed', 'Front stały'],
+  ['pullout', 'Front wyciągany']
 ]);
 
 export function hasFrontOpeningDirections(boards) {
@@ -50,7 +51,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -314,6 +315,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 68 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'cornerSystem')) {
         throw new Error('System narożny wymaga formatu CUBI 68.');
+      }
+      if (archiveVersion < 69 && Object.values(cabinet.frontBoards ?? {}).some(b => b?.opening === 'pullout')) {
+        throw new Error('Front wyciągany wymaga formatu CUBI 69.');
       }
       if (archiveVersion < 67 && cabinet.post?.offset === 'auto') {
         throw new Error('Automatyczne położenie słupka wymaga formatu CUBI 67.');

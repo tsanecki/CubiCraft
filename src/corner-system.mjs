@@ -1,5 +1,6 @@
 import { cornerSystemModel, cornerAxles } from './corner-system-catalog.mjs';
 import { cornerOpening } from './corner-opening.mjs';
+import { magicCornerFit } from './magic-corner.mjs';
 
 const EPS=1e-7;
 const mm=cm=>cm*10;
@@ -20,6 +21,7 @@ export function cornerSystemFit(item, bounds) {
   const {fronts,post,outerWidth,bodyDepth,frontInset,body,sideThickness,upperSupports,lowerSupports}=context;
   if (['left','right','bottom','top','rear','front'].some(k=>!Number.isFinite(bounds[k]) || Math.abs(bounds[k]-body[k])>EPS))
     return fail('System narożny wymaga wnętrza bez marginesów.');
+  if(model.magicCorner)return magicCornerFit(model,item,context);
   const candidates=fronts.filter(f=>f.type==='front' && ['left','right'].includes(f.opening));
   // Require adjacent fixed/movable leaves, not a remote fixed panel across a gap.
   const matches=candidates.flatMap(door=>{

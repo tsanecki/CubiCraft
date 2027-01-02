@@ -25,8 +25,8 @@ function fixture(id,{standard=false,width,height=72,depth=52,bodyDepth=56.5,A,th
 const fit=(id,options,height='auto')=>cornerSystemFit(item(id,height),fixture(id,options));
 const ok=result=>{assert.equal(result.error,undefined,result.error);assert.equal(result.verifiedMotion,false);assert.equal(result.verifiedGeometry,false);return result;};
 
-test('14 revisioned variants have valid mirrored library previews',()=>{
-  const models=Object.values(cornerSystemCatalog);
+test('14 kidney-shelf variants have valid mirrored library previews',()=>{
+  const models=Object.values(cornerSystemCatalog).filter(m=>!m.magicCorner);
   assert.equal(models.length,14);
   assert.equal(models.filter(m=>m.family==='Trigon').length,6);
   assert.equal(models.filter(m=>m.family==='LeMans II').length,8);
@@ -38,8 +38,8 @@ test('14 revisioned variants have valid mirrored library previews',()=>{
   }
 });
 
-test('every catalogue variant fits a reference cabinet with both mounting types',()=>{
-  for(const model of Object.values(cornerSystemCatalog)){
+test('every kidney-shelf variant fits a reference cabinet with both mounting types',()=>{
+  for(const model of Object.values(cornerSystemCatalog).filter(m=>!m.magicCorner)){
     const A=(model.family==='Trigon'?model.minOpeningPost:model.openingRange[0]+4)/10;
     const r=ok(fit(model.id,{standard:true,A}));
     near(r.aperture,A*10);
@@ -115,7 +115,7 @@ test('static preview collision clipping and removed structural parts',()=>{
 });
 
 test('multiple fixed fronts use the nearest blend, with unchanged catalogue aperture',()=>{
-  for(const model of Object.values(cornerSystemCatalog)){
+  for(const model of Object.values(cornerSystemCatalog).filter(m=>!m.magicCorner)){
     for(const standard of [false,true]){
       const A=(model.family==='Trigon'?model.minOpeningPost:model.openingRange[0]+4)/10;
       const b=fixture(model.id,{standard,A:standard?A:undefined});

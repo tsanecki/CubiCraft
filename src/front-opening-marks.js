@@ -12,7 +12,9 @@ export function frontOpeningMark({ points, end }, opening) {
     left: [[x1, y1], [x2, midY], [x1, y2]],
     right: [[x2, y1], [x1, midY], [x2, y2]],
     up: [[x1, y2], [midX, y1], [x2, y2]],
-    down: [[x1, y1], [midX, y2], [x2, y1]]
+    down: [[x1, y1], [midX, y2], [x2, y1]],
+    // Diamond denotes pull-out without assuming a linear trajectory.
+    pullout: [[midX, y1], [x2, midY], [midX, y2], [x1, midY], [midX, y1]]
   };
   const geometry = new THREE.BufferGeometry().setFromPoints(
     paths[opening].map(([x, y]) => new THREE.Vector3(x, y, end + 0.02))

@@ -83,8 +83,14 @@ export function setupBuiltInObjectDialog(api) {
         fit.dataset.fits = String(!issue);
         const corner = cornerSystemModel(entry.id);
         const result = corner && !issue ? cornerSystemFit(cornerCatalogItem(entry, upperShelfHeight()), bounds) : null;
-        if (corner) dimensions.textContent = `Front ${corner.door} mm · ${corner.revision} · model poglądowy`;
-        fit.textContent = issue || (result ? `Wstępnie zgodne · A ${formatLength(result.aperture, 'mm')} · światło ${formatLength(result.opening.width)}${result.axleRange ? ' · oś ' + result.axleRange.join('–') + ' mm' : ''} · ruch niezweryfikowany`
+        if (corner) {
+          const door = corner.doorLabel ?? `Front ${corner.door}${corner.maxDoor ? `–${corner.maxDoor}` : ''} mm`;
+          const mount = corner.magicCorner ? ' · ' + (corner.mount === 'either' ? 'wyciągany lub zawias' : corner.mount === 'pullout' ? 'wyciągany' : 'na zawiasach') : '';
+          dimensions.textContent = `${door}${mount} · ${corner.revision} · model poglądowy`;
+        }
+        fit.textContent = issue || (result ? (corner.magicCorner
+          ? `Wstępnie zgodne · światło ${formatLength(result.opening.width)}${corner.minOpening === null ? ' · brak katalogowego minimum światła' : ''} · ruch niezweryfikowany`
+          : `Wstępnie zgodne · A ${formatLength(result.aperture, 'mm')} · światło ${formatLength(result.opening.width)}${result.axleRange ? ' · oś ' + result.axleRange.join('–') + ' mm' : ''} · ruch niezweryfikowany`)
           : overhang > 1e-8 ? `Pasuje · wystaje z tyłu ${formatLength(overhang)}` : 'Pasuje');
         description.append(name, dimensions, fit);
         const button = document.createElement('button'); button.type = 'button';

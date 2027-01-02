@@ -14,7 +14,7 @@ import { collectCutList } from '../src/cut-list.mjs';
 import files from '../src/project-file.js';
 import { testCabinet } from './fixtures/corner-system.mjs';
 
-test('all 14 preview geometries are finite and library entries are packed',()=>{
+test('all catalogue preview geometries are finite and library entries are packed',()=>{
   for(const model of Object.values(cornerSystemCatalog)){
     const group=new THREE.Group();
     try {
@@ -25,7 +25,7 @@ test('all 14 preview geometries are finite and library entries are packed',()=>{
     } finally {disposeSceneObject({group});}
   }
   const entries=defaultLibraryObjects().filter(e=>Object.hasOwn(cornerSystemCatalog,e.id));
-  assert.equal(entries.length,14);
+  assert.equal(entries.length,Object.keys(cornerSystemCatalog).length);
   assert.ok(entries.every(e=>e.bytes.length>0&&e.builtIn));
 });
 

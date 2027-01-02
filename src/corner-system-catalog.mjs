@@ -1,3 +1,5 @@
+import { magicCornerModels } from './magic-corner-catalog.mjs';
+
 // Catalogue dimensions in mm; stable IDs include the source revision.
 // Side in CubiCraft refers to the opening's location when facing the cabinet,
 // NOT the hinge side. Verify the supplier's handed article before ordering.
@@ -21,5 +23,6 @@ for (const [door, inner, outer] of [[400,764,800],[450,800,900],[500,910,1000],[
     revision:'MA 405519 0000 / 2022', loadPerShelf:25
   });
 }
+entries.push(...magicCornerModels);
 export const cornerSystemCatalog = Object.freeze(Object.fromEntries(entries.map(e=>[e.id,Object.freeze(e)])));
 export const cornerSystemModel = id => typeof id==='string' && Object.hasOwn(cornerSystemCatalog,id) ? cornerSystemCatalog[id] : undefined;
