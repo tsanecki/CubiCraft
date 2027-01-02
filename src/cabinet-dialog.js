@@ -79,6 +79,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
   }
 
   function updateFields() {
+    showFields(dialog.querySelector('#cabinetPostFields'), field('postEnabled').checked);
     const withLegs = value('legs') === 'with';
     showFields(dialog.querySelector('#legHeightField'), withLegs);
     showFields(dialog.querySelector('#legInsetsFields'), withLegs);
@@ -116,7 +117,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
       boardThickness: number('boardThickness'),
       top: panel('top'), bottom: panel('bottom'),
       front: frontPanel(), back: backPanel(), legHeight, legInsets: readLegInsets(),
-      bodyBoards: original.bodyBoards, frontBoards: frontEditor.readBoards()
+      bodyBoards: readBodyBoards(), frontBoards: frontEditor.readBoards(), post: readPost()
     };
     const measures = cabinetMeasures(cabinet);
     if (groovedBack) {
@@ -211,16 +212,31 @@ export function setupCabinetDialog(dialog, editEquipment) {
     return { front, rear };
   }
 
+  function readPost() {
+    return field('postEnabled').checked ? {
+      offset: number('postOffset'), depth: number('postDepth'), setback: number('postSetback')
+    } : undefined;
+  }
+
+  function readBodyBoards() {
+    if (!original.bodyBoards || field('postEnabled').checked) return original.bodyBoards;
+    const { ['body/post']: removedPost, ...boards } = original.bodyBoards;
+    return Object.keys(boards).length ? boards : undefined;
+  }
+
   function readCabinet() {
     const legInsets = readLegInsets();
     const frontBoards = frontEditor.readBoards();
+    const post = readPost();
+    const bodyBoards = readBodyBoards();
     return {
       type: 'cabinet',
       dimensions: { width: number('width'), height: number('height'), depth: number('depth') },
       boardThickness: number('boardThickness'),
       legHeight: value('legs') === 'with' ? number('legHeight') : 0,
       ...(legInsets && { legInsets }),
-      ...(original.bodyBoards && { bodyBoards: original.bodyBoards }),
+      ...(bodyBoards && { bodyBoards }),
+      ...(post && { post }),
       ...(frontBoards && { frontBoards }),
       ...(original.rotatedGrain && { rotatedGrain: original.rotatedGrain }),
       floorSides: floorSides(),
@@ -289,6 +305,11 @@ export function setupCabinetDialog(dialog, editEquipment) {
     submitButton.textContent = data ? 'Zapisz zmiany' : 'Wstaw szafkę';
     for (const [name, dimension] of Object.entries(original.dimensions)) field(name).value = displayLength(dimension);
     field('boardThickness').value = displayLength(original.boardThickness);
+    field('postEnabled').checked = Boolean(original.post);
+    const defaultOffset = Math.max(0, (cabinetMeasures(original).innerWidth - original.boardThickness) / 2);
+    field('postOffset').value = displayLength(original.post?.offset ?? defaultOffset);
+    field('postDepth').value = displayLength(original.post?.depth ?? 10);
+    field('postSetback').value = displayLength(original.post?.setback ?? 0);
     field('frontThickness').value = displayLength(original.front.thickness);
     field('frontBodyGap').value = displayLength(original.front.bodyGap);
     field('frontMounting').value = original.front.inset ? 'inset' : 'overlay';

@@ -967,6 +967,16 @@
               <p class="modal-intro">Kliknij narożnik, aby przełączyć sposób połączenia boku z wieńcem.</p>
               <svg id="cabinetLayoutPreview" class="cabinet-diagram" viewBox="0 0 340 226" role="group" aria-label="Widok korpusu od przodu"></svg>
               <div class="diagram-legend"><span class="legend-side">Bok</span><span class="legend-panel">Wieniec</span></div>
+              <fieldset>
+                <legend>Słupek montażowy</legend>
+                <label><input name="postEnabled" type="checkbox"> Dodaj słupek montażowy</label>
+                <div id="cabinetPostFields" class="cabinet-fields" hidden>
+                  <label>Odsunięcie od wewnętrznej powierzchni lewego boku <span data-length-unit>mm</span><input data-length="mm" name="postOffset" type="number" min="0" max="20000" step="any" value="273" required></label>
+                  <label>Głębokość słupka <span data-length-unit>mm</span><input data-length="mm" name="postDepth" type="number" min="1" max="20000" step="any" value="100" required></label>
+                  <label>Cofnięcie od przedniej krawędzi wnętrza <span data-length-unit>mm</span><input data-length="mm" name="postSetback" type="number" min="0" max="20000" step="any" value="0" required></label>
+                </div>
+                <p class="panel-note">Słupek nie dzieli wnętrza. Wysokość wynika z wieńców; grubość, okleinę i obróbki można edytować na formatce słupka.</p>
+              </fieldset>
             </section>
             <section id="cabinet-section-front" role="tabpanel" aria-labelledby="cabinet-tab-front" hidden>
               <h3>Fronty</h3>

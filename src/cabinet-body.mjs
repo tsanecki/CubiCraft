@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cabinetCrownMembers, cabinetMeasures, frontLayout, groovedBackLayout, insetOpening, overlayBackBounds } from './project-data.mjs';
+import { cabinetCrownMembers, cabinetMeasures, cabinetPostBounds, frontLayout, groovedBackLayout, insetOpening, overlayBackBounds } from './project-data.mjs';
 import { panelProfile, sideProfile } from './cabinet-profile.mjs';
 
 export function cabinetBodyBoards(data, measures = cabinetMeasures(data)) {
@@ -71,6 +71,13 @@ export function cabinetBodyBoards(data, measures = cabinetMeasures(data)) {
     const key = 'body/back';
     const points = [[left, bottom], [right, bottom], [right, top], [left, top]];
     boards.push({ key, sceneKey: key, name: 'Plecy', axis: 'z', box: true, profiles: [{ points, start, end }] });
+  }
+  const post = cabinetPostBounds(data, measures);
+  if (post) {
+    const { left, right, bottom, top, rear, front } = post;
+    const key = 'body/post';
+    boards.push({ key, sceneKey: key, name: 'Słupek montażowy', axis: 'x',
+      profiles: [{ points: [[left, bottom], [right, bottom], [right, top], [left, top]], start: rear, end: front }] });
   }
   return boards;
 }

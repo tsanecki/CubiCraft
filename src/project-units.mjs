@@ -60,6 +60,7 @@ function convertObjects(objects, unit, reading) {
       case 'cabinet':
         return mapFields(item, {
           ...common, bodyBoards: boardSettings, frontBoards: boardSettings, boardThickness: cm, legHeight: cm, legInsets: records, top: crown, bottom: crown,
+          post: post => mapFields(post, { offset: cm, depth: cm, setback: cm }),
           front: front => mapFields(front, { thickness: cm, bodyGap: cm, innerGap: cm, margins: records, sizes: vector, division: frontDivision }),
           back: back => mapFields(back, { thickness: cm, margins: records, grooveDepth: cm, rebateDepths: records }),
           interior: interior => mapFields(interior, { margins: records, items: arrayOf(interiorItem) })

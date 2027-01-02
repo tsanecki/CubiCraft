@@ -1,4 +1,4 @@
-import { cabinetCrownMembers, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
+import { cabinetCrownMembers, cabinetPostBounds, cornerNames, jointTypes, frontBounds, frontLayout, groovedBackLayout, overlayBackBounds } from './project-data.mjs';
 import { customFrontProfile, fluteArchTop } from './custom-fronts.mjs';
 import { milledRecesses } from './milled-fronts.mjs';
 import { sideProfile, panelProfile } from './cabinet-profile.mjs';
@@ -221,6 +221,19 @@ export function setupCabinetDiagrams({ layout, fronts, legs, side, backPreview }
     };
     const heights = { top: height(cabinet.top), bottom: height(cabinet.bottom) };
     draw(shapes, { joints, heights, floorSides }, { top: 198, bottom: 30, origin: 224, showTop: true });
+    const post = cabinetPostBounds(cabinet, measures);
+    if (post) {
+      // The layout diagram uses schematic sides; scale the post within their clear span.
+      const span = width - 2 * thickness;
+      const left = measures.innerX - measures.innerWidth / 2;
+      shapes.append(element('rect', {
+        class: 'diagram-panel',
+        x: 170 - width / 2 + thickness + (post.left - left) / measures.innerWidth * span,
+        y: 26 + heights.top,
+        width: (post.right - post.left) / measures.innerWidth * span,
+        height: 168 - heights.top - heights.bottom
+      }));
+    }
     cornerNames.forEach((name, index) => {
       const current = joints[name];
       const next = jointTypes[(jointTypes.indexOf(current) + 1) % jointTypes.length];

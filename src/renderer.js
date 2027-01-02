@@ -1025,6 +1025,12 @@ function initialize() {
       return !problem;
     }
     const node = selectedObject.userData?.sceneNode;
+    if (selectedCabinet && node?.key === 'body/post' && selectedCabinet.data.post) {
+      const { post, ...data } = sceneItemData(selectedCabinet);
+      const error = replaceCabinet(selectedCabinet, data);
+      if (error) window.alert(error);
+      return !error;
+    }
     if (selectedCabinet && node?.interiorPanel) {
       const { key, itemPath } = node;
       const cuts = new Set(boardFittings(selectedCabinet, key).map(({ index }) => index));
@@ -1554,6 +1560,19 @@ function initialize() {
 
   function replaceCabinet(cabinet, data, cuts = cabinet.fittedCuts) {
     const key = selectedObject?.userData.sceneNode?.key;
+    if (cabinet.data.post && !Object.hasOwn(data, 'post')) {
+      const postKey = 'body/post';
+      const { [postKey]: discardedBoard, ...bodyBoards } = data.bodyBoards ?? {};
+      const { [postKey]: discardedBanding, ...edgeBanding } = data.edgeBanding;
+      data = withGrainRotation({ ...data, edgeBanding,
+        hiddenParts: data.hiddenParts.filter(part => part !== postKey) }, postKey, false);
+      if (Object.keys(bodyBoards).length) data.bodyBoards = bodyBoards;
+      else delete data.bodyBoards;
+      if (cuts === cabinet.fittedCuts) {
+        const removed = new Set(boardFittings(cabinet, postKey).map(({ index }) => index));
+        cuts = editedBoardFittings(cabinet, postKey, removed);
+      }
+    }
     let replacement;
     const issue = cabinetIssue(data);
     if (issue) return issue.message;
@@ -1629,7 +1648,7 @@ function initialize() {
       draft.part = part;
       const drawers = collectRunnerDrawers(updated.interior.items, interiorBounds(updated), divisionParts);
       draft.automaticMachining = isFront ? frontCamOperations(geometry, drawers)
-        : part.axis === 'x' ? supportRunnerStockOperations(geometry, drawers) : [];
+        : part.axis === 'x' && part.key !== 'body/post' ? supportRunnerStockOperations(geometry, drawers) : [];
       Object.assign(draft, geometry, {
         pose: {
           position: new THREE.Vector3().setFromMatrixPosition(matrix),

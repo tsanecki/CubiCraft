@@ -40,6 +40,8 @@ export function defaultBanding(data, key) {
   if (data.type !== 'cabinet') return flags;
   if (/^fronts\/[a-z0-9]+$/.test(key)) return { left: true, right: true, front: true, rear: true };
 
+  if (key === 'body/post') return { ...flags, front: true, rear: true };
+
   const side = /^body\/(left|right)$/.exec(key);
   if (side) {
     const name = side[1] === 'left' ? 'Left' : 'Right';

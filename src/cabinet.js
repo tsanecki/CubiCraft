@@ -165,7 +165,7 @@ export function createCabinet(data) {
   try {
     for (const part of bodyParts.filter(part => part.axis === 'x')) {
       const side = addGroup(body, part.sceneKey, part.name, { section: 'layout', cabinetBoard: part.key });
-      part.runnerMachining = supportRunnerStockOperations(cabinetBoardStock(part), runnerDrawers);
+      if (part.key !== 'body/post') part.runnerMachining = supportRunnerStockOperations(cabinetBoardStock(part), runnerDrawers);
       addCabinetBoard(part, side, null);
     }
 

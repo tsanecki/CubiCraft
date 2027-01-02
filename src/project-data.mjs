@@ -48,7 +48,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -307,6 +307,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 65 && (Object.hasOwn(cabinet, 'post') || Object.hasOwn(cabinet.bodyBoards ?? {}, 'body/post'))) {
+        throw new Error('Słupek montażowy wymaga formatu CUBI 65.');
       }
       if (archiveVersion < 64 && hasInteriorEquipment(cabinet.interior?.items, item => item.type === 'antaro' && Object.hasOwn(item, 'internal'))) {
         throw new Error('Wewnętrzna szuflada TANDEMBOX antaro wymaga formatu CUBI 64.');
@@ -765,6 +768,33 @@ export function cabinetFrontEnvelopes(cabinet, measures = cabinetMeasures(cabine
   return result;
 }
 
+// Short vertical mounting board, independent of interior divisions and margins.
+// All coordinates and dimensions are cabinet-local centimetres.
+export function cabinetPostBounds(cabinet, measures = cabinetMeasures(cabinet)) {
+  const post = cabinet.post;
+  if (!hasFields(post, ['offset', 'depth', 'setback'])
+    || !inRange(post.offset, 0, 2000) || !inRange(post.depth, 0.1, 2000)
+    || !inRange(post.setback, 0, 2000)) return null;
+  const thickness = bodyBoardThickness(cabinet, 'body/post');
+  if (!inRange(thickness, 0.1, 200)
+    || post.offset + thickness > measures.innerWidth + 1e-8) return null;
+  const left = measures.innerX - measures.innerWidth / 2 + post.offset;
+  const right = left + thickness;
+  const front = measures.setbackZ - post.setback;
+  const rear = front - post.depth;
+  if (![left, right, rear, front].every(Number.isFinite)
+    || rear < measures.backFrontZ - 1e-8) return null;
+  const supports = end => cabinetCrownMembers(cabinet, end, measures)
+    .filter(member => Math.min(member.front, front) - Math.max(member.rear, rear) > 1e-8);
+  const uppers = supports('top'), lowers = supports('bottom');
+  // A freestanding post with no upper or lower cabinet member is not supported.
+  if (!uppers.length || !lowers.length) return null;
+  const bottom = cabinet.legHeight + Math.max(...lowers.map(member => member.height));
+  const top = cabinet.dimensions.height - Math.max(...uppers.map(member => member.height));
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || top <= bottom) return null;
+  return { left, right, bottom, top, rear, front };
+}
+
 export function interiorBounds(cabinet) {
   const { dimensions, legHeight, interior } = cabinet;
   const measures = cabinetMeasures(cabinet);
@@ -1009,6 +1039,33 @@ export function interiorItemsError(items, space, divisionAxis) {
   return '';
 }
 
+// Existing closed equipment is conservatively treated as occupying its cell.
+// For wooden panels and shelves use their actual stock instead of the cell.
+function postEquipmentCollision(items, space, post, divisionAxis) {
+  const item = items[0];
+  if (!item) return false;
+  const overlaps = (a, b, c, d) => Math.min(b, d) - Math.max(a, c) > 1e-8;
+  const hits = b => overlaps(b.left, b.right, post.left, post.right)
+    && overlaps(b.bottom, b.top, post.bottom, post.top)
+    && overlaps(b.rear, b.front, post.rear, post.front);
+  const hitsBox = (size, center) => hits({
+    left: center[0] - size[0] / 2, right: center[0] + size[0] / 2,
+    bottom: center[1] - size[1] / 2, top: center[1] + size[1] / 2,
+    rear: center[2] - size[2] / 2, front: center[2] + size[2] / 2
+  });
+  if (item.type === 'division') {
+    return divisionParts(space, item).some((part, index) =>
+      postEquipmentCollision(item.cells[index], part, post, item.axis));
+  }
+  if (item.type === 'panel') {
+    const part = interiorPanel(space, item, divisionAxis);
+    return hitsBox(part.size, part.center);
+  }
+  if (item.type === 'shelves') return shelfPanels(space, item).some(panel =>
+    hitsBox([panel.width, item.thickness, panel.depth], [panel.x, panel.y, panel.z]));
+  return hits(space);
+}
+
 function validMargins(value, min = 0) {
   return hasFields(value, marginEdges) && Object.values(value).every((margin) => inRange(margin, min, 2000));
 }
@@ -1046,6 +1103,7 @@ export function cabinetIssue(cabinet) {
   const fields = Object.keys(defaultCabinet());
   const hasLegInsets = cabinet != null && Object.hasOwn(cabinet, 'legInsets');
   if (hasLegInsets) fields.push('legInsets');
+  if (cabinet != null && Object.hasOwn(cabinet, 'post')) fields.push('post');
   const hasBodyBoards = cabinet != null && Object.hasOwn(cabinet, 'bodyBoards');
   if (hasBodyBoards) fields.push('bodyBoards');
   const hasFrontBoards = cabinet != null && Object.hasOwn(cabinet, 'frontBoards');
@@ -1145,7 +1203,7 @@ export function cabinetIssue(cabinet) {
   }
   if (!validPanel(top) || !validPanel(bottom)) return issue('crowns', 'Podaj poprawne wymiary i orientację trawers.');
 
-  if (hasBodyBoards && !validCabinetBoards(cabinet.bodyBoards, /^body\/(left|right|back|(top|bottom)(\/[01])?)$/)) {
+  if (hasBodyBoards && !validCabinetBoards(cabinet.bodyBoards, /^body\/(left|right|back|post|(top|bottom)(\/[01])?)$/)) {
     return issue('dimensions', 'Nieprawidłowe ustawienia płyt korpusu.');
   }
 
@@ -1242,6 +1300,13 @@ export function cabinetIssue(cabinet) {
       }
     }
   }
+  const post = Object.hasOwn(cabinet, 'post') ? cabinetPostBounds(cabinet, measures) : null;
+  if (Object.hasOwn(cabinet, 'post') && !post) {
+    return issue('layout', 'Słupek musi mieścić się w korpusie i stykać z górnym oraz dolnym wieńcem lub trawersą.');
+  }
+  if (!post && Object.hasOwn(cabinet.bodyBoards ?? {}, 'body/post')) {
+    return issue('layout', 'Ustawienia płyty słupka wymagają włączonego słupka.');
+  }
   if (!hasFields(interior, ['margins', 'items']) || !validInteriorMargins(interior.margins)
     || !Array.isArray(interior.items)) {
     return issue('interior', 'Podaj poprawne marginesy i wyposażenie wnętrza.');
@@ -1253,6 +1318,9 @@ export function cabinetIssue(cabinet) {
     }
     const error = interiorItemsError(interior.items, space);
     if (error) return issue('interior', error);
+    if (post && postEquipmentCollision(interior.items, space, post)) {
+      return issue('interior', 'Wyposażenie przecina słupek montażowy. Zmień podział, marginesy lub położenie słupka.');
+    }
   }
   return null;
 }
