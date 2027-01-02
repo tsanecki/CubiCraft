@@ -18,7 +18,7 @@ import { decodeProjectLengths } from './project-units.mjs';
 import { roomOpeningsError } from './wall-openings.mjs';
 import { customFrontProfile, hasCustomFront, customFrontDepth, customFrontFits } from './custom-fronts.mjs';
 import { lightError, validAmbient } from './light-data.mjs';
-import { validFrontHinge, cornerOpening } from './corner-opening.mjs';
+import { validFrontHinge, cornerOpening, automaticPostPosition } from './corner-opening.mjs';
 
 export const frontOpeningDirections = new Map([
   ['', 'Brak oznaczenia'], ['left', 'Front lewy'], ['right', 'Front prawy'],
@@ -49,7 +49,7 @@ export function validateProject(project) {
   if (project?.format !== 'cubicraft') {
     throw new Error('Plik nie jest projektem CubiCraft.');
   }
-  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66].includes(project.version)) {
+  if ([30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67].includes(project.version)) {
     if (!hasFields(project, ['format', 'version', 'unit', 'objects']) || !Array.isArray(project.objects)
       || !isLengthUnit(project.unit)) throw new Error('Nieprawidłowa jednostka długości w pliku CUBI.');
     const objects = decodeProjectLengths(project.objects, project.unit);
@@ -308,6 +308,9 @@ function validateGeometry(project, archiveVersion = 0) {
       }
       if (archiveVersion < 39 && cabinet.back?.type === 'grooved' && Object.hasOwn(cabinet.back, 'overlayCrowns')) {
         throw new Error('Skracanie wieńców do nuty wymaga formatu CUBI 39.');
+      }
+      if (archiveVersion < 67 && cabinet.post?.offset === 'auto') {
+        throw new Error('Automatyczne położenie słupka wymaga formatu CUBI 67.');
       }
       if (archiveVersion < 66 && Object.values(cabinet.frontBoards ?? {}).some(b => b?.opening === 'fixed' || Object.hasOwn(b ?? {}, 'hinge'))) {
         throw new Error('Front stały i parametry zawiasu wymagają formatu CUBI 66.');
@@ -773,17 +776,28 @@ export function cabinetFrontEnvelopes(cabinet, measures = cabinetMeasures(cabine
   return result;
 }
 
+// Resolve the position on every rebuild; do not persist a calculated offset.
+export function cabinetPostPosition(cabinet, measures = cabinetMeasures(cabinet)) {
+  if (!cabinet.post) return null;
+  const thickness = bodyBoardThickness(cabinet, 'body/post');
+  if (cabinet.post.offset !== 'auto') return { offset: cabinet.post.offset, resolved: true };
+  return automaticPostPosition({ fronts: cabinetFrontEnvelopes(cabinet, measures),
+    left: measures.innerX - measures.innerWidth / 2,
+    right: measures.innerX + measures.innerWidth / 2, thickness });
+}
+
 // Short vertical mounting board, independent of interior divisions and margins.
 // All coordinates and dimensions are cabinet-local centimetres.
 export function cabinetPostBounds(cabinet, measures = cabinetMeasures(cabinet)) {
   const post = cabinet.post;
   if (!hasFields(post, ['offset', 'depth', 'setback'])
-    || !inRange(post.offset, 0, 2000) || !inRange(post.depth, 0.1, 2000)
+    || (post.offset !== 'auto' && !inRange(post.offset, 0, 2000)) || !inRange(post.depth, 0.1, 2000)
     || !inRange(post.setback, 0, 2000)) return null;
   const thickness = bodyBoardThickness(cabinet, 'body/post');
-  if (!inRange(thickness, 0.1, 200)
-    || post.offset + thickness > measures.innerWidth + 1e-8) return null;
-  const left = measures.innerX - measures.innerWidth / 2 + post.offset;
+  const offset = cabinetPostPosition(cabinet, measures)?.offset;
+  if (!inRange(thickness, 0.1, 200) || !inRange(offset, 0, 2000)
+    || offset + thickness > measures.innerWidth + 1e-8) return null;
+  const left = measures.innerX - measures.innerWidth / 2 + offset;
   const right = left + thickness;
   const front = measures.setbackZ - post.setback;
   const rear = front - post.depth;

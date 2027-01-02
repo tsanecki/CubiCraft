@@ -971,6 +971,8 @@
                 <legend>Słupek montażowy</legend>
                 <label><input name="postEnabled" type="checkbox"> Dodaj słupek montażowy</label>
                 <div id="cabinetPostFields" class="cabinet-fields" hidden>
+                  <label>Pozycja słupka<select name="postPosition"><option value="manual">Odsunięcie od lewego boku</option><option value="auto">Automatycznie</option></select></label>
+                  <p id="cabinetPostStatus" class="panel-note" role="status" hidden></p>
                   <label>Odsunięcie od wewnętrznej powierzchni lewego boku <span data-length-unit>mm</span><input data-length="mm" name="postOffset" type="number" min="0" max="20000" step="any" value="273" required></label>
                   <label>Głębokość słupka <span data-length-unit>mm</span><input data-length="mm" name="postDepth" type="number" min="1" max="20000" step="any" value="100" required></label>
                   <label>Cofnięcie od przedniej krawędzi wnętrza <span data-length-unit>mm</span><input data-length="mm" name="postSetback" type="number" min="0" max="20000" step="any" value="0" required></label>

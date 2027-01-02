@@ -7,6 +7,35 @@ export function validFrontHinge(h) {
     && Number.isFinite(h.intrusion) && h.intrusion >= 0 && h.intrusion <= 2000);
 }
 
+// Infer a short post behind the fixed front, on the hinge side of the door.
+// A small reveal may separate the fronts; use its midpoint as the mounting face.
+// Multiple distinct positions or missing/invalid geometry fall back to the centre.
+export function automaticPostPosition({ fronts, left, right, thickness }) {
+  const eps = 1e-8;
+  const fallback = { offset: (right - left - thickness) / 2, resolved: false };
+  if (![left, right, thickness].every(Number.isFinite) || thickness <= 0
+    || right - left < thickness - eps) return fallback;
+  const positions = [];
+  for (const door of fronts) {
+    if (!['left', 'right'].includes(door.opening)) continue;
+    const onLeft = door.opening === 'left';
+    for (const blind of fronts) {
+      if (blind.opening !== 'fixed' || blind.bottom > door.bottom + eps
+        || blind.top < door.top - eps) continue;
+      const gap = onLeft ? door.left - blind.right : blind.left - door.right;
+      // Do not infer adjacency across a large empty front field.
+      if (gap < -eps || gap >= thickness - eps) continue;
+      const face = onLeft ? (door.left + blind.right) / 2 : (door.right + blind.left) / 2;
+      const x = onLeft ? face - thickness : face;
+      if (x < left - eps || x + thickness > right + eps
+        || (onLeft ? x < blind.left - eps : x + thickness > blind.right + eps)) continue;
+      positions.push(Math.max(0, x - left));
+    }
+  }
+  if (!positions.length || positions.some(x => Math.abs(x - positions[0]) > eps)) return fallback;
+  return { offset: positions[0], resolved: true };
+}
+
 // Inputs: actual front envelopes, clear body bounds (without interior margins),
 // optional mounting post bounds. 'intrusion' is the measured total loss at
 // hinge edge with door open, including hardware and door thickness/projection.

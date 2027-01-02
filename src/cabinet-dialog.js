@@ -1,5 +1,5 @@
 import { displayLength, lengthNumber, readLength } from './display-units.js';
-import { cabinetCrownMembers, cabinetIssue, cabinetLegLayout, cabinetMeasures, defaultCabinet, frontOpening, groovedBackLayout, jointTypes, marginEdges, railEnds } from './project-data.mjs';
+import { cabinetCrownMembers, cabinetIssue, cabinetLegLayout, cabinetMeasures, cabinetPostPosition, defaultCabinet, frontOpening, groovedBackLayout, jointTypes, marginEdges, railEnds } from './project-data.mjs';
 import { setupCabinetFront } from './cabinet-front-dialog.js';
 import { setupCabinetDiagrams } from './cabinet-diagram.js';
 import { setupCabinetInterior } from './cabinet-interior-dialog.js';
@@ -80,6 +80,9 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function updateFields() {
     showFields(dialog.querySelector('#cabinetPostFields'), field('postEnabled').checked);
+    const autoPost = field('postEnabled').checked && value('postPosition') === 'auto';
+    field('postOffset').disabled = !field('postEnabled').checked || autoPost;
+    field('postOffset').closest('label').hidden = autoPost;
     const withLegs = value('legs') === 'with';
     showFields(dialog.querySelector('#legHeightField'), withLegs);
     showFields(dialog.querySelector('#legInsetsFields'), withLegs);
@@ -128,6 +131,14 @@ export function setupCabinetDialog(dialog, editEquipment) {
       }
     }
     frontEditor.setBounds(frontOpening(cabinet));
+    const postStatus = dialog.querySelector('#cabinetPostStatus');
+    postStatus.hidden = !autoPost;
+    if (autoPost) {
+      const position = cabinetPostPosition(cabinet, measures);
+      postStatus.textContent = position?.resolved
+        ? 'Pozycja ustalona automatycznie: ' + displayLength(position.offset) + ' od lewego boku (w aktualnej jednostce).'
+        : 'Nie można ustalić pozycji automatycznie na podstawie funkcji frontów. Słupek ustawiono na środku szafki.';
+    }
     redraw({
       cabinet, measures,
       joints: draftJoints,
@@ -214,7 +225,7 @@ export function setupCabinetDialog(dialog, editEquipment) {
 
   function readPost() {
     return field('postEnabled').checked ? {
-      offset: number('postOffset'), depth: number('postDepth'), setback: number('postSetback')
+      offset: value('postPosition') === 'auto' ? 'auto' : number('postOffset'), depth: number('postDepth'), setback: number('postSetback')
     } : undefined;
   }
 
@@ -307,7 +318,8 @@ export function setupCabinetDialog(dialog, editEquipment) {
     field('boardThickness').value = displayLength(original.boardThickness);
     field('postEnabled').checked = Boolean(original.post);
     const defaultOffset = Math.max(0, (cabinetMeasures(original).innerWidth - original.boardThickness) / 2);
-    field('postOffset').value = displayLength(original.post?.offset ?? defaultOffset);
+    field('postPosition').value = original.post?.offset === 'auto' ? 'auto' : 'manual';
+    field('postOffset').value = displayLength(cabinetPostPosition(original)?.offset ?? defaultOffset);
     field('postDepth').value = displayLength(original.post?.depth ?? 10);
     field('postSetback').value = displayLength(original.post?.setback ?? 0);
     field('frontThickness').value = displayLength(original.front.thickness);
